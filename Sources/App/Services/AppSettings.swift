@@ -73,6 +73,20 @@ enum IdleAutoLockTimeout: Int, CaseIterable, Identifiable, Codable, Hashable {
     }
 }
 
+/// How long Aletheia sits idle before the built-in model is unloaded to free
+/// memory (`ModelIdleUnloader`). The raw value is the timeout in minutes.
+enum ModelUnloadTimeout: Int, CaseIterable, Identifiable, Hashable {
+    case fiveMinutes = 5
+    case tenMinutes = 10
+    case fifteenMinutes = 15
+
+    var id: Int { rawValue }
+
+    static let defaultTimeout: ModelUnloadTimeout = .tenMinutes
+
+    var displayName: String { "\(rawValue) minutes" }
+}
+
 /// All persisted app preferences. Backed by UserDefaults; nothing here is
 /// sensitive (no credentials — everything the app talks to is local).
 ///
@@ -96,6 +110,7 @@ final class AppSettings: ObservableObject {
         static let spotlightIndexingEnabled = "spotlightIndexingEnabled"
         static let appLockEnabled = "appLockEnabled"
         static let idleAutoLockMinutes = "idleAutoLockMinutes"
+        static let modelUnloadMinutes = "modelUnloadMinutes"
         static let lockWhenHidden = "lockWhenHidden"
         static let hideFromScreenSharing = "hideFromScreenSharing"
         static let recordingConsentPolicy = "recordingConsentPolicy"
@@ -235,6 +250,11 @@ final class AppSettings: ObservableObject {
             defaults.set(idleAutoLockMinutes, forKey: Keys.idleAutoLockMinutes)
             audited(AuditedSettings.idleTimeout, from: oldValue, to: idleAutoLockMinutes)
         }
+    }
+    /// Minutes Aletheia must sit idle before the built-in model is unloaded to
+    /// free memory, one of `ModelUnloadTimeout`'s values (10 by default).
+    @Published var modelUnloadMinutes: Int {
+        didSet { defaults.set(modelUnloadMinutes, forKey: Keys.modelUnloadMinutes) }
     }
     /// The clinical documentation format the "Generate note" action defaults to.
     /// A plain summary out of the box (`ProgressNoteFormat.default`); a therapist who
@@ -581,6 +601,8 @@ final class AppSettings: ObservableObject {
         } else {
             idleAutoLockMinutes = IdleAutoLockTimeout.defaultTimeout.rawValue
         }
+        modelUnloadMinutes = (defaults.object(forKey: Keys.modelUnloadMinutes) as? Int)
+            .flatMap(ModelUnloadTimeout.init(rawValue:))?.rawValue ?? ModelUnloadTimeout.defaultTimeout.rawValue
         if let raw = defaults.string(forKey: Keys.progressNoteFormat), let format = ProgressNoteFormat(rawValue: raw) {
             progressNoteFormat = format
         } else {

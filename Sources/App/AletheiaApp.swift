@@ -91,6 +91,8 @@ struct AletheiaApp: App {
     /// Keeps every app window out of screen sharing per the setting, and hides
     /// sheets, alerts and popovers while the app is locked.
     private let windowShield: WindowShield
+    /// Frees the built-in model's memory once the app has sat idle.
+    private let modelUnloader: ModelIdleUnloader
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openWindow) private var openWindow
     @State private var showDataFolderMove = false
@@ -203,6 +205,16 @@ struct AletheiaApp: App {
             },
             changes: recorder.objectWillChange.merge(with: transcription.objectWillChange).eraseToAnyPublisher()
         )
+        // A recording, transcription or AI job means the model is about to be
+        // needed (the note follows the recording), so each holds it loaded.
+        let modelUnloader = ModelIdleUnloader(settings: settings, isBusy: {
+            [weak recorder, weak transcription, weak integrations] in
+            (recorder.map { $0.isBusy || $0.hasOpenRecording } ?? false)
+                || (transcription?.isBusy ?? false)
+                || (integrations.map { $0.inferenceQueue.running != nil || !$0.inferenceQueue.waiting.isEmpty } ?? false)
+        })
+        modelUnloader.start()
+        self.modelUnloader = modelUnloader
         let windowShield = WindowShield(appLock: appLock, settings: settings)
         windowShield.start()
         self.windowShield = windowShield

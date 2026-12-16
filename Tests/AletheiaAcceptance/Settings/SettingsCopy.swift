@@ -16,4 +16,8 @@ extension Copy {
     static let cannotRunSpeechOrAI = "can't run Aletheia's speech recognition or AI"
     static let needsAVX2 = "AVX2"
     static let summarizeAfterRecording = "Write the summary after recording"
+    static let freeMemoryAfter = "Free memory after"
+    static let fiveMinutes = "5 minutes"
+    static let tenMinutes = "10 minutes"
+    static let fifteenMinutes = "15 minutes"
 }

@@ -621,6 +621,21 @@ struct SettingsView: View {
                     status: llamaDownloader.statusText,
                     download: { Task { await downloadLlamaModel() } })
             }
+            SettingsHairline()
+            SettingsRow(
+                title: "Free memory after",
+                detail: "Unload the model once Aletheia sits idle this long. It stays loaded while you use the app, record, transcribe or wait on the AI."
+            ) {
+                Picker("Free memory after", selection: $settings.modelUnloadMinutes) {
+                    ForEach(ModelUnloadTimeout.allCases) { timeout in
+                        Text(timeout.displayName).tag(timeout.rawValue)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("model-unload-picker")
+                .frame(width: 180)
+            }
             if !llamaDownloader.isDownloading {
                 ForEach(LlamaRuntime.unusedDownloadedModels(besides: settings.llamaModel)) { unused in
                     SettingsHairline()

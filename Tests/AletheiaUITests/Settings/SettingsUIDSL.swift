@@ -37,6 +37,12 @@ struct AIAndModelsPaneOnScreen {
         return popUp.exists ? popUp : identified
     }
 
+    var freeMemoryAfterPicker: XCUIElement {
+        let identified = driver.element(id: "model-unload-picker")
+        let popUp = identified.popUpButtons.firstMatch
+        return popUp.exists ? popUp : identified
+    }
+
     func licenseLink(_ title: String) -> XCUIElement {
         let byId = driver.app.descendants(matching: .any)["model-license-link"]
         if byId.exists { return byId }
@@ -128,6 +134,23 @@ extension Then where Subject == AIAndModelsPaneOnScreen {
         expect(subject.driver.exists(notice), "no can't-run notice on AI and models")
         let text = [notice.label, notice.value as? String ?? ""].joined(separator: " ")
         expect(text.contains(Copy.cannotRunSpeechOrAI), "expected the can't-run reason, got \(text)")
+    }
+
+    func showsFreeMemoryAfter(_ choice: String) {
+        let picker = subject.freeMemoryAfterPicker
+        expect(subject.driver.exists(picker), "no Free memory after picker in the Built-in model card")
+        let val = picker.value as? String ?? picker.label
+        expect(val.contains(choice), "expected Free memory after \(choice), got \(val)")
+    }
+
+    func offersFreeMemoryAfter(_ choices: [String]) {
+        let picker = subject.freeMemoryAfterPicker
+        subject.driver.click(picker, "Free memory after")
+        for choice in choices {
+            expect(subject.driver.exists(subject.driver.app.menuItems[choice].firstMatch),
+                   "Free memory after should offer \(choice)")
+        }
+        subject.driver.app.typeKey(.escape, modifierFlags: [])
     }
 
     func showsSelectedSpeechModel(_ name: String) {

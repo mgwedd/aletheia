@@ -58,4 +58,11 @@ final class SettingsUITests: AcceptanceCase {
         given.freshInstallOnAnAppleSiliconMac()
         then(when.openGeneralSettings()).summarizeAfterRecordingIsOff()
     }
+
+    func test_SETTINGS_21() {
+        given.freshInstallOnAnAppleSiliconMac()
+        let pane = when.openAIAndModelsSettings()
+        then(pane).showsFreeMemoryAfter("10 minutes")
+        then(pane).offersFreeMemoryAfter(["5 minutes", "10 minutes", "15 minutes"])
+    }
 }

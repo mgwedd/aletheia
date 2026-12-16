@@ -57,6 +57,14 @@ enum LlamaRuntime {
         #endif
     }
 
+    /// Frees the built-in model if it has sat unused since `cutoff` with no
+    /// request in flight (no-op when not linked). See `ModelIdleUnloader`.
+    static func unloadIdle(since cutoff: Date) {
+        #if canImport(llama)
+        LlamaAssistant.unloadIdle(since: cutoff)
+        #endif
+    }
+
     /// Built-in model engines kept for the next request (0 when not linked).
     static var cachedEngineCount: Int {
         #if canImport(llama)

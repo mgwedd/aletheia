@@ -295,6 +295,7 @@ Before you start: setup finished.
 - **SETTINGS-18** A fresh install on an Intel Mac → **Speech recognition** is set to Base and **AI effort** to Fast for notes and Ask. Speech and the AI run on the CPU there, and the AI reads at most 8K tokens at once whatever the Mac's memory, so even a short session is summarized in parts before Ask reads it.
 - **SETTINGS-19** An Intel Mac whose processor lacks AVX2 (older than 2013) → **AI and models** says this Mac can't run speech recognition or the AI, and transcribing or asking the AI gives that reason instead of crashing. Other Macs see no such notice.
 - **SETTINGS-20** A fresh install on any Mac, Intel or Apple silicon → **Write the summary after recording** in **General** is off.
+- **SETTINGS-21** Open **AI and models** > **Built-in model** → **Free memory after** offers 5, 10 and 15 minutes, 10 on a fresh install, and the choice stays after relaunch. The model is unloaded only once Aletheia has sat that long with no use, no recording, no transcription and no AI work queued or running; a long recording or answer never loses it partway.
 
 ## 16. Security panel, activity log and Doctor (SECURITY)
 Before you start: a data folder with some activity (unlock, export, delete a patient).

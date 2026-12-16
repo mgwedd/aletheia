@@ -84,14 +84,12 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
     private var _lastCachedTokens = 0
     private var _lastStats: AIRunStats?
 
-    /// How long the model may sit unused before it is unloaded (the keep-alive window).
-    /// Tests shorten it; the idle timer reads it off the main thread.
-    var idleDelay: TimeInterval {
-        get { stateLock.lock(); defer { stateLock.unlock() }; return _idleDelay }
-        set { stateLock.lock(); _idleDelay = newValue; stateLock.unlock() }
-    }
-    private var _idleDelay: TimeInterval = 30 * 60
-    private var idleGeneration = 0
+    /// Requests (and warm-up loads) submitted and not yet finished. Raised on
+    /// the caller's thread before the work is queued, so an idle unload that
+    /// runs on `queue` always sees work queued ahead of it.
+    private var _inFlight = 0
+    /// When the engine was last used: a request or load starting or finishing.
+    private var _lastUsed = Date()
     /// How many idle unloads have fired (for tests). Counted under `stateLock`.
     var idleUnloads: Int { stateLock.lock(); defer { stateLock.unlock() }; return _idleUnloads }
     private var _idleUnloads = 0
@@ -177,9 +175,11 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
     // MARK: - LocalLLMEngine
 
     func load() async throws {
+        beginUse()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             queue.async { [weak self] in
                 guard let self else { continuation.resume(); return }
+                defer { self.endUse() }
                 do {
                     try self.ensureLoadedOnQueue()
                     // Warm the floor-size context too, so the first request skips it.
@@ -194,30 +194,42 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
         }
     }
 
-    /// Marks the engine in use: cancels any pending idle unload. Call when a
-    /// request is submitted.
-    func markActive() {
+    /// Marks a request (or load) as started; call before queuing it.
+    func beginUse() {
         stateLock.lock()
-        idleGeneration += 1
+        _inFlight += 1
+        _lastUsed = Date()
         stateLock.unlock()
     }
 
-    /// Unloads after `idleDelay` unless a request is submitted first.
-    /// Call when a request finishes.
-    func scheduleIdleUnload() {
+    /// Marks a request (or load) as finished; the idle clock starts again now.
+    func endUse() {
         stateLock.lock()
-        idleGeneration += 1
-        let generation = idleGeneration
+        _inFlight = max(0, _inFlight - 1)
+        _lastUsed = Date()
         stateLock.unlock()
-        // ponytail: one timer per finished request, each a cheap no-op once superseded; fine at this request rate.
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + idleDelay) { [weak self] in
-            guard let self else { return }
+    }
+
+    /// Frees the weights if nothing is in flight and the engine hasn't been
+    /// used since `cutoff`. Checked again on `queue`, behind anything already
+    /// queued, so a request submitted before the unload runs keeps the model.
+    /// The engine stays cached and reloads on its next request.
+    func unloadIfIdle(since cutoff: Date) {
+        guard isIdle(since: cutoff) else { return }
+        queue.async { [weak self] in
+            guard let self, self.isIdle(since: cutoff), self.model != nil else { return }
             self.stateLock.lock()
-            let stale = self.idleGeneration != generation
-            if !stale { self._idleUnloads += 1 }
+            self._idleUnloads += 1
             self.stateLock.unlock()
-            if !stale { self.unload() }
+            self.teardownOnQueue()
+            self.setState(.notLoaded)
         }
+    }
+
+    func isIdle(since cutoff: Date) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _inFlight == 0 && _lastUsed <= cutoff
     }
 
     func unload() {
@@ -240,7 +252,7 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
 
     func generate(_ request: LocalLLMRequest) async throws -> String {
         let cancelled = LlamaEngineCancellationFlag()
-        markActive()
+        beginUse()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
                 queue.async { [weak self] in
@@ -250,7 +262,7 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
                         ))
                         return
                     }
-                    defer { self.scheduleIdleUnload() }
+                    defer { self.endUse() }
                     do {
                         if cancelled.isCancelled { throw CancellationError() }
                         try self.ensureLoadedOnQueue()
@@ -282,7 +294,7 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
         onStats: (@Sendable (AIRunStats) -> Void)?
     ) -> AsyncThrowingStream<String, Error> {
         let cancelled = LlamaEngineCancellationFlag()
-        markActive()
+        beginUse()
         return AsyncThrowingStream { continuation in
             // The consumer going away (Stop button, or the Task backing this
             // stream being cancelled) tears the stream down, which fires
@@ -292,7 +304,7 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
             continuation.onTermination = { _ in cancelled.cancel() }
             queue.async { [weak self] in
                 guard let self else { continuation.finish(); return }
-                defer { self.scheduleIdleUnload() }
+                defer { self.endUse() }
                 do {
                     try self.ensureLoadedOnQueue()
                     _ = try self.decodeOnQueue(
