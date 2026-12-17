@@ -37,6 +37,26 @@ struct AIAndModelsPaneOnScreen {
         return popUp.exists ? popUp : identified
     }
 
+    var freeMemoryAfterPicker: XCUIElement {
+        let identified = driver.element(id: "model-unload-picker")
+        let popUp = identified.popUpButtons.firstMatch
+        return popUp.exists ? popUp : identified
+    }
+
+    /// Scrolls the pane until `element` sits inside its visible area. XCUI
+    /// reports controls below the fold as hittable, but a click there lands
+    /// outside the pane and does nothing.
+    func reveal(_ element: XCUIElement) {
+        let pane = driver.app.scrollViews.containing(.any, identifier: element.identifier).firstMatch
+        guard pane.exists else { return }
+        for _ in 0..<5 {
+            let visible = pane.frame, frame = element.frame
+            if frame.minY >= visible.minY && frame.maxY <= visible.maxY { return }
+            let below = frame.maxY - visible.maxY
+            pane.scroll(byDeltaX: 0, deltaY: below > 0 ? -(below + 40) : visible.minY - frame.minY + 40)
+        }
+    }
+
     func licenseLink(_ title: String) -> XCUIElement {
         let byId = driver.app.descendants(matching: .any)["model-license-link"]
         if byId.exists { return byId }
@@ -128,6 +148,28 @@ extension Then where Subject == AIAndModelsPaneOnScreen {
         expect(subject.driver.exists(notice), "no can't-run notice on AI and models")
         let text = [notice.label, notice.value as? String ?? ""].joined(separator: " ")
         expect(text.contains(Copy.cannotRunSpeechOrAI), "expected the can't-run reason, got \(text)")
+    }
+
+    func showsFreeMemoryAfter(_ choice: String) {
+        let picker = subject.freeMemoryAfterPicker
+        expect(subject.driver.exists(picker), "no Free memory after picker in the Built-in model card")
+        let val = picker.value as? String ?? picker.label
+        expect(val.contains(choice), "expected Free memory after \(choice), got \(val)")
+    }
+
+    func offersFreeMemoryAfter(_ choices: [String]) {
+        let picker = subject.freeMemoryAfterPicker
+        expect(subject.driver.exists(picker), "no Free memory after picker in the Built-in model card")
+        subject.reveal(picker)
+        subject.driver.click(picker, "Free memory after")
+        // Wait once for the menu to open; its items are all there together.
+        let menu = subject.driver.app.menuItems
+        expect(subject.driver.exists(menu.matching(NSPredicate(format: "title IN %@", choices)).firstMatch),
+               "Free memory after did not open its menu")
+        for choice in choices {
+            expect(menu[choice].firstMatch.exists, "Free memory after should offer \(choice)")
+        }
+        subject.driver.app.typeKey(.escape, modifierFlags: [])
     }
 
     func showsSelectedSpeechModel(_ name: String) {

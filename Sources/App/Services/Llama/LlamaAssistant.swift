@@ -44,6 +44,15 @@ final class LlamaAssistant: Assistant {
         }
     }
 
+    /// Frees the weights of every engine unused since `cutoff` with nothing in
+    /// flight (`ModelIdleUnloader`). Engines stay cached and reload on demand.
+    static func unloadIdle(since cutoff: Date) {
+        enginesLock.lock()
+        let all = Array(engines.values)
+        enginesLock.unlock()
+        for engine in all { engine.unloadIfIdle(since: cutoff) }
+    }
+
     /// Number of cached engines (for tests).
     static var cachedEngineCount: Int {
         enginesLock.lock()
@@ -121,7 +130,7 @@ final class LlamaAssistant: Assistant {
     }
 
     /// Loads the weights in the background (on session open) so the first note
-    /// or question doesn't wait for them. The idle unload still applies.
+    /// or question doesn't wait for them. `ModelIdleUnloader` still applies.
     func warmUp(model _: String) {
         guard missingModel == nil else { return }
         if let engineOverride {
@@ -133,7 +142,6 @@ final class LlamaAssistant: Assistant {
         let engine = engine
         Task.detached(priority: .utility) {
             try? await engine.load()
-            engine.scheduleIdleUnload()
         }
     }
 

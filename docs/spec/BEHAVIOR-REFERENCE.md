@@ -2189,6 +2189,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/LicenseViews.swift` · `qa: LICENSE-01`
 - **SET-049** Settings > General has a **Write the summary after recording** switch, off by default on every Mac. On, each recording's summary is written as a draft once it is transcribed (NOT-084).
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift, Sources/App/Services/AppSettings.swift` · `qa: SETTINGS-20`
+- **SET-050** Settings > AI and models > Built-in model has **Free memory after** (5, 10 or 15 minutes, 10 by default). The model is unloaded to free memory once the app has had no mouse or keyboard use, no recording or transcription, no AI job queued or running and no request to the model for that long; the clock restarts when any of those ends. The next request reloads it.
+  `surface: ui` · `evidence: Sources/App/Services/Llama/ModelIdleUnloader.swift, Sources/App/Services/Llama/LlamaEngine.swift, Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-21`
 
 ## Appearance, accessibility & shortcuts (UX)
 

@@ -31,25 +31,69 @@ final class LlamaUnloadTests: XCTestCase {
         XCTAssertEqual(e.state, .notLoaded)
     }
 
-    func testIdleUnloadFiresWhenNoNewRequest() {
+    func testEngineIsIdleOnlyWithNothingInFlightAndNoUseSinceTheCutoff() {
         let e = engine("idle")
-        e.idleDelay = 0.05
-        e.scheduleIdleUnload()
-        let waited = expectation(description: "waited")
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { waited.fulfill() }
-        wait(for: [waited], timeout: 2)
-        XCTAssertEqual(e.idleUnloads, 1)
+        XCTAssertTrue(e.isIdle(since: Date().addingTimeInterval(1)), "unused since before the cutoff")
+        XCTAssertFalse(e.isIdle(since: Date().addingTimeInterval(-60)), "used after the cutoff")
+
+        e.beginUse()
+        XCTAssertFalse(e.isIdle(since: Date().addingTimeInterval(60)), "a request in flight is never idle")
+        e.beginUse()
+        e.endUse()
+        XCTAssertFalse(e.isIdle(since: Date().addingTimeInterval(60)), "one request still in flight")
+        e.endUse()
+        XCTAssertTrue(e.isIdle(since: Date().addingTimeInterval(60)))
+        XCTAssertFalse(e.isIdle(since: Date().addingTimeInterval(-60)), "finishing counts as use")
     }
 
-    func testNewRequestCancelsPendingIdleUnload() {
+    func testUnloadIfIdleLeavesABusyEngineAlone() async {
         let e = engine("busy")
-        e.idleDelay = 0.05
-        e.scheduleIdleUnload()
-        e.markActive()
-        let waited = expectation(description: "waited")
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { waited.fulfill() }
-        wait(for: [waited], timeout: 2)
+        e.beginUse()
+        e.unloadIfIdle(since: Date().addingTimeInterval(60))
+        await e.unloadAndWait()
         XCTAssertEqual(e.idleUnloads, 0)
+        e.endUse()
+    }
+
+    func testIdlePolicyWaitsTheFullTimeout() {
+        let now = Date(timeIntervalSinceReferenceDate: 10_000)
+        XCTAssertNil(ModelIdlePolicy.unloadCutoff(
+            lastActivity: now.addingTimeInterval(-599), timeoutMinutes: 10, now: now))
+        XCTAssertEqual(ModelIdlePolicy.unloadCutoff(
+            lastActivity: now.addingTimeInterval(-600), timeoutMinutes: 10, now: now),
+            now.addingTimeInterval(-600))
+    }
+
+    @MainActor
+    func testUnloaderTreatsBusyWorkAsActivity() {
+        let defaults = UserDefaults(suiteName: "unload.\(UUID().uuidString)")!
+        let settings = AppSettings(defaults: defaults)
+        var clock = Date(timeIntervalSinceReferenceDate: 0)
+        var busy = true
+        var unloads = 0
+        let unloader = ModelIdleUnloader(
+            settings: settings, isBusy: { busy }, now: { clock }, unload: { _ in unloads += 1 })
+        clock += 3_600
+        unloader.tick()
+        XCTAssertEqual(unloads, 0)
+        busy = false
+        clock += 599
+        unloader.tick()
+        XCTAssertEqual(unloads, 0)
+        clock += 1
+        unloader.tick()
+        XCTAssertEqual(unloads, 1)
+    }
+
+    func testUnloadTimeoutDefaultsToTenAndRejectsOtherValues() {
+        let suite = "unload.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        XCTAssertEqual(AppSettings(defaults: defaults).modelUnloadMinutes, 10)
+        defaults.set(7, forKey: "modelUnloadMinutes")
+        XCTAssertEqual(AppSettings(defaults: defaults).modelUnloadMinutes, 10)
+        defaults.set(15, forKey: "modelUnloadMinutes")
+        XCTAssertEqual(AppSettings(defaults: defaults).modelUnloadMinutes, 15)
+        defaults.removePersistentDomain(forName: suite)
     }
 
     func testLlamaAssistantRequestCarriesTaskSamplingAndGrammar() {

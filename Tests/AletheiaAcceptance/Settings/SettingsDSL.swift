@@ -760,3 +760,113 @@ extension Then where Subject == SelectedBuiltInModel {
 
     func selects(_ name: String) { expectEqual(subject.shortName, name, "the selected built-in model") }
 }
+
+// MARK: - Free memory after (SETTINGS-21)
+
+/// The Free memory after choice in the Built-in model card.
+struct FreeMemoryAfterSetting {
+    let offered: [String]
+    let onFreshInstall: String
+    let afterChoosingAndRelaunching: String
+    let chosen: String
+}
+
+/// What happened to the loaded model over a stretch of simulated time.
+struct IdleStretch {
+    let timeoutMinutes: Int
+    /// Minutes from the start at which the model was unloaded, if it was.
+    let unloadedAtMinute: Double?
+    /// When anything the model is needed for last ended, or the user last touched the app.
+    let lastNeededAtMinute: Double
+    /// Whether an unload happened while a recording, transcription or AI job was underway.
+    let unloadedWhileBusy: Bool
+    let checkEveryMinutes: Double
+}
+
+extension When {
+    func chooseFreeMemoryAfterThenRelaunch(_ choice: String) -> FreeMemoryAfterSetting {
+        let offered = ModelUnloadTimeout.allCases
+        let fresh = offered.first { $0.rawValue == app.settings.modelUnloadMinutes }?.displayName ?? ""
+        app.settings.modelUnloadMinutes = offered.first { $0.displayName == choice }?.rawValue ?? 0
+        app.relaunch(tier: app.tier)
+        let kept = offered.first { $0.rawValue == app.settings.modelUnloadMinutes }?.displayName ?? ""
+        return FreeMemoryAfterSetting(
+            offered: offered.map(\.displayName), onFreshInstall: fresh,
+            afterChoosingAndRelaunching: kept, chosen: choice)
+    }
+
+    /// Leaves the app for `minutes` with the model loaded. The user touches the
+    /// app at `touchesAt`; something needs the model (recording, transcription,
+    /// a queued or running AI job) during `busy`.
+    func leaveTheAppAlone(
+        freeMemoryAfter timeout: Int, forMinutes minutes: Double,
+        touchesAt: [Double] = [], busy: ClosedRange<Double>? = nil
+    ) -> IdleStretch {
+        let suite = "acceptance.settings.idle.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults) { _ in false }
+        settings.modelUnloadMinutes = timeout
+
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var clock = 0.0
+        var unloadedAt: Double?
+        var unloadedWhileBusy = false
+        let isBusy = { busy?.contains(clock) ?? false }
+        let unloader = ModelIdleUnloader(
+            settings: settings, isBusy: isBusy,
+            now: { start.addingTimeInterval(clock * 60) },
+            unload: { _ in
+                if unloadedAt == nil { unloadedAt = clock }
+                if isBusy() { unloadedWhileBusy = true }
+            })
+
+        let step = ModelIdleUnloader.checkInterval / 60
+        var pendingTouches = touchesAt.sorted()
+        while clock <= minutes {
+            while let touch = pendingTouches.first, touch <= clock {
+                unloader.recordActivity()
+                pendingTouches.removeFirst()
+            }
+            unloader.tick()
+            clock += step
+        }
+        let lastNeeded = max(touchesAt.max() ?? 0, busy?.upperBound ?? 0)
+        return IdleStretch(
+            timeoutMinutes: timeout, unloadedAtMinute: unloadedAt, lastNeededAtMinute: lastNeeded,
+            unloadedWhileBusy: unloadedWhileBusy, checkEveryMinutes: step)
+    }
+}
+
+extension Then where Subject == FreeMemoryAfterSetting {
+    func offers(_ choices: [String]) {
+        expectEqual(subject.offered, choices, "\(Copy.freeMemoryAfter) choices")
+    }
+    func startsAt(_ choice: String) {
+        expectEqual(subject.onFreshInstall, choice, "\(Copy.freeMemoryAfter) on a fresh install")
+    }
+    func keepsTheChoiceAfterRelaunch() {
+        expectEqual(subject.afterChoosingAndRelaunching, subject.chosen, "\(Copy.freeMemoryAfter) after relaunch")
+    }
+}
+
+extension Then where Subject == IdleStretch {
+    /// Unloaded a full timeout after the model was last needed, and no sooner.
+    func unloadsAFullTimeoutAfterLastNeeded() {
+        guard let unloaded = subject.unloadedAtMinute else {
+            XCTFail("the model should be unloaded \(subject.timeoutMinutes) minutes after it was last needed"); return
+        }
+        let due = subject.lastNeededAtMinute + Double(subject.timeoutMinutes)
+        expect(unloaded >= due - subject.checkEveryMinutes,
+               "unloaded at minute \(unloaded), before \(subject.timeoutMinutes) idle minutes (due \(due))")
+        expect(unloaded <= due + subject.checkEveryMinutes,
+               "unloaded at minute \(unloaded), long after it was due at \(due)")
+    }
+    func keepsTheModelLoaded() {
+        expect(subject.unloadedAtMinute == nil,
+               "the model should stay loaded, but was unloaded at minute \(subject.unloadedAtMinute ?? -1)")
+    }
+    func neverUnloadsWhileTheModelIsNeeded() {
+        expect(!subject.unloadedWhileBusy, "the model was unloaded during a recording, transcription or AI job")
+    }
+}

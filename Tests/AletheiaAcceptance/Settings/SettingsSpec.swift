@@ -144,4 +144,27 @@ final class SettingsSpec: AcceptanceCase {
         then(when.setUpFresh(onIntelMac: true, memoryGB: 8)).leavesTheSummaryAfterRecordingOff()
         then(when.setUpFresh(onIntelMac: false, memoryGB: 16)).leavesTheSummaryAfterRecordingOff()
     }
+
+    func test_SETTINGS_21() async throws {
+        let choice = when.chooseFreeMemoryAfterThenRelaunch(Copy.fifteenMinutes)
+        then(choice).offers([Copy.fiveMinutes, Copy.tenMinutes, Copy.fifteenMinutes])
+        then(choice).startsAt(Copy.tenMinutes)
+        then(choice).keepsTheChoiceAfterRelaunch()
+
+        for timeout in [5, 10, 15] {
+            then(when.leaveTheAppAlone(freeMemoryAfter: timeout, forMinutes: 60)).unloadsAFullTimeoutAfterLastNeeded()
+        }
+        then(when.leaveTheAppAlone(freeMemoryAfter: 10, forMinutes: 9)).keepsTheModelLoaded()
+
+        let used = when.leaveTheAppAlone(freeMemoryAfter: 10, forMinutes: 60, touchesAt: [4, 9, 13])
+        then(used).unloadsAFullTimeoutAfterLastNeeded()
+
+        let longRecording = when.leaveTheAppAlone(freeMemoryAfter: 5, forMinutes: 90, busy: 0...45)
+        then(longRecording).neverUnloadsWhileTheModelIsNeeded()
+        then(longRecording).unloadsAFullTimeoutAfterLastNeeded()
+
+        let longAnswer = when.leaveTheAppAlone(freeMemoryAfter: 5, forMinutes: 30, touchesAt: [1], busy: 2...20)
+        then(longAnswer).neverUnloadsWhileTheModelIsNeeded()
+        then(longAnswer).unloadsAFullTimeoutAfterLastNeeded()
+    }
 }
