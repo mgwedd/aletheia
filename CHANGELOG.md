@@ -9,6 +9,11 @@ Commit](https://www.conventionalcommits.org/) messages since the previous tag �
 don't edit it in pull requests. Write a good commit subject (`feat: …`,
 `fix: …`) and the release automation adds the entry for you.
 
+## [2.75.0] - 2026-12-17
+
+### Added
+- free the built-in model's memory after 5, 10 or 15 idle minutes (#569)
+
 ## [2.74.1] - 2026-11-13
 
 ### Fixed
