@@ -188,6 +188,17 @@ extension When {
         }
     }
 
+    /// Records 100 seconds and stops, with or without someone on the call.
+    func recordASession(on bench: RecordingBench, _ visit: PatientSession, withCallAudio: Bool) async {
+        await pressRecord(on: bench, visit)
+        if withCallAudio {
+            hearSound(on: bench, mic: 0.5, call: 0.5)
+        } else {
+            recordWithoutCallAudio(on: bench, seconds: 100)
+        }
+        await bench.recorder.stop()
+    }
+
     /// Force-quit: the recorder is dropped with its files still staged, the
     /// app opens again over the same data folder and runs its launch sweep.
     func forceQuitAndReopen(_ bench: RecordingBench) {

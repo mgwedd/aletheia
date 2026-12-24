@@ -452,6 +452,79 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertNotNil(recorder.callAudioProblem)
     }
 
+    func testCallAudioThatDidNotStartIsNotAlsoReportedAsStopped() {
+        struct Gone: Error {}
+        let recorder = SessionRecorder()
+        let seen = watched(recorder)
+        recorder.beginSimulatedRecordingForTesting()
+        recorder.callAudioDidNotStart("denied", expected: true)
+        recorder.callAudioStopped(Gone())
+        XCTAssertEqual(seen().shown, [.callAudioNotRecorded])
+    }
+
+    func testCallAudioThatStopsWhileTheRecordingIsStillStartingIsReported() async {
+        struct Gone: Error {}
+        let (recorder, tempRoot, _, dest) = makeStagingRecorder()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        let seen = watched(recorder)
+        recorder.audioCaptureStartOverride = { _, _ in
+            await MainActor.run { recorder.callAudioStopped(Gone()) }
+        }
+        _ = await recorder.start(
+            micURL: dest.appendingPathComponent("mic.caf"), callURL: dest.appendingPathComponent("call.caf"),
+            context: context(UUID()))
+        recorder.audioCaptureStartOverride = nil
+        XCTAssertEqual(seen().urgent, [.callAudioStopped])
+        await recorder.stop()
+    }
+
+    // MARK: A therapist who sees clients in person
+
+    /// One recording. `heardAfter` is when the call is first heard, if ever.
+    private func recordOnce(_ recorder: SessionRecorder, seconds: Int, heardAfter: Int = .max) async {
+        recorder.beginSimulatedRecordingForTesting(grace: 5)
+        for second in 0..<seconds {
+            recorder.updateLevels(dt: 1, rawMicLevel: 0.4, rawCallLevel: second >= heardAfter ? 0.4 : 0)
+        }
+        await recorder.stop()
+    }
+
+    func testAChimeLateInAnInPersonSessionDoesNotStartTheCountAgain() async {
+        let recorder = SessionRecorder()
+        await recordOnce(recorder, seconds: 10)
+        await recordOnce(recorder, seconds: 10, heardAfter: 7)
+        XCTAssertEqual(recorder.callAudioAbsence.count, 2)
+        await recordOnce(recorder, seconds: 10, heardAfter: 2)
+        XCTAssertEqual(recorder.callAudioAbsence.count, 0)
+    }
+
+    func testARecordingTooShortToTellIsNotCounted() async {
+        let recorder = SessionRecorder()
+        recorder.callAudioAbsence.note(hadCallAudio: false)
+        await recordOnce(recorder, seconds: 3)
+        XCTAssertEqual(recorder.callAudioAbsence.count, 1)
+    }
+
+    func testCallAudioThatNeverStartsStopsBeingNotifiedOnceItIsUsual() {
+        let recorder = SessionRecorder()
+        for _ in 0..<CallAudioAbsence.limit { recorder.callAudioAbsence.note(hadCallAudio: false) }
+        let seen = watched(recorder)
+        recorder.callAudioDidNotStart("off", expected: true)
+        XCTAssertEqual(seen().shown, [.callAudioNotRecorded])
+        XCTAssertTrue(seen().urgent.isEmpty)
+    }
+
+    func testTheCountOfRecordingsWithoutCallAudioLastsAcrossLaunches() throws {
+        let suite = "CallAudioAbsence-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var absence = CallAudioAbsence(defaults: defaults)
+        for _ in 0..<CallAudioAbsence.limit { absence.note(hadCallAudio: false) }
+        XCTAssertTrue(CallAudioAbsence(defaults: defaults).isUsual)
+        absence.note(hadCallAudio: true)
+        XCTAssertFalse(CallAudioAbsence(defaults: defaults).isUsual)
+    }
+
     func testCallAudioErrorsWithNothingRecordingRaiseNoNotice() {
         struct Gone: Error {}
         let recorder = SessionRecorder()

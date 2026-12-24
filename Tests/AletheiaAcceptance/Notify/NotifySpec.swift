@@ -79,4 +79,27 @@ final class NotifySpec: AcceptanceCase {
         when.hearSound(on: bench, mic: 0.3, call: 0.3)
         then(bench).warnsOfNothing()
     }
+
+    func test_NOTIFY_10() async throws {
+        let bench = try given.recordingBench()
+        defer { bench.cleanUp() }
+        var visit = try await given.aPatientWithASession(named: "Jane Doe")
+
+        for _ in 1...5 {
+            await when.recordASession(on: bench, visit, withCallAudio: false)
+            visit = try given.anotherSession(for: visit)
+        }
+        let fiveNotices = Array(repeating: Copy.notifyNoCallAudio, count: 5)
+        then(bench).notifiedOnceEach(fiveNotices)
+
+        await when.recordASession(on: bench, visit, withCallAudio: false)
+        then(bench).notifiedOnceEach(fiveNotices)
+        then(bench).warnsAlikeInMainWindowAndMenuBar(count: 1)
+
+        visit = try given.anotherSession(for: visit)
+        await when.recordASession(on: bench, visit, withCallAudio: true)
+        visit = try given.anotherSession(for: visit)
+        await when.recordASession(on: bench, visit, withCallAudio: false)
+        then(bench).notifiedOnceEach(fiveNotices + [Copy.notifyNoCallAudio])
+    }
 }
