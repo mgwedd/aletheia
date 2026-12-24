@@ -1269,6 +1269,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift` · `qa: CHAT-49`
 - **CHT-108** When an encrypted data folder locks, or another data folder is opened, while a question is waiting or being answered, the run ends and the question is saved without an answer; the part of the answer already written is not kept.
   `surface: invariant` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/AppModel.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: CHAT-49`
+- **CHT-109** When an answer finishes, VoiceOver says "Answer finished", and "Conversation compacted" when a compaction does; it calls each question "Your question" and each answer "Answer".
+  `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift, Sources/App/Models/ChatWords.swift` · `qa: CHAT-01`
 
 ## AI engine & models (AIE)
 

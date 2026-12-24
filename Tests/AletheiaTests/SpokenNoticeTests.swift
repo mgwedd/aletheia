@@ -72,6 +72,42 @@ final class SpokenNoticeTests: XCTestCase {
         XCTAssertEqual(heard, [SetAsideRecordings.warningText(count: 2)])
     }
 
+    // MARK: Ask
+
+    private final class Conversation: ObservableObject {
+        @Published var messages: [ChatMessage] = []
+        @Published var isSending = false
+    }
+
+    private struct AskHost: View {
+        @ObservedObject var chat: Conversation
+        var body: some View {
+            ChatPaneView(title: "this session", messages: $chat.messages, isSending: chat.isSending, onSend: { _ in })
+        }
+    }
+
+    func testAnAnswerIsSaidToBeFinishedOnceTheModelIsDone() {
+        let chat = Conversation()
+        chat.messages = [ChatMessage(role: .user, text: "Earlier"), ChatMessage(role: .assistant, text: "Reply")]
+        show(AskHost(chat: chat))
+        XCTAssertEqual(heard, [], "opening a chat says nothing")
+        chat.messages.append(ChatMessage(role: .user, text: "And now?"))
+        chat.isSending = true
+        settle()
+        chat.messages.append(ChatMessage(role: .assistant, text: "Now this."))
+        settle()
+        XCTAssertEqual(heard, [], "still writing")
+        chat.isSending = false
+        settle()
+        XCTAssertEqual(heard, ["Answer finished"])
+    }
+
+    func testNothingIsSaidWhenNoAnswerCame() {
+        XCTAssertNil(ChatWords.spokenWhenDone(endingWith: .user))
+        XCTAssertNil(ChatWords.spokenWhenDone(endingWith: nil))
+        XCTAssertEqual(ChatWords.spokenWhenDone(endingWith: .summary), "Conversation compacted")
+    }
+
     // MARK: The locked folder
 
     private final class Lock: ObservableObject { @Published var isOn = true }
