@@ -9,14 +9,16 @@ Never hand-edit `CHANGELOG.md`, bump `Info.plist` (app or `Sources/NetworkHelper
 or tag by hand.
 
 ## Pipeline
-1. Push to `main` runs `Smoke Test`. Docs-only pushes (markdown, `docs/`) never start it.
+1. Push to `main` runs `Smoke Test`. Docs-only pushes (markdown, `docs/`) never start it, except
+   `TERMS.md`, `PRIVACY.md` and `THIRD-PARTY-NOTICES.md`, which ship in the app.
 2. On a successful `push` run on `main`, `auto-release.yml` ("Auto Release", ubuntu,
    `release` environment, uses secret `RELEASE_DEPLOY_KEY`) runs
    `scripts/compute-release.sh`. Bump from commits since the last `v*` tag:
    `feat!`/`BREAKING CHANGE` major, `feat` minor, `fix`/`perf`/`revert` patch, anything
    else none. No release if every file changed since the tag is `*.md`, `docs/*` or
-   `*Tests/*`. It does nothing if `main` has moved past the tested commit (the newer
-   run releases).
+   `*Tests/*`. It does nothing if newer code landed on `main` after the tested commit
+   (the newer run releases); if only docs landed, it releases from the tip
+   (`scripts/release-tip.sh`).
 3. `scripts/apply-release.sh` stamps both Info.plists and CHANGELOG. The job commits
    `chore(release): vX.Y.Z [skip ci]`, tags `vX.Y.Z`, pushes both, then runs
    `gh workflow run release.yml --ref vX.Y.Z` (the `[skip ci]` tag push starts nothing).
