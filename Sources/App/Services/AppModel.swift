@@ -561,6 +561,7 @@ final class AppModel: ObservableObject {
             if store.isLocked {
                 patients = []
                 unreadablePatients = []
+                reindexSpotlight()
             }
             errorMessage = error.localizedDescription
         }
