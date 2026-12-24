@@ -136,13 +136,6 @@ final class NetworkHelperClientTests: XCTestCase {
             NetworkHelperClientError.map(helperError) as? ModelDownloadError,
             .downloadFailed("The helper won't connect to example.com."))
     }
-}
-
-private final class Box: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: [Double] = []
-    func add(_ value: Double) { lock.lock(); stored.append(value); lock.unlock() }
-    var values: [Double] { lock.lock(); defer { lock.unlock() }; return stored }
 
     /// A helper that can't be reached is reported as a failure, never as a
     /// silent cancellation.
@@ -156,4 +149,11 @@ private final class Box: @unchecked Sendable {
             XCTAssertTrue(error is ModelDownloadError, "got \(error)")
         }
     }
+}
+
+private final class Box: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [Double] = []
+    func add(_ value: Double) { lock.lock(); stored.append(value); lock.unlock() }
+    var values: [Double] { lock.lock(); defer { lock.unlock() }; return stored }
 }
