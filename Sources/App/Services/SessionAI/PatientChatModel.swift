@@ -232,6 +232,7 @@ final class PatientChatModel: ObservableObject {
         // Grows when a follow-up lookup reads a session the context didn't hold,
         // so a citation of that session shows its date and is listed.
         var answerSources = context.sources
+        let sessionTags = context.sessionTags
         runner.start(
             queue: integrations.inferenceQueue,
             kind: .patientChat,
@@ -249,7 +250,7 @@ final class PatientChatModel: ObservableObject {
                     totalBudget: totalBudget,
                     scope: {
                         await Task.detached(priority: .userInitiated) {
-                            store.localToolScope(for: patient)
+                            store.localToolScope(for: patient, keeping: sessionTags)
                         }.value
                     },
                     service: service,

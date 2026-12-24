@@ -2213,7 +2213,8 @@ final class Store {
             passageTags: passageTags
         )
         coverage.noteSearch(search)
-        return PatientContext(text: text, sources: sources, unreadableSessions: unreadable, coverage: coverage)
+        return PatientContext(
+            text: text, sources: sources, unreadableSessions: unreadable, coverage: coverage, sessionTags: labels)
     }
 
     /// What `zoomedPatientContext` works from, gathered by `gatherCitedPatientContext`.
@@ -2403,15 +2404,20 @@ final class Store {
         coverage.noSummarySessions = noSummary
         coverage.openingSessions = openingDates.count
         coverage.noteSearch(search)
-        return PatientContext(text: text, sources: sources, unreadableSessions: input.unreadable, coverage: coverage)
+        return PatientContext(
+            text: text, sources: sources, unreadableSessions: input.unreadable, coverage: coverage,
+            sessionTags: input.labels)
     }
 
     /// Builds a read-only `LocalToolScope` over all readable sessions of `patient`,
     /// tagged `S1`, `S2`, … in newest-first order matching `gatherCitedPatientContext`.
-    func localToolScope(for patient: Patient) -> LocalToolScope {
+    /// `tags` are the ones an answer's context already uses (`PatientContext.sessionTags`):
+    /// they stay with their sessions, and a session that has come up since takes the
+    /// next free number, so a tag never means two sessions within one answer.
+    func localToolScope(for patient: Patient, keeping tags: [Date: String] = [:]) -> LocalToolScope {
         let sessions = ((try? listSessions(for: patient)) ?? []).sorted { $0.date > $1.date }
-        var labels: [Date: String] = [:]
-        var index = 1
+        var labels = tags
+        var index = (tags.values.compactMap { Int($0.dropFirst()) }.max() ?? 0) + 1
         var toolSessions: [LocalToolSession] = []
         for session in sessions {
             // An unreadable transcript still takes its tag, as it does in the context.
