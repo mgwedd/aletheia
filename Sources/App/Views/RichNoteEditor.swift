@@ -597,7 +597,8 @@ final class RichNoteEditorController: NSObject, ObservableObject, NSTextViewDele
     // MARK: Autoformat
 
     /// "- " or "* " at the start of a body paragraph becomes a bullet, and
-    /// "1. " a numbered item, as in Apple Notes.
+    /// "1. " a numbered item, as in Apple Notes. Another number does so only
+    /// when it goes on from the list above; a year or a day stays as typed.
     private func applyAutoformat(in textView: NSTextView) {
         guard let storage = textView.textStorage else { return }
         let selection = textView.selectedRange()
@@ -611,16 +612,17 @@ final class RichNoteEditorController: NSObject, ObservableObject, NSTextViewDele
         guard prefixRange.length >= 2 else { return }
         let prefix = text.substring(with: prefixRange)
 
-        let target: NoteRichText.Block
+        let marker: NSAttributedString
         if prefix == "- " || prefix == "* " {
-            target = .bullet
-        } else if prefix.count > 2, prefix.count <= 11, prefix.hasSuffix(". "),
-                  prefix.dropLast(2).allSatisfy({ $0.isASCII && $0.isNumber }) {
-            target = .numbered
+            marker = NoteRichText.markerString(for: .bullet, fonts: fonts)
+        } else if prefix.hasSuffix(". "), let numbered = NoteRichText.typedNumberMarker(
+            String(prefix.dropLast(2)), at: prefixRange.location, in: storage, fonts: fonts
+        ) {
+            marker = numbered
         } else {
             return
         }
-        textView.insertText(NoteRichText.markerString(for: target, fonts: fonts), replacementRange: prefixRange)
+        textView.insertText(marker, replacementRange: prefixRange)
     }
 
     // MARK: Toolbar and shortcut actions

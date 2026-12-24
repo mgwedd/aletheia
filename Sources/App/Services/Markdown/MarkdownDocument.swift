@@ -16,8 +16,10 @@ enum MarkdownBlock: Equatable {
     case paragraph(String)
     /// `-`, `*`, or `+` bullets. One string per item, marker stripped.
     case bulleted([String])
-    /// `1.`, `2.`… items. One string per item, marker stripped.
-    case numbered([String])
+    /// `1.`, `2.`… items. One string per item, marker stripped. The first item
+    /// is numbered `start` and each later one counts up by one, so the numbers
+    /// shown are the numbers written.
+    case numbered([String], start: Int = 1)
     /// `>` block quote. One string per quoted line, marker stripped.
     case quote([String])
     /// A fenced code block. `language` is the info string after the opening
@@ -55,6 +57,10 @@ enum MarkdownParser {
         // Split on newlines, keeping empty lines (they separate blocks). Handles
         // both LF and CRLF so pasted-in text behaves the same as generated text.
         let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+
+        // The last item of a list whose items are all written "1.", which
+        // Markdown counts up: its line, indentation and the number it got.
+        var ones: (line: Int, indent: Int, number: Int)?
 
         var index = 0
         while index < lines.count {
@@ -124,16 +130,28 @@ enum MarkdownParser {
                 continue
             }
 
-            // Numbered list — gather consecutive ordered items.
-            if numberedItem(from: trimmed) != nil {
+            // Numbered list — gather consecutive items while their numbers
+            // count up. A number that doesn't follow starts a block of its own.
+            if let first = numberedItem(from: trimmed) {
+                let indent = indentation(of: line)
+                var start = first.number
+                if start == 1, let last = ones, last.indent == indent,
+                   lines[(last.line + 1)..<index].allSatisfy({ isBlank($0) || indentation(of: $0) >= indent + 2 }) {
+                    start = last.number + 1
+                }
                 var items: [String] = []
+                var onlyOnes = true
                 while index < lines.count {
                     let n = lines[index].trimmingCharacters(in: .whitespaces)
                     guard let item = numberedItem(from: n) else { break }
-                    items.append(item)
+                    let repeatsOne = onlyOnes && item.number == 1 && indentation(of: lines[index]) == indent
+                    guard items.isEmpty || repeatsOne || item.number == start + items.count else { break }
+                    onlyOnes = onlyOnes && item.number == 1
+                    items.append(item.text)
                     index += 1
                 }
-                blocks.append(.numbered(items))
+                ones = onlyOnes ? (line: index - 1, indent: indent, number: start + items.count - 1) : nil
+                blocks.append(.numbered(items, start: start))
                 continue
             }
 
@@ -214,13 +232,23 @@ enum MarkdownParser {
         return nil
     }
 
-    private static func numberedItem(from trimmed: String) -> String? {
-        let digits = trimmed.prefix { $0.isNumber }
-        guard !digits.isEmpty, digits.count <= 9 else { return nil }
+    private static func isBlank(_ line: String) -> Bool {
+        line.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private static func indentation(of line: String) -> Int {
+        line.prefix { $0 == " " || $0 == "\t" }.count
+    }
+
+    /// A numbered item's number and text. A number that couldn't be shown again
+    /// as it was written ("05.", "½.") is not a marker, so it stays in the text.
+    private static func numberedItem(from trimmed: String) -> (number: Int, text: String)? {
+        let digits = trimmed.prefix { $0.isASCII && $0.isNumber }
+        guard digits.count <= 9, let number = Int(digits), String(number) == digits else { return nil }
         let afterDigits = trimmed.dropFirst(digits.count)
         guard afterDigits.first == "." || afterDigits.first == ")" else { return nil }
         let rest = afterDigits.dropFirst()
         guard rest.first == " " else { return nil }
-        return rest.trimmingCharacters(in: .whitespaces)
+        return (number, rest.trimmingCharacters(in: .whitespaces))
     }
 }
