@@ -43,8 +43,10 @@ private final class ModelConnectionFake: NetworkHelperConnection, @unchecked Sen
 
     let file: Data
     var ending: Ending
+    private let lock = NSLock()
+    private var sizes: [Int] = []
     /// The bytes sent in each transfer.
-    private(set) var sent: [Int] = []
+    var sent: [Int] { lock.withLock { sizes } }
 
     init(file: Data, ending: Ending) {
         self.file = file
@@ -61,7 +63,7 @@ private final class ModelConnectionFake: NetworkHelperConnection, @unchecked Sen
         let end = ending == .finishes ? file.count : start + (file.count - start) / 2
         try handle.write(contentsOf: file[start..<end])
         progress(Int64(end), Int64(file.count))
-        sent.append(end - start)
+        lock.withLock { sizes.append(end - start) }
         switch ending {
         case .finishes: return
         case .losesTheConnection: throw ModelDownloadError.downloadFailed("The network connection was lost.")
