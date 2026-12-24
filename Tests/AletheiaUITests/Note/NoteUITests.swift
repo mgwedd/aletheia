@@ -396,4 +396,31 @@ final class NoteUITests: AcceptanceCase {
 
         then(tab).asksAboutTheTranscriptBeforeSigning()
     }
+
+    func test_NOTE_33_aNoteWrittenWhileTheSessionWasClosedShowsWhenItIsDone() {
+        given.aSession(transcript: SessionContent.shortTranscript, stageMs: 80,
+                       replies: [Copy.soapReply, Self.longNote], streamsWords: true, holdsOpen: false)
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+        _ = when.generateNote(on: tab, until: "Follow up next week.")
+        tab.driver.tap(Copy.regenerate)
+        when.closeTheSessionWhileTheNoteIsWritten()
+
+        let reopened = when.reopenTheSessionsNotes()
+
+        then(reopened).keepsEditAndSignOffWhileTheNoteIsWritten()
+        then(reopened).showsText("Line 120 of the plan.")
+        then(reopened).offersEditAndSign()
+    }
+
+    func test_NOTE_34_aNoteThatFailsAfterTheSessionWasClosedSaysSo() {
+        given.aSession(transcript: SessionContent.shortTranscript, stageMs: 80, streamsWords: true, holdsOpen: false,
+                       answers: [.init(whenPromptContains: Copy.soapRequest, reply: Self.longNote, breaksOff: true)])
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+        tab.generateSoapButton.click()
+        when.closeTheSessionWhileTheNoteIsWritten()
+
+        then(tab).announcesTheNoteFailed(withoutNaming: "Jane Doe")
+    }
 }

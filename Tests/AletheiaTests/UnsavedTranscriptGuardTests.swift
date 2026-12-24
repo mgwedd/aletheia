@@ -76,7 +76,8 @@ final class UnsavedTranscriptGuardTests: XCTestCase {
         UnsavedNoteDrafts.stash("S: edited", saved: "S: calm", for: id, format: .soap)
         XCTAssertNil(UnsavedNoteDrafts.take(for: id, format: .dap))
         XCTAssertNil(UnsavedNoteDrafts.take(for: UUID(), format: .soap))
-        XCTAssertEqual(UnsavedNoteDrafts.take(for: id, format: .soap), "S: edited")
+        XCTAssertEqual(UnsavedNoteDrafts.take(for: id, format: .soap),
+                       UnsavedNoteDrafts.Draft(text: "S: edited", original: "S: calm"))
         XCTAssertNil(UnsavedNoteDrafts.take(for: id, format: .soap), "taken once")
     }
 

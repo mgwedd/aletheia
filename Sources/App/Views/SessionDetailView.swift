@@ -1446,6 +1446,13 @@ struct SessionDetailView: View {
         )
     }
 
+    /// The shown note is about to be replaced by one waiting or being written.
+    private var noteIsWaiting: Bool { noteRunner.isQueued || note.isWrittenElsewhere }
+
+    private var noteWaitingStatus: String? {
+        noteRunner.queuedStatus ?? (note.isWrittenElsewhere ? NoteWords.writtenElsewhere : nil)
+    }
+
     private var generatedNoteView: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
@@ -1478,7 +1485,7 @@ struct SessionDetailView: View {
                         noteDepthMenu
                     }
                     if !summaryText.isEmpty && !noteRunner.isStreaming {
-                        if hasPreviousNote && !isEditingNote && !noteRunner.isQueued && !note.noteLocked {
+                        if hasPreviousNote && !isEditingNote && !noteIsWaiting && !note.noteLocked {
                             Button { note.restorePrevious() } label: {
                                 Label("Restore Previous", systemImage: "arrow.uturn.backward")
                             }
@@ -1495,7 +1502,7 @@ struct SessionDetailView: View {
                             } label: {
                                 Label("Comment", systemImage: "text.bubble")
                             }
-                            .disabled(noteSelection.isEmpty || noteRunner.isQueued)
+                            .disabled(noteSelection.isEmpty || noteIsWaiting)
                             .help(noteSelection.isEmpty
                                   ? "Select a passage in the note to comment on it"
                                   : "Add a comment on the selected passage in this note")
@@ -1504,12 +1511,12 @@ struct SessionDetailView: View {
                             } label: {
                                 Label("Edit", systemImage: "pencil")
                             }
-                            .disabled(noteRunner.isQueued)
+                            .disabled(noteIsWaiting)
                             .help("Edit this note before it goes in the record")
                             Button { note.requestSign(transcriptHasUnsavedEdits: transcriptIsDirty) } label: {
                                 Label(NoteLifecycle.signButton, systemImage: "signature")
                             }
-                            .disabled(noteRunner.isQueued)
+                            .disabled(noteIsWaiting)
                             .help("Confirm you have reviewed this note. A signed note is read-only.")
                         }
                         Button {
@@ -1521,7 +1528,7 @@ struct SessionDetailView: View {
                         ExportButton(title: "Export progress note…", help: "Save this progress note as a PDF, Word or Markdown file. Your psychotherapy note is never included.") { exportNote(as: $0) }
                     }
                 }
-                if let status = noteRunner.queuedStatus {
+                if let status = noteWaitingStatus {
                     Label(status, systemImage: "clock")
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.muted.color)
@@ -1535,7 +1542,9 @@ struct SessionDetailView: View {
             }
 
             if note.noteIsOutdated {
-                OutdatedNoteBanner(canRegenerate: !transcriptText.isEmpty, onRegenerate: { note.generate() })
+                OutdatedNoteBanner(
+                    canRegenerate: !transcriptText.isEmpty && !isEditingNote,
+                    onRegenerate: { note.requestGenerate() })
             }
 
             if summaryText.isEmpty && !noteRunner.isStreaming && !noteRunner.isQueued {
@@ -1549,7 +1558,7 @@ struct SessionDetailView: View {
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.muted.color)
                     Spacer()
-                    Button("Cancel") { isEditingNote = false }
+                    Button("Cancel") { note.cancelEditing() }
                         .buttonStyle(.themed)
                     Button("Save") { note.saveEdited() }
                         .buttonStyle(.themePrimary)

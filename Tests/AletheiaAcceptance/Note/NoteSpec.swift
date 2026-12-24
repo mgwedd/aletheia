@@ -431,4 +431,44 @@ final class NoteSpec: AcceptanceCase {
         settled.clickSign(transcriptHasUnsavedEdits: false)
         then(settled).asksToConfirmSigning()
     }
+
+    func test_NOTE_33() async throws {
+        let desk = given.assistantDesk()
+        let session = try desk.session(of: try await given.patient(named: "Jane Doe"), saying: [.you("Hello."), .client("Hi.")])
+        try desk.replaceSavedNote(of: session, with: "Subjective: The client's week was hard.", format: .soap)
+        desk.model.answer(with: .writesThenWaits("Subjective: The client slept well."), once: true)
+        let notes = desk.notesTab(of: session)
+        notes.pick(.soap)
+        notes.generate()
+        try await notes.waitUntilWriting()
+        notes.closeTheSession()
+
+        let reopened = desk.notesTab(of: session)
+        then(reopened).showsTheNoteButNoEditOrSign("Subjective: The client's week was hard.")
+
+        desk.model.release()
+        try await reopened.waitUntilShowing("Subjective: The client slept well.")
+        try await reopened.waitUntilEditAndSignAreOffered()
+
+        try desk.replaceSavedNote(of: session, with: "Subjective: The client felt calm.", format: .soap)
+        reopened.sign()
+        then(reopened).refusedToSignAndShows("Subjective: The client felt calm.")
+
+        reopened.sign()
+        then(reopened).isSigned()
+    }
+
+    func test_NOTE_34() async throws {
+        let desk = given.assistantDesk()
+        let session = try desk.session(of: try await given.patient(named: "Jane Doe"), saying: [.you("Hello."), .client("Hi.")])
+        desk.model.breaksOff(whenAsked: Copy.soapRequest, after: "Subjective: The client said")
+        let notes = desk.notesTab(of: session)
+        notes.pick(.soap)
+        notes.generate()
+        notes.closeTheSession()
+
+        let notice = try await desk.waitForTheNoteReadyNotice()
+        then(notice).names(Copy.noteFailedTitle, for: "Jane Doe")
+        then(try await desk.waitForNotification(titled: Copy.summaryProblemTitle)).namesNoOne(called: "Jane Doe")
+    }
 }

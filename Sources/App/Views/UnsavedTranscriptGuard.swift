@@ -117,16 +117,22 @@ enum UnsavedNoteDrafts {
         let format: ProgressNoteFormat
     }
 
-    private static var drafts: [Key: String] = [:]
+    struct Draft: Equatable {
+        let text: String
+        /// The saved note the edit started from.
+        let original: String
+    }
+
+    private static var drafts: [Key: Draft] = [:]
 
     /// Remembers `draft`, or forgets it if there is nothing in it to save over `saved`.
     static func stash(_ draft: String, saved: String, for sessionID: UUID, format: ProgressNoteFormat) {
         let key = Key(sessionID: sessionID, format: format)
-        drafts[key] = NoteEditing.canSave(draft: draft, original: saved) ? draft : nil
+        drafts[key] = NoteEditing.canSave(draft: draft, original: saved) ? Draft(text: draft, original: saved) : nil
     }
 
     /// The remembered draft for the session's note in `format`, removing it.
-    static func take(for sessionID: UUID, format: ProgressNoteFormat) -> String? {
+    static func take(for sessionID: UUID, format: ProgressNoteFormat) -> Draft? {
         drafts.removeValue(forKey: Key(sessionID: sessionID, format: format))
     }
 

@@ -151,6 +151,17 @@ final class AssistantDesk {
         return try XCTUnwrap(integrations.noteReady.notice)
     }
 
+    /// Waits for a notification titled `title` and returns it as "title: body".
+    func waitForNotification(titled title: String) async throws -> String {
+        try await waitFor("a \"\(title)\" notification") { self.notifier.titles.contains(title) }
+        return try XCTUnwrap(notifier.shown.first { $0.hasPrefix(title + ":") })
+    }
+
+    /// Puts another text in place of the saved note, as a change made outside this screen does.
+    func replaceSavedNote(of stored: StoredSession, with text: String, format: NoteFormat) throws {
+        try store.saveGeneratedNote(text, for: stored.patient, session: stored.session, format: format.progress)
+    }
+
     /// Clicks Open Note on the notice; the session the app is then asked to show.
     func opensTheReadyNote() -> AppNavigator.PendingSession? {
         integrations.noteReady.open()
@@ -333,6 +344,28 @@ final class NotesTab {
     /// Goes to another patient, which can't ask about unsaved edits first.
     func leaveWithoutBeingAsked() { model.keepUnsavedEdit() }
 
+    /// Closes the session with nothing unsaved; a note being written goes on.
+    func closeTheSession() {
+        model.keepUnsavedEdit()
+        model.cancelWaiter()
+        model.hasLeftScreen = true
+    }
+
+    /// Whether Edit and Sign note… can be clicked.
+    var offersEditAndSign: Bool {
+        !model.summaryText.isEmpty && !model.runner.isStreaming && !model.runner.isQueued
+            && !model.noteLocked && !model.isEditingNote && !model.isWrittenElsewhere
+    }
+
+    /// Clicks Sign note… and confirms.
+    func sign() {
+        model.requestSign(transcriptHasUnsavedEdits: false)
+        model.confirmingSign = false
+        model.sign()
+    }
+
+    var isSigned: Bool { model.noteLocked }
+
     /// The question asked when another session is clicked now; nil when it just opens.
     var questionBeforeSwitching: String? { model.hasUnsavedEdit ? UnsavedEdits.note.promptTitle : nil }
 
@@ -463,6 +496,10 @@ final class NotesTab {
         try await desk.waitFor("the status to mention \"\(text)\"", describe: describePane) {
             self.pane.statusLine?.contains(text) == true
         }
+    }
+
+    func waitUntilEditAndSignAreOffered() async throws {
+        try await desk.waitFor("Edit and Sign note to be offered", describe: describePane) { self.offersEditAndSign }
     }
 
     func waitUntilWaiting() async throws {

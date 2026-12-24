@@ -29,6 +29,9 @@ enum StoreError: LocalizedError {
     /// The note (or the transcript it was written from) is signed, so it can't be
     /// replaced. Reopen the note as a new draft first.
     case noteSigned
+    /// The saved note is not the text the person was looking at, so it was
+    /// neither signed nor replaced.
+    case noteChanged
     /// The session's note is signed, so its consent record is fixed.
     case consentLocked
     /// A consent record exists but couldn't be read, so it was not replaced.
@@ -38,6 +41,8 @@ enum StoreError: LocalizedError {
         switch self {
         case .noteSigned:
             return "This note is signed and can't be changed. Reopen it as a new draft to edit it."
+        case .noteChanged:
+            return "This note changed since it was opened, so nothing was signed or saved."
         case .noDataRoot: return "No data folder has been chosen yet. Open Settings to pick one."
         case .patientNotFound: return "That patient couldn't be found on disk."
         case .patientFolderMigrationIncomplete: return "The patient folder upgrade must finish before records can be changed. Reopen Aletheia after resolving the folder issue."
@@ -1194,11 +1199,6 @@ final class Store {
         return NoteSidecar(rawValue: String(stem[stem.index(after: dot)...])) != nil
     }
 
-    /// The signature record beside a signed note (`note.<format>.signed.json`).
-    static func noteSignatureFileName(for format: ProgressNoteFormat) -> String {
-        "note.\(format.rawValue).signed.json"
-    }
-
     /// What the previous version of a note was written from: its own coverage
     /// line and transcript marker, kept so Restore Previous brings them back
     /// with it. Named so `isNoteSidecarFileName` and `isNoteMetaFileName` match.
@@ -1214,6 +1214,11 @@ final class Store {
     /// previous version is safely the note.
     static func replacedNoteFileName(for format: ProgressNoteFormat) -> String {
         "note.\(format.rawValue).replaced.previous.txt"
+    }
+
+    /// The signature record beside a signed note (`note.<format>.signed.json`).
+    static func noteSignatureFileName(for format: ProgressNoteFormat) -> String {
+        "note.\(format.rawValue).signed.json"
     }
 
     /// Whether `name` is a note signature record. Matched by shape, like `isNoteFileName`.
@@ -1431,11 +1436,6 @@ final class Store {
         }
     }
 
-    // MARK: - Signing
-
-    private func signatureURL(patient: Patient, session: SessionRecord, format: ProgressNoteFormat) -> URL {
-        sessionDir(for: patient, session: session).appendingPathComponent(Store.noteSignatureFileName(for: format))
-    }
     /// Keeps `text`, the note as saved now, as the previous version, with the
     /// coverage line and transcript marker that belong to it.
     private func keepAsPrevious(
@@ -1471,6 +1471,11 @@ final class Store {
         if (current ?? "") != text { throw StoreError.noteChanged }
     }
 
+    // MARK: - Signing
+
+    private func signatureURL(patient: Patient, session: SessionRecord, format: ProgressNoteFormat) -> URL {
+        sessionDir(for: patient, session: session).appendingPathComponent(Store.noteSignatureFileName(for: format))
+    }
 
     /// The stored signature for `format`, nil when the note was never signed.
     /// A record that exists but can't be read or decoded throws, so nothing is
@@ -1510,13 +1515,17 @@ final class Store {
     /// Signs the saved `format` note: stores the signature record (hash, signer,
     /// time) and records `.noteSigned` in the activity log, plus `.aiNoteVerified`
     /// when the note started as AI output. The note must be a readable draft with
-    /// text; signing twice is refused.
+    /// text; signing twice is refused. Pass `reviewed`, the text the clinician
+    /// had on screen: `noteChanged` is thrown, and nothing signed, if the saved
+    /// note is any other.
     @discardableResult
     func signNote(
         for patient: Patient, session: SessionRecord, format: ProgressNoteFormat,
+        reviewed: String? = nil,
         signer: String = AuditLog.currentActor, at date: Date = Date()
     ) throws -> SignedNote {
         try requireDraft(for: patient, session: session, format: format)
+        if let reviewed { try requireSaved(reviewed, for: patient, session: session, format: format) }
         let state = noteEditState(for: patient, session: session, format: format)
         if state == .unreadable { throw StoreError.noteUnreadable }
         guard let text = note(for: patient, session: session, format: format),
@@ -1553,8 +1562,16 @@ final class Store {
     }
 
     /// Saves the user's hand-edited note. The generated baseline is left as it
-    /// was, so the note now reads as edited.
-    func saveEditedNote(_ text: String, for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws {
+    /// was, so the note now reads as edited. Pass `original`, the text the edit
+    /// started from: `noteChanged` is thrown, and nothing saved, if the saved
+    /// note is any other.
+    func saveEditedNote(
+        _ text: String, for patient: Patient, session: SessionRecord, format: ProgressNoteFormat, original: String? = nil
+    ) throws {
+        if let original {
+            try requireDraft(for: patient, session: session, format: format)
+            try requireSaved(original, for: patient, session: session, format: format)
+        }
         try saveNote(text, for: patient, session: session, format: format)
     }
 

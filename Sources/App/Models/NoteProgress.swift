@@ -13,6 +13,12 @@ enum NoteWords {
     static var effortChoices: [String] { AnswerEffort.allCases.map(\.displayName) }
     static let depthTitle = AnswerDepth.label
     static let outdatedMessage = "Outdated: the transcript has changed since this note was generated."
+    /// Shown while the session's note is being written by a run this screen didn't start.
+    static let writtenElsewhere = "A note for this session is being written."
+    static let changedBeforeSigning =
+        "This note changed after you opened it, so it wasn't signed. The current note is shown now. Read it, then sign it."
+    static let changedWhileEditing =
+        "This note changed while you were editing it, so your edits weren't saved. They're still in the editor. Copy what you want to keep, then press Cancel to see the current note."
     static let replaceEditedTitle = "Replace your edited note?"
     static func editPromptItem(format: ProgressNoteFormat, customized: Bool) -> String {
         "Edit \(format.shortName) Prompt…\(customized ? " (customized)" : "")"
