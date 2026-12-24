@@ -163,13 +163,27 @@ struct LicenseBanner: View {
         return true
     }
 
+    /// "today", "tomorrow" or "in 5 days", counted on the calendar so that it agrees
+    /// with the date beside it. `daysLeft` counts spans of 24 hours, so a license that
+    /// ends this afternoon still has 1.
+    static func expiryDay(_ expiresAt: Date?, daysLeft: Int, now: Date, calendar: Calendar = .current) -> String {
+        var days = daysLeft
+        if let expiresAt {
+            let midnights = calendar.dateComponents(
+                [.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: expiresAt))
+            days = midnights.day ?? daysLeft
+        }
+        if days <= 0 { return "today" }
+        return days == 1 ? "tomorrow" : "in \(days) days"
+    }
+
     /// The strip's words for a status, or nil when there is nothing to say.
-    static func text(for status: LicenseStatus) -> String? {
+    static func text(for status: LicenseStatus, now: Date = Date()) -> String? {
         switch status {
         case .valid:
             return nil
         case .expiringSoon(let token, let days):
-            let when = days == 1 ? "tomorrow" : "in \(days) days"
+            let when = expiryDay(token.expiresAt, daysLeft: days, now: now)
             return "Your license expires \(when) (\(token.expiresAt?.licenseText ?? "soon")). A renewed key is emailed to you before then: paste it in Settings > License key."
         case .gracePeriod(let token, let days):
             let left = days == 1 ? "1 more day" : "\(days) more days"
