@@ -245,4 +245,29 @@ final class AudioImportTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.callRecordingURL(for: patient, session: session).path))
         XCTAssertTrue(scratchIsEmpty())
     }
+
+    /// A recording that reached the session while the file was being converted stays.
+    func testAnImportNeverReplacesARecordingThatArrivedMeanwhile() throws {
+        let destination = root.appendingPathComponent("mic.caf")
+        let recorded = Data("already recorded".utf8)
+        try recorded.write(to: destination)
+        XCTAssertThrowsError(try AudioImport.importRecordings(
+            [(source: try toneFile(), destination: destination)], protector: .passthrough)) {
+            XCTAssertEqual($0 as? AudioImportError, .sessionHasRecording)
+        }
+        XCTAssertEqual(try Data(contentsOf: destination), recorded)
+        XCTAssertTrue(scratchIsEmpty())
+    }
+
+    func testAFileAtAnUnusualSampleRateIsImported() throws {
+        let settings = AudioImport.outputSettings(sampleRate: 37_800, channels: 1)
+        XCTAssertEqual(settings[AVFormatIDKey] as? UInt32, kAudioFormatLinearPCM)
+        XCTAssertEqual(AudioImport.outputSettings(sampleRate: 44_100, channels: 1)[AVFormatIDKey] as? UInt32, kAudioFormatMPEG4AAC)
+
+        let destination = root.appendingPathComponent("mic.caf")
+        try AudioImport.importRecordings(
+            [(source: try toneFile(rate: 37_800), destination: destination)], protector: .passthrough)
+        let imported = try AVAudioFile(forReading: destination)
+        XCTAssertEqual(Double(imported.length) / imported.processingFormat.sampleRate, 2, accuracy: 0.1)
+    }
 }
