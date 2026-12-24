@@ -349,7 +349,7 @@ enum SessionSearch {
     /// it (global search finds nothing, writes are dropped) until `openIndex()`; the
     /// unlock sweep brings it up to date again. An answer already being written is
     /// told that the search could not run (see `search`).
-    static func closeIndex() { index.close() }
+    static func closeIndex() { index.close(stoppingRewrite: true) }
 
     /// Lets the index open again, if neither lock is still engaged.
     static func openIndex() { index.reopen() }

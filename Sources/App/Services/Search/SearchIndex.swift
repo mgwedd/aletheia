@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SQLite3
 
 /// The persistent full-text index behind `SessionSearch` (#286): SQLite FTS5
@@ -78,6 +79,9 @@ final class SearchIndex {
     /// nil file = in memory (tests, and before a data folder is chosen).
     let url: URL?
     private let lock = NSLock()
+    /// How many threads wait for `lock` to be let go at once: `compactIfNeeded`
+    /// stops for them, since it can hold it for seconds (see `lockNow`).
+    private let hurried = OSAllocatedUnfairLock(initialState: 0)
     private var db: OpaquePointer?
     private var corrupt = false
     private var verified = false
@@ -108,10 +112,11 @@ final class SearchIndex {
 
     /// Drops the connection (and with it SQLite's page cache, which holds
     /// indexed text). The next use reopens it. A no-op for an in-memory index,
-    /// whose data would be lost.
-    func close() {
+    /// whose data would be lost. `stoppingRewrite`: a rewrite of the file under
+    /// way is given up rather than waited for, and is left to the next sweep.
+    func close(stoppingRewrite: Bool = false) {
         guard url != nil else { return }
-        lock.lock()
+        if stoppingRewrite { lockNow() } else { lock.lock() }
         locked = true
         sqlite3_close_v2(db)
         db = nil
@@ -123,7 +128,7 @@ final class SearchIndex {
     /// no-op for an in-memory index.
     func destroy() {
         guard let url else { return }
-        lock.lock()
+        lockNow()
         locked = true
         sqlite3_close_v2(db)
         db = nil
@@ -132,6 +137,16 @@ final class SearchIndex {
         lock.unlock()
         progress.invalidate()
     }
+
+    /// Takes `lock` for something a person is waiting on (locking the app, deleting
+    /// a patient): `compactIfNeeded`, if it is running, stops and lets it go.
+    private func lockNow() {
+        hurried.withLock { $0 += 1 }
+        lock.lock()
+        hurried.withLock { $0 -= 1 }
+    }
+
+    private var isHurried: Bool { hurried.withLock { $0 > 0 } }
 
     /// Whether the index is closed, or a lock is engaged, so work on it would be dropped.
     var isBlocked: Bool {
@@ -516,7 +531,7 @@ final class SearchIndex {
     /// hoc (session-less) document, which can't be traced to a patient and may
     /// be this one's text.
     func purgePatient(_ patient: String, sessions: [String] = []) {
-        lock.lock()
+        lockNow()
         defer { lock.unlock() }
         guard let db = open(), exec(db, "BEGIN") else { return }
         var ids = Set<Int64>()
@@ -543,8 +558,8 @@ final class SearchIndex {
     /// copies in the unused part of a page. Run it on the index's queue: it
     /// takes about a second for a thousand sessions, and other work on the
     /// index waits. Does nothing when nothing was deleted. When it can't run
-    /// (a lock is engaged) or fails, the file stays marked and the next sweep
-    /// tries again.
+    /// (a lock is engaged), fails or is stopped (`lockNow`), the file stays marked
+    /// and the next sweep tries again.
     func compactIfNeeded() {
         lock.lock()
         defer { lock.unlock() }
@@ -553,7 +568,7 @@ final class SearchIndex {
         var mark = Self.compactedMark
         each(db, "PRAGMA application_id") { mark = sqlite3_column_int($0, 0) }
         guard mark != Self.compactedMark else { return }
-        guard exec(db, "INSERT INTO passage(passage) VALUES('optimize')"),
+        guard execUnlessHurried(db, "INSERT INTO passage(passage) VALUES('optimize')"),
               exec(db, "CREATE VIRTUAL TABLE IF NOT EXISTS temp.vocab USING fts5vocab(main, passage, row)"),
               exec(db, "BEGIN") else { return }
         var unlisted: [String] = []
@@ -568,7 +583,19 @@ final class SearchIndex {
             exec(db, "ROLLBACK")
             return
         }
-        if exec(db, "VACUUM") { exec(db, "PRAGMA application_id = \(Self.compactedMark)") }
+        if execUnlessHurried(db, "VACUUM") { exec(db, "PRAGMA application_id = \(Self.compactedMark)") }
+    }
+
+    /// Runs `sql`, a statement that rewrites a large part of the file, unless
+    /// `lockNow` is waiting, and stops part-way (SQLite undoes it) once it is.
+    private func execUnlessHurried(_ db: OpaquePointer, _ sql: String) -> Bool {
+        guard !isHurried else { return false }
+        sqlite3_progress_handler(db, 1_000, { context in
+            guard let context else { return 0 }
+            return Unmanaged<SearchIndex>.fromOpaque(context).takeUnretainedValue().isHurried ? 1 : 0
+        }, Unmanaged.passUnretained(self).toOpaque())
+        defer { sqlite3_progress_handler(db, 0, nil, nil) }
+        return exec(db, sql)
     }
 
     /// Counts, for tests and the benchmark.
