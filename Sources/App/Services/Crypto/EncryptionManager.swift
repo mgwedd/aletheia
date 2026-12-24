@@ -161,6 +161,21 @@ final class EncryptionManager: ObservableObject {
         defaults.set(true, forKey: markerDefaultsKey(root))
     }
 
+    /// This Mac remembers the folder at this path as encrypted, but the folder has
+    /// neither the marker file nor a keystore: encryption was turned off on another
+    /// Mac, or a different folder is at the path now. Forgets the flag when nothing
+    /// in the folder is sealed. Anything sealed, or anything that can't be read,
+    /// keeps the folder locked as one whose keystore is missing.
+    private func forgetFlagIfNothingIsSealed() {
+        guard let root = dataRoot, defaults.bool(forKey: markerDefaultsKey(root)),
+              !Keystore.exists(at: root),
+              !FileManager.default.fileExists(atPath: markerURL(root).path) else { return }
+        let scan = DataMigrator.scanForSealedItems(root: root)
+        guard scan.sealed.isEmpty, scan.unchecked.isEmpty else { return }
+        defaults.removeObject(forKey: markerDefaultsKey(root))
+        defaults.removeObject(forKey: sealCheckedDefaultsKey(root))
+    }
+
     /// Set once this Mac has made sure that nothing in the folder was left readable.
     private func sealCheckedDefaultsKey(_ root: URL) -> String { "encryptionSealChecked.\(root.standardizedFileURL.path)" }
 
@@ -203,6 +218,7 @@ final class EncryptionManager: ObservableObject {
     /// Recomputes state from disk. Call on launch and whenever the data folder
     /// changes; it doesn't drop an already-held key for the same folder.
     func refreshState() {
+        forgetFlagIfNothingIsSealed()
         guard isEnabled, let root = dataRoot else {
             dek = nil
             state = .disabled
