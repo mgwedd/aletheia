@@ -227,31 +227,45 @@ struct AssistantService {
 
     /// Streams a summary that replaces the conversation so far (`/compact`).
     /// A summary the model was still writing when it reached the reply limit
-    /// fails the stream with `CompactionError.cutOff`: it would stand in for
+    /// fails the stream with `CompactionError.cutOff`, and one that broke off
+    /// part-way with `CompactionError.failed`: either would stand in for
     /// messages it doesn't cover.
     func streamCompaction(history: [ChatMessage], focus: String) -> AsyncThrowingStream<String, Error> {
-        let cutOff = OSAllocatedUnfairLock(initialState: false)
-        var counting = self
-        let outer = report
-        counting.report = { event in
-            if case .finished(let stats) = event { cutOff.withLock { $0 = stats.reachedReplyLimit } }
-            outer?(event)
-        }
-        let stream = counting.run(
+        let watch = ReplyLimitWatch()
+        let stream = watched(by: watch).run(
             task: .compaction, system: Prompts.compactSystem(systemPrompt, history: history),
             turns: [], prompt: Prompts.compactChat(PromptTurn.recent(history), focus: focus))
         return AsyncThrowingStream { continuation in
             let task = Task {
+                var wroteText = false
                 do {
-                    for try await text in stream { continuation.yield(text) }
-                    if cutOff.withLock({ $0 }) { throw CompactionError.cutOff }
+                    for try await text in stream {
+                        if !text.isEmpty { wroteText = true }
+                        continuation.yield(text)
+                    }
+                    if watch.reachedLimit { throw CompactionError.cutOff }
                     continuation.finish()
                 } catch {
-                    continuation.finish(throwing: error)
+                    if wroteText, !(error is CancellationError), !(error is CompactionError) {
+                        continuation.finish(throwing: CompactionError.failed(error.localizedDescription))
+                    } else {
+                        continuation.finish(throwing: error)
+                    }
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// This service, with `watch` told how each run it makes ends.
+    func watched(by watch: ReplyLimitWatch) -> AssistantService {
+        var watched = self
+        let outer = report
+        watched.report = { event in
+            watch.note(event)
+            outer?(event)
+        }
+        return watched
     }
 
     /// Renders stored margin comments into the plain lines the prompt expects.
@@ -282,9 +296,26 @@ struct AssistantService {
 enum CompactionError: LocalizedError, Equatable, DiscardsPartialReply {
     /// The model reached the reply limit before finishing the summary.
     case cutOff
+    /// The model broke off part-way through the summary; why, in words.
+    case failed(String)
 
     var errorDescription: String? {
-        "The summary didn't finish, so the conversation was kept as it was. "
-            + "Try Compact again, or name what to keep, like /compact medication."
+        let kept = "The summary didn't finish, so the conversation was kept as it was. "
+        switch self {
+        case .cutOff: return kept + "Try Compact again, or name what to keep, like /compact medication."
+        case .failed(let reason): return kept + reason
+        }
+    }
+}
+
+/// Whether the last run it was told of stopped at the reply limit rather than
+/// finishing. The engine reports that before the reply's stream ends, so it can
+/// be read as soon as the stream has.
+final class ReplyLimitWatch: Sendable {
+    private let cutOff = OSAllocatedUnfairLock(initialState: false)
+    var reachedLimit: Bool { cutOff.withLock { $0 } }
+
+    func note(_ event: AIRunEvent) {
+        if case .finished(let stats) = event { cutOff.withLock { $0 = stats.reachedReplyLimit } }
     }
 }

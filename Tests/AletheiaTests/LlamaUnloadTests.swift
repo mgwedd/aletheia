@@ -108,7 +108,7 @@ final class LlamaUnloadTests: XCTestCase {
         XCTAssertEqual(soapReq.grammar, ProgressNoteFormat.soap.grammar)
 
         let digestReq = assistant.request(system: "sys", prompt: "user", task: .digest, grammar: nil)
-        XCTAssertEqual(digestReq.sampling.maxTokens, 768)
+        XCTAssertEqual(digestReq.sampling.maxTokens, 1_536)
         XCTAssertNil(digestReq.grammar)
 
         let customCap = LlamaAssistant(modelURL: URL(fileURLWithPath: "/nonexistent/m.gguf"), maxTokens: 321)

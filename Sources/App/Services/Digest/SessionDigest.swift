@@ -23,6 +23,9 @@ struct SessionDigest: Codable, Equatable {
     let sections: [Section]
     let sessionDigest: String
     let createdAt: Date
+    /// True when a section or the merge came back cut off or empty even when
+    /// asked again, so the digest may miss something. Nil in digests saved before it.
+    var incomplete: Bool?
 
     /// Whether this digest still matches the transcript, the model and the
     /// prompts. Anything else means it must be rebuilt.
