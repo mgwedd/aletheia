@@ -1596,7 +1596,9 @@ final class Store {
     /// file. Idempotent: once `chat.json` is gone there's nothing to import. The
     /// file is deleted only after its content is safely written to the DB, so an
     /// interrupted run re-imports rather than losing anything (the upsert is keyed
-    /// by session key). An empty `chat.json` is just retired.
+    /// by session key). Never replaces a conversation already in the database: the
+    /// file goes only once that one holds all of its messages. An empty `chat.json`
+    /// is just retired.
     private func migrateLegacySessionChat(for patient: Patient, session: SessionRecord) {
         guard let commentStore, !isFromNewerApp else { return }
         let legacyFile = sessionDir(for: patient, session: session).appendingPathComponent("chat.json")
@@ -1606,7 +1608,12 @@ final class Store {
             try? fileManager.removeItem(at: legacyFile)
             return
         }
-        guard commentStore.saveSessionChat(legacy, sessionID: session.id) else { return }
+        guard let stored = try? commentStore.readSessionChat(sessionID: session.id) else { return }
+        if stored.isEmpty {
+            guard commentStore.saveSessionChat(legacy, sessionID: session.id, replacing: []) else { return }
+        } else if !Set(legacy.map(\.id)).isSubset(of: stored.map(\.id)) {
+            return
+        }
         try? fileManager.removeItem(at: legacyFile)
     }
 
@@ -1685,9 +1692,11 @@ final class Store {
 
     /// One-time move of a patient's file-based chat into SQLite, then removes the
     /// files so the data folder de-clutters. Idempotent: once the files are gone
-    /// there's nothing left to import. Source files are deleted only after their
-    /// content is safely written to the DB, so an interrupted run re-imports
-    /// rather than losing anything (the DB upsert is keyed by thread id).
+    /// there's nothing left to import. Each source file is deleted once its content
+    /// is safely in the DB, so an interrupted run re-imports rather than losing
+    /// anything. A thread the DB already has is never written over: it is this
+    /// file's, with whatever was added since. A file that can't be read is
+    /// reported and left in place.
     private func migrateLegacyChatThreads(for patient: Patient) {
         guard let commentStore, !isFromNewerApp else { return }
         let threadsDir = chatThreadsDir(for: patient)
@@ -1701,10 +1710,10 @@ final class Store {
             let entries = (try? fileManager.contentsOfDirectory(at: threadsDir, includingPropertiesForKeys: nil)) ?? []
             var allImported = true
             for url in entries where url.pathExtension == "json" {
-                guard
-                    let data = (try? protector.dataIfPresent(at: url)) ?? nil,
-                    let thread = try? JSONDecoder.aletheia.decode(ChatThread.self, from: data),
-                    commentStore.saveChatThread(thread, patientID: patient.id)
+                guard let thread = legacyThread(at: url),
+                      let isStored = try? commentStore.hasChatThread(id: thread.id),
+                      isStored || commentStore.saveChatThread(thread, patientID: patient.id),
+                      (try? fileManager.removeItem(at: url)) != nil
                 else { allImported = false; continue }
             }
             if allImported { try? fileManager.removeItem(at: threadsDir) }
@@ -1725,6 +1734,21 @@ final class Store {
         // Retire the legacy single-thread file once its content is in the DB (or
         // it was already superseded by thread files).
         if hasLegacyChat { try? fileManager.removeItem(at: legacyChatFile) }
+    }
+
+    /// The thread in a legacy file; nil when it can't be read or decoded (it is
+    /// reported, and left in place).
+    private func legacyThread(at url: URL) -> ChatThread? {
+        do {
+            guard let data = try protector.dataIfPresent(at: url) else { return nil }
+            return try JSONDecoder.aletheia.decode(ChatThread.self, from: data)
+        } catch FileProtector.ProtectorError.locked {
+            return nil
+        } catch {
+            recordStoredDamage(folder: url.deletingLastPathComponent(), file: url.lastPathComponent,
+                               reason: error is DecodingError ? .undecodable : .notReadable)
+            return nil
+        }
     }
 
     private func saveChat(_ messages: [ChatMessage], at url: URL) throws {
