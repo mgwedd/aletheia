@@ -24,7 +24,8 @@ or tag by hand.
    `gh workflow run release.yml --ref vX.Y.Z` (the `[skip ci]` tag push starts nothing).
 4. `release.yml` ("Release", macos-15, `release` environment, may wait for approval):
    `check-license-keys.sh`, `scripts/build.sh` (signs frameworks, then the XPC helper,
-   then the app), checks signature, hardened runtime, no `get-task-allow`, no network
+   then the app), checks that the tag equals the version inside the app and the helper,
+   checks signature, hardened runtime, no `get-task-allow`, no network
    entitlement on the app but one on the helper, `check-entitlements.sh --app`, packages
    `Aletheia-<ver>.dmg` and `appcast.json`, signs the DMG, notarizes and staples
    (stapling retries, notarization does not), `spctl`, adds `sha256` to `appcast.json`,
