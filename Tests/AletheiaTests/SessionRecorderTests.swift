@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import XCTest
 @testable import Aletheia
@@ -309,6 +310,58 @@ final class SessionRecorderTests: XCTestCase {
             defer { if readable.isTemporary { try? FileManager.default.removeItem(at: readable.url) } }
             XCTAssertEqual(try Data(contentsOf: readable.url), Data("earlier take".utf8), "encrypted: \(encrypted)")
         }
+    }
+
+    func testPauseDoesNothingOnceStopHasBegun() async {
+        let (recorder, tempRoot, _, dest) = makeStagingRecorder()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        _ = await recorder.start(
+            micURL: dest.appendingPathComponent("mic.caf"), callURL: dest.appendingPathComponent("call.caf"),
+            context: context(UUID()))
+        // Stop publishes this first, while the recorder still counts as recording.
+        var pausedDuringStop: Bool?
+        let watcher = recorder.$callAudioSilent.dropFirst().sink { _ in
+            recorder.pause()
+            pausedDuringStop = recorder.isPaused
+        }
+
+        await recorder.stop()
+
+        watcher.cancel()
+        XCTAssertEqual(pausedDuringStop, false)
+        XCTAssertFalse(recorder.isPaused)
+    }
+
+    // MARK: The microphone capture
+
+    func testAPauseDoesNotOutliveAStopOfAnIdleMicrophone() {
+        let mic = MicRecorder()
+        mic.isPaused = true
+        mic.stop()
+        XCTAssertFalse(mic.isPaused)
+    }
+
+    func testAMicrophoneStartThatFailsLeavesNothingBehind() {
+        struct Boom: Error {}
+        let mic = MicRecorder()
+        mic.watchConfiguration()
+        XCTAssertTrue(mic.isWatchingConfiguration)
+        XCTAssertThrowsError(try mic.beginCapture { throw Boom() })
+        XCTAssertFalse(mic.isWatchingConfiguration)
+        XCTAssertFalse(mic.isRunning)
+    }
+
+    func testAMicrophoneWriteFailureIsReportedOnceEvenAfterAFailedRestart() async {
+        struct Boom: Error {}
+        let mic = MicRecorder()
+        var messages: [String] = []
+        let reported = expectation(description: "reported")
+        mic.onDisruption = { messages.append($0); reported.fulfill() }
+        mic.restartCapture { throw Boom() }
+        mic.noteWriteFailure(Boom())
+        mic.noteWriteFailure(Boom())
+        await fulfillment(of: [reported], timeout: 5)
+        XCTAssertEqual(messages.count, 1)
     }
 
     // MARK: Quitting and failed starts

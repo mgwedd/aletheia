@@ -12,6 +12,16 @@ final class SystemAudioCaptureTests: XCTestCase {
         XCTAssertTrue(message?.contains("Screen & System Audio Recording") == true)
     }
 
+    // MARK: pausing and writing
+
+    @MainActor
+    func testAPauseDoesNotOutliveAStopWithNoStream() async {
+        let capture = SystemAudioCapture()
+        capture.isPaused = true
+        await capture.stop()
+        XCTAssertFalse(capture.isPaused, "a pause left on would drop the next recording's call audio")
+    }
+
     // MARK: single display fetch
 
     private struct Fetch: Error {}

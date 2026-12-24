@@ -407,7 +407,9 @@ final class SessionRecorder: ObservableObject {
     /// keep running but stop writing, so the recording resumes as one continuous
     /// file with the paused span omitted.
     func pause() {
-        guard isRecording, !isPaused else { return }
+        // Not once Stop has begun: the captures are going away, and a pause noted
+        // now would outlive them.
+        guard isRecording, !isPaused, stopping == nil else { return }
         mic.isPaused = true
         systemAudio.isPaused = true
         isPaused = true

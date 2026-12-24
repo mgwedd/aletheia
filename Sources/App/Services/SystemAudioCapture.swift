@@ -171,6 +171,7 @@ final class SystemAudioCapture: NSObject {
 
     func start(to url: URL) async throws {
         isDisrupted = false
+        isPaused = false
         buffersReceived = 0
         levelSource.reset()
         // One ScreenCaptureKit call decides everything. This used to run a
@@ -230,7 +231,11 @@ final class SystemAudioCapture: NSObject {
     }
 
     func stop() async {
-        guard let stream else { return }
+        guard let stream else {
+            // No stream ran, but a pause may still have been noted for it.
+            isPaused = false
+            return
+        }
         try? await stream.stopCapture()
         if let fileURL {
             AudioCrashSafety.flushHeader(at: fileURL)
