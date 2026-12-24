@@ -8,6 +8,8 @@ enum SensitiveAction: String, CaseIterable {
     case weakenIdleLock
     case disableEncryption
     case changePassphrase
+    case replaceRecoveryKey
+    case rememberKey
     case changeDataFolder
     case exportActivityLog
     case exportAllRecords
@@ -21,6 +23,8 @@ enum SensitiveAction: String, CaseIterable {
         case .weakenIdleLock: return "lengthen or turn off the automatic lock"
         case .disableEncryption: return "turn off encryption"
         case .changePassphrase: return "change your passphrase"
+        case .replaceRecoveryKey: return "create a new recovery key"
+        case .rememberKey: return "keep the encryption key on this Mac"
         case .changeDataFolder: return "change the data folder"
         case .exportActivityLog: return "export the activity log"
         case .exportAllRecords: return "export all records"

@@ -112,6 +112,35 @@ final class EncryptSpec: AcceptanceCase {
         then(attempt).staysEncrypted()
         then(attempt).goesThroughOnceTheRecordingEnded()
     }
+
+    func test_ENCRYPT_12() async throws {
+        let recoveryKey = try given.encryptionOn()
+        given.unlockAutomaticallyOnThisMacIsOff()
+
+        let cancelled = await when.addAWayIn(touchIDSucceeds: false)
+        then(cancelled).askedForTouchIDEachTime()
+        then(cancelled).changedNothing(keeping: recoveryKey)
+
+        let confirmed = await when.addAWayIn(touchIDSucceeds: true)
+        then(confirmed).askedForTouchIDEachTime()
+        then(confirmed).madeBothChanges(replacing: recoveryKey)
+    }
+}
+
+extension Then where Subject == AddedWayIn {
+    func askedForTouchIDEachTime() {
+        expectEqual(subject.prompts, 2, "Touch ID prompts, one per change")
+    }
+
+    func changedNothing(keeping recoveryKey: String) {
+        expect(!subject.keyKeptOnThisMac, "expected the key not to be kept on this Mac after cancelling")
+        expect(subject.opens(recoveryKey), "expected the recovery key to keep working after cancelling")
+    }
+
+    func madeBothChanges(replacing recoveryKey: String) {
+        expect(subject.keyKeptOnThisMac, "expected the key to be kept on this Mac")
+        expect(!subject.opens(recoveryKey), "expected the earlier recovery key to stop working")
+    }
 }
 
 extension Then where Subject == TurnedOffDuringRecording {

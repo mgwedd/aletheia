@@ -92,6 +92,15 @@ struct TurnedOffDuringRecording {
     let offAfterTheRecording: Bool
 }
 
+/// A new recovery key asked for, and the key asked to be kept on this Mac.
+struct AddedWayIn {
+    let prompts: Int
+    let keyKeptOnThisMac: Bool
+    let keystore: Keystore?
+
+    func opens(_ recoveryKey: String) -> Bool { (try? keystore?.unlock(recoveryKey: recoveryKey)) != nil }
+}
+
 /// A recording stopped after the folder locked.
 struct RecordingStoppedWhileLocked {
     let probe: DataFolderProbe
@@ -289,6 +298,21 @@ extension When {
             secretReadableOnDisk: app.probe.containsPlaintext(seeded.secret),
             keystoreRemoved: !Keystore.exists(at: app.root),
             noLongerEncrypted: !app.encryption.isEnabled)
+    }
+
+    /// Asks for both in Settings; Touch ID answers as scripted.
+    func addAWayIn(touchIDSucceeds: Bool) async -> AddedWayIn {
+        let authenticator = ScriptedAuthenticator()
+        authenticator.next = touchIDSucceeds ? .succeeds : .cancelled
+        let gate = SensitiveActionGate(authenticator: authenticator, canAuthenticate: { true })
+        let manager = app.encryption
+        _ = await gate.perform(.replaceRecoveryKey) {
+            _ = try? manager.replaceRecoveryKey(iterations: EncryptionFixtures.iterations)
+        }
+        _ = await gate.perform(.rememberKey) { try? manager.rememberOnDevice() }
+        return AddedWayIn(
+            prompts: authenticator.prompts, keyKeptOnThisMac: manager.isRememberedOnDevice,
+            keystore: Keystore.load(from: app.root))
     }
 
     func turnOffEncryptionDuringARecording(of seeded: SeededSession) async throws -> TurnedOffDuringRecording {

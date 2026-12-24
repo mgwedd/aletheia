@@ -892,18 +892,10 @@ struct SettingsView: View {
                     title: "Unlock automatically on this Mac",
                     detail: "Stores the key in this Mac's login keychain so you don't retype your passphrase each launch. Turn off for maximum security — Aletheia will always ask."
                 ) {
-                    Toggle("Unlock automatically on this Mac", isOn: $rememberOnDevice)
+                    Toggle("Unlock automatically on this Mac", isOn: rememberSelection)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(Theme.accent.color)
-                        .onChange(of: rememberOnDevice) { _, on in
-                            do {
-                                if on { try encryption.rememberOnDevice() } else { encryption.forgetOnDevice() }
-                            } catch {
-                                errorMessage = error.localizedDescription
-                                rememberOnDevice = false
-                            }
-                        }
                 }
                 .padding(.vertical, 12)
                 SettingsHairline()
@@ -923,7 +915,7 @@ struct SettingsView: View {
                     detail: "A 24-word key allows unlocking your data folder if you forget your passphrase. If you misplace your printed key, create a new one to invalidate the old one."
                 ) {
                     Button("Create New Recovery Key…") {
-                        showNewRecoveryKeySheet = true
+                        requireAuth(.replaceRecoveryKey) { showNewRecoveryKeySheet = true }
                     }
                     .buttonStyle(.themed)
                 }
@@ -1199,6 +1191,30 @@ struct SettingsView: View {
                 }
             }
         )
+    }
+
+    /// Keeping the key on this Mac needs a fresh check; forgetting it is free.
+    private var rememberSelection: Binding<Bool> {
+        Binding(
+            get: { rememberOnDevice },
+            set: { on in
+                if on {
+                    requireAuth(.rememberKey) { setRemembered(true) }
+                } else {
+                    setRemembered(false)
+                }
+            }
+        )
+    }
+
+    private func setRemembered(_ on: Bool) {
+        do {
+            if on { try encryption.rememberOnDevice() } else { encryption.forgetOnDevice() }
+            rememberOnDevice = on
+        } catch {
+            errorMessage = error.localizedDescription
+            rememberOnDevice = false
+        }
     }
 
     /// Runs `body` only after a fresh Touch ID / password check. On cancel or

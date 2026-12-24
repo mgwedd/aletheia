@@ -592,6 +592,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
 - **ENC-053** When encryption is turned off, a new safety copy of the database that opens without the key is added to the hidden backups folder; the older copies stay as they were.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Crypto/DatabaseSnapshotManager.swift` · `qa: ENCRYPT-09`
+- **ENC-054** When the user clicks "Create New Recovery Key…" or turns on "Unlock automatically on this Mac" in Settings, a fresh Touch ID or password check comes first; cancelling it changes nothing. Turning automatic unlocking off needs no check.
+  `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift, Sources/App/Services/SensitiveActionGate.swift` · `qa: ENCRYPT-12`
 
 ## App lock and privacy shield (LCK)
 
