@@ -856,7 +856,14 @@ struct SessionDetailView: View {
 
     private func saveSession(as format: ExportFormat) {
         guard let store = appModel.store else { return }
-        let document = ExportDocument(markdown: store.exportSessionMarkdown(patient: patient, session: session))
+        let document: ExportDocument
+        do {
+            document = ExportDocument(markdown: try store.exportSessionMarkdown(patient: patient, session: session))
+        } catch {
+            appModel.recordAudit(.exportFailed, subjectID: session.id.uuidString, detail: .exportedSession(format))
+            exportResult = .failed("This session's transcript or note couldn't be read, so nothing was exported.")
+            return
+        }
         let base = FileSaver.exportFileName(forPatientNamed: patient.name, String(session.folderName.prefix(10)))
         let outcome = ExportRenderer.save(document, as: format, baseName: base)
         if case .saved = outcome {

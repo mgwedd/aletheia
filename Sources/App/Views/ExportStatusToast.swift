@@ -95,9 +95,15 @@ struct ExportStatusToast: View {
     static func summary(_ outcome: PatientArchiveWriter.Outcome) -> String {
         let sessions = outcome.sessionCount == 1 ? "1 session" : "\(outcome.sessionCount) sessions"
         let files = outcome.fileCount == 1 ? "1 file" : "\(outcome.fileCount) files"
-        guard let patientCount = outcome.patientCount else { return "\(sessions), \(files) in a zip of text files." }
+        let missing: String
+        switch outcome.unreadableCount {
+        case 0: missing = ""
+        case 1: missing = " 1 item couldn't be read and isn't included. See Read me.txt."
+        default: missing = " \(outcome.unreadableCount) items couldn't be read and aren't included. See Read me.txt."
+        }
+        guard let patientCount = outcome.patientCount else { return "\(sessions), \(files) in a zip of text files.\(missing)" }
         let patients = patientCount == 1 ? "1 patient" : "\(patientCount) patients"
-        return "\(patients), \(sessions), \(files) in a folder."
+        return "\(patients), \(sessions), \(files) in a folder.\(missing)"
     }
 
     private static func announce(_ text: String) {

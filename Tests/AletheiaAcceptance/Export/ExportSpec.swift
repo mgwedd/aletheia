@@ -176,4 +176,18 @@ final class ExportSpec: AcceptanceCase {
 
         then(try when.askToExportPsychotherapyNotes(sam)).goesOnToConfirmAuthorization()
     }
+
+    func test_EXPORT_14() async throws {
+        let jane = try await given.patient(named: "Jane Doe")
+        let session = try given.exportSession(for: jane, notes: ["SOAP": "S: low mood", "DAP": "D: low mood"])
+        try given.noteCannotBeRead("DAP", of: session)
+
+        let run = try when.exportAllRecords()
+        try await when.waitForExport(run)
+
+        then(when.lookAtToast(run)).saysSomethingCouldntBeRead()
+        let patientFolder = when.openPatientFolder("Jane Doe", in: when.openExportFolder(run))
+        then(patientFolder).readMeNames(unreadable: "DAP note")
+        then(try when.openSessionFolder(in: patientFolder)).holds([Copy.exportTranscript, "Note - SOAP.txt"])
+    }
 }

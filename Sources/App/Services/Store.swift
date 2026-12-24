@@ -1164,8 +1164,18 @@ final class Store {
     }
 
     func summary(for patient: Patient, session: SessionRecord) -> String? {
+        (try? readSummary(for: patient, session: session)) ?? nil
+    }
+
+    /// Like `summary(for:session:)`, but one that exists and can't be read throws
+    /// instead of reading as "no summary".
+    func readSummary(for patient: Patient, session: SessionRecord) throws -> String? {
         let url = sessionDir(for: patient, session: session).appendingPathComponent("summary.txt")
-        return (try? protector.stringIfPresent(at: url)) ?? nil
+        do { return try protector.stringIfPresent(at: url) } catch FileProtector.ProtectorError.locked {
+            throw FileProtector.ProtectorError.locked
+        } catch {
+            throw StoreError.noteUnreadable
+        }
     }
 
     func saveSummary(_ text: String, for patient: Patient, session: SessionRecord) throws {
@@ -1250,8 +1260,18 @@ final class Store {
     ///
     /// Read-only: never writes, so opening a session leaves its folder untouched.
     func note(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) -> String? {
+        (try? readNote(for: patient, session: session, format: format)) ?? nil
+    }
+
+    /// Like `note(for:session:format:)`, but a note that exists and can't be read
+    /// throws instead of reading as "no note".
+    func readNote(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws -> String? {
         let url = sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: format))
-        return (try? protector.stringIfPresent(at: url)) ?? nil
+        do { return try protector.stringIfPresent(at: url) } catch FileProtector.ProtectorError.locked {
+            throw FileProtector.ProtectorError.locked
+        } catch {
+            throw StoreError.noteUnreadable
+        }
     }
 
     /// Saves `text` as the session's note in `format`, and mirrors it to
@@ -1996,15 +2016,29 @@ final class Store {
         commentStore?.note(sessionID: session.id) ?? ""
     }
 
-    func exportSessionMarkdown(patient: Patient, session: SessionRecord) -> String {
-        var summary = summary(for: patient, session: session)
+    /// The two above for an export: they throw when the database isn't open, the
+    /// read fails or a record can't be opened, instead of reading as none.
+    func readComments(for session: SessionRecord) throws -> [SessionComment] {
+        guard let commentStore else { throw DatabaseReadError.databaseUnavailable }
+        return try commentStore.readComments(sessionID: session.id)
+    }
+
+    func readPsychotherapyNote(for session: SessionRecord) throws -> String {
+        guard let commentStore else { throw DatabaseReadError.databaseUnavailable }
+        return try commentStore.readNote(sessionID: session.id)
+    }
+
+    /// Throws when the transcript or the note exists but can't be read, so the file
+    /// never says a session has none when it does.
+    func exportSessionMarkdown(patient: Patient, session: SessionRecord) throws -> String {
+        var summary = try readSummary(for: patient, session: session)
         if let text = summary, !NoteEditing.normalized(text).isEmpty {
             summary = NoteLifecycle.stamped(text, status: signedStatus(ofText: text, patient: patient, session: session))
         }
         return MarkdownExporter.session(
             date: session.date,
             patientName: patient.name,
-            transcript: transcript(for: patient, session: session),
+            transcript: try readTranscript(for: patient, session: session),
             summary: summary,
             consent: consentExportLines(for: patient, session: session)
         )
