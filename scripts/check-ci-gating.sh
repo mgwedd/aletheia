@@ -19,9 +19,11 @@
 #     persist-credentials, pinned tools before the signing import, no unsigned
 #     override on a tag, provenance attestation, the SBOM generated, uploaded and
 #     attested, no package cache in cd.yml).
+#   - auto-release.yml decides whether main's tip can be released with
+#     scripts/release-tip.sh, whose rule matches smoke-test.yml's push filter.
 #   - auto-release.yml always dispatches release.yml against the new tag (its
 #     tag points at a [skip ci] commit, so the tag push starts nothing).
-# and that scripts/ci-changes.sh maps changed files to the right answer.
+# and that scripts/ci-changes.sh and scripts/release-tip.sh give the right answers.
 #
 # Usage: scripts/check-ci-gating.sh [--self-test]
 #   --self-test  only run the ci-changes.sh path-pattern tests on a scratch repo.
@@ -125,6 +127,41 @@ self_test() {
     [ "$(cd "$repo" && ./scripts/ci-changes.sh package deadbeefdeadbeefdeadbeefdeadbeefdeadbeef 2>/dev/null)" = true ] \
         || err "unresolvable base must fail closed (true)"
     if (cd "$repo" && ./scripts/ci-changes.sh nonsense >/dev/null 2>&1); then err "unknown area must exit non-zero"; fi
+
+    # release-tip.sh: after Smoke Test passed on the first commit, what main's
+    # tip means for the release.
+    cp "$PWD/scripts/release-tip.sh" "$repo/scripts/release-tip.sh"
+    expect_tip() { # expect_tip <current|superseded> <path>...
+        local want="$1" tested got; shift
+        tested="$(git -C "$repo" rev-list --max-parents=0 HEAD)"
+        (
+            cd "$repo"
+            git checkout -q --detach "$tested"
+            for f in "$@"; do
+                mkdir -p "$(dirname "$f")"; echo "x$RANDOM" > "$f"
+                git add -- "$f" && git commit -qm "change $f"
+            done
+        )
+        got="$("$repo/scripts/release-tip.sh" "$tested" "$(git -C "$repo" rev-parse HEAD)")" || got="error"
+        [ "$got" = "$want" ] || err "release-tip.sh for [$*]: want $want, got $got"
+    }
+    expect_tip current
+    expect_tip current docs/guide.md
+    expect_tip current SECURITY.md docs/images/shot.png Sources/App/README.md docs/TERMS.md
+    expect_tip superseded Sources/App/AletheiaApp.swift
+    expect_tip superseded docs/guide.md Sources/App/AletheiaApp.swift README.md
+    expect_tip superseded Tests/AletheiaTests/BuildTierTests.swift
+    expect_tip superseded LICENSE
+    expect_tip superseded Sources/App/Views/Notes.md.swift
+    expect_tip superseded TERMS.md
+    expect_tip superseded PRIVACY.md docs/guide.md
+    expect_tip superseded THIRD-PARTY-NOTICES.md
+    # A tip that isn't built on the tested commit.
+    local root
+    root="$(git -C "$repo" rev-list --max-parents=0 HEAD)"
+    (cd "$repo" && git checkout -q --detach "$root" && git checkout -q --orphan rewritten && git commit -qm rewritten)
+    [ "$("$repo/scripts/release-tip.sh" "$root" "$(git -C "$repo" rev-parse HEAD)")" = superseded ] \
+        || err "release-tip.sh: a rewritten main must be superseded"
 
     # release-notes.sh: one version's entry, without its heading or the next one.
     local log="$repo/CHANGELOG.md"
@@ -250,6 +287,10 @@ if tier_expr != want_tiers:
 on = triggers(smoke)
 if not isinstance(on, dict) or "workflow_dispatch" not in on:
     bad("smoke-test.yml: needs workflow_dispatch so preview can be run by hand")
+# scripts/release-tip.sh repeats this filter to tell whether a newer commit gets its own run.
+if (on.get("push") or {}) != {"branches": ["main"], "paths": [
+        "**", "!**/*.md", "!docs/**", "TERMS.md", "PRIVACY.md", "THIRD-PARTY-NOTICES.md"]}:
+    bad("smoke-test.yml: the push filter changed; change scripts/release-tip.sh (starts_smoke_test) and this check with it")
 group = str((smoke.get("concurrency") or {}).get("group", ""))
 if "github.event_name" not in group:
     bad("smoke-test.yml: concurrency group must include github.event_name "
@@ -368,6 +409,9 @@ def check_release_dispatch(path):
         bad(f"{path}: `Trigger build and publish` must always dispatch (a [skip ci] tag push starts nothing)")
 
 check_release_dispatch(".github/workflows/auto-release.yml")
+tip = [s for s in load(".github/workflows/auto-release.yml")["jobs"]["release"]["steps"] if s.get("id") == "tip"]
+if not tip or './scripts/release-tip.sh "$TESTED" "$TIP"' not in tip[0].get("run", ""):
+    bad("auto-release.yml: the `tip` step must decide with scripts/release-tip.sh")
 
 for p in problems:
     print(f"check-ci-gating: {p}", file=sys.stderr)

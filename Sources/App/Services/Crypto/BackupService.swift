@@ -49,6 +49,15 @@ struct LocalEncryptedBackupService: BackupService {
     /// instead of the data folder's `.backups/archives/`.
     var destinationOverride: URL?
 
+    /// The folder's current keystore. When set, each folder backup gets its own
+    /// copy (`keyFile(for:)`), so it opens with the passphrase and recovery key in
+    /// use when it was made. A backup without its key file could be unopenable, so
+    /// one that can't be saved fails the backup.
+    var keystore: Keystore?
+
+    /// The key file that belongs to `archive`, next to it.
+    static func keyFile(for archive: URL) -> URL { archive.appendingPathExtension("keystore.json") }
+
     var directory: URL { destinationOverride ?? BackupLayout.directory(.archives, dataRoot: root) }
     var isConfigured: Bool { true }
 
@@ -77,7 +86,15 @@ struct LocalEncryptedBackupService: BackupService {
             try SecureFS.createDirectory(at: directory)
             let name = "\(Self.stamp(Date()))-\(Self.slug(reason)).\(EncryptedBackupArchive.fileExtension)"
             let destination = directory.appendingPathComponent(name)
-            try FolderBackupArchive.create(folder: root, databaseSnapshot: databaseURL, to: destination, using: key)
+            try keystore?.write(file: Self.keyFile(for: destination))
+            do {
+                try FolderBackupArchive.create(folder: root, databaseSnapshot: databaseURL, to: destination, using: key)
+            } catch {
+                if !fileManager.fileExists(atPath: destination.path) {
+                    try? fileManager.removeItem(at: Self.keyFile(for: destination))
+                }
+                throw error
+            }
             prune()
             return .success(destination)
         } catch {
@@ -110,7 +127,10 @@ struct LocalEncryptedBackupService: BackupService {
     private func prune() {
         let all = archives()
         guard all.count > keep else { return }
-        for url in all.dropFirst(keep) { try? fileManager.removeItem(at: url) }
+        for url in all.dropFirst(keep) {
+            guard (try? fileManager.removeItem(at: url)) != nil else { continue }
+            try? fileManager.removeItem(at: Self.keyFile(for: url))
+        }
     }
 
     private static let stampFormatter: DateFormatter = {

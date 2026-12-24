@@ -29,8 +29,7 @@ enum LlamaRuntime {
         guard retiredModelFiles.contains(where: { $0.fileName == model.fileName }) else { return }
         unloadAll()
         let url = directory.appendingPathComponent(model.fileName)
-        try? FileManager.default.removeItem(at: ModelFileInstaller.partialURL(for: url))
-        try? FileManager.default.removeItem(at: ModelFileInstaller.legacyResumeDataURL(for: url))
+        ModelFileInstaller.removeLeftovers(for: url)
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
 
@@ -96,6 +95,14 @@ enum LlamaRuntime {
         modelsDirectory.appendingPathComponent(model.fileName)
     }
 
+    /// Whether `model` is on this Mac. A withdrawn model counts only while its
+    /// file is whole, since a damaged copy can't be downloaded again.
+    static func isDownloaded(_ model: LlamaModel, in directory: URL = modelsDirectory) -> Bool {
+        let url = directory.appendingPathComponent(model.fileName)
+        guard model.isWithdrawn else { return FileManager.default.fileExists(atPath: url.path) }
+        return (try? LlamaModelFile.verifySize(at: url, expectedBytes: model.expectedBytes)) != nil
+    }
+
     /// On-disk location for a downloaded LoRA adapter, in an `Adapters/`
     /// subfolder so adapters and base weights don't collide by name.
     static func adapterURL(for adapter: LoRAAdapter) -> URL {
@@ -114,12 +121,11 @@ enum LlamaRuntime {
         }
     }
 
-    /// Removes the on-disk GGUF (and any partial/resume files) for `model` in `directory`.
+    /// Removes the on-disk GGUF (and anything an interrupted download left) for `model` in `directory`.
     static func removeModel(_ model: LlamaModel, in directory: URL = modelsDirectory) throws {
         unloadAll()
         let url = directory.appendingPathComponent(model.fileName)
-        try? FileManager.default.removeItem(at: ModelFileInstaller.partialURL(for: url))
-        try? FileManager.default.removeItem(at: ModelFileInstaller.legacyResumeDataURL(for: url))
+        ModelFileInstaller.removeLeftovers(for: url)
         if FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }

@@ -84,6 +84,17 @@ final class AppDriver {
         launch()
     }
 
+    /// Quits with ⌘Q, so the app winds down as it does for a person, and opens
+    /// it again over the same data folder in the `change`d scenario.
+    func quitAndReopen(_ change: (inout Scenario) -> Void) {
+        ensureLaunched()
+        app.typeKey("q", modifierFlags: .command)
+        if !app.wait(for: .notRunning, timeout: Self.timeout) { fail("the app did not quit") }
+        launched = false
+        change(&scenario)
+        launch()
+    }
+
     func shutDown() {
         if launched { app.terminate() }
         launched = false
@@ -224,6 +235,14 @@ final class AppDriver {
     /// Static text whose words contain `words`.
     func text(containing words: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", words, words)).firstMatch
+    }
+
+    /// The first lines of text on screen, for a failure message.
+    var wordsOnScreen: [String] {
+        app.staticTexts.allElementsBoundByIndex.prefix(40).map { text in
+            let value = text.value as? String ?? ""
+            return value.isEmpty ? text.label : value
+        }
     }
 
     /// Any element whose label or value contains `words`, including a card

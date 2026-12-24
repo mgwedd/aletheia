@@ -28,6 +28,8 @@ final class ScriptedModel: LocalLLMEngine, @unchecked Sendable {
         /// Writes this, then reports having written as many tokens as the
         /// request allows, as a reply cut off at the limit does.
         case writesToTheLimit(String)
+        /// Writes this much, then fails with this error.
+        case writesThenFails(String, Error)
     }
 
     /// How a step of `readsInParts` waits.
@@ -228,6 +230,9 @@ final class ScriptedModel: LocalLLMEngine, @unchecked Sendable {
             stats.outputTokens = limit
             stats.reachedReplyLimit = true
             onStats?(stats)
+        case .writesThenFails(let text, let error):
+            try await write(text, into: continuation)
+            throw error
         }
     }
 

@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // never flashes the system one first.
         AppSettings.shared.appearance.apply()
         HelpTipsStore.configure()
+        LeftoverDownloads.sweepAtLaunch()
         // `aletheia://` links (the key page's "Open in Aletheia"). Handled here, not
         // by SwiftUI, so a link never opens a second main window.
         NSAppleEventManager.shared().setEventHandler(
@@ -139,6 +140,7 @@ struct AletheiaApp: App {
         let integrations = Integrations(settings: settings)
         #endif
         _integrations = StateObject(wrappedValue: integrations)
+        appModel.folderWillClose = { [weak integrations] in integrations?.chats.closeAll() }
         let license = LicenseState(settings: settings)
         _license = StateObject(wrappedValue: license)
         revocations = RevocationRefresher(settings: settings, license: license)
@@ -154,6 +156,9 @@ struct AletheiaApp: App {
         let recorder = SessionRecorder()
         recorder.licenseRefusal = { [weak license] in license?.newWorkRefusal }
         appModel.newRecordingRefusal = { [weak recorder] in recorder?.newRecordingRefusal }
+        appModel.patientDeletionRefusal = { [weak recorder, weak transcription] patient, sessions in
+            PatientDeletionPolicy.refusal(for: patient, sessions: sessions, recorder: recorder, transcription: transcription)
+        }
         appModel.importsAudio = { [weak license] in
             #if DEBUG
             if FixtureMode.scenario?.testLicense == true { return true }
@@ -212,6 +217,14 @@ struct AletheiaApp: App {
             },
             changes: recorder.objectWillChange.merge(with: transcription.objectWillChange).eraseToAnyPublisher()
         )
+        encryption.isWritingInBackground = { [weak recorder, weak transcription] in
+            (recorder.map { $0.isBusy || $0.hasOpenRecording } ?? false) || (transcription?.isBusy ?? false)
+        }
+        settings.dataFolderChangeRefusal = { [weak recorder, weak transcription] in
+            DataFolderChange.refusal(
+                recording: recorder.map { $0.isBusy || $0.hasOpenRecording } ?? false,
+                transcribing: transcription?.isBusy ?? false)
+        }
         // A recording, transcription or AI job means the model is about to be
         // needed (the note follows the recording), so each holds it loaded.
         let modelUnloader = ModelIdleUnloader(settings: settings, isBusy: {
@@ -271,8 +284,8 @@ struct AletheiaApp: App {
             .environmentObject(encryption)
             .environmentObject(exports)
             .environmentObject(license)
-            .sheet(isPresented: showFirstRun) {
-                FirstRunView()
+            .sheet(isPresented: showFirstRun, onDismiss: offerDataFolderMove) {
+                LaunchSheet(folderUnavailable: settings.dataFolderUnavailable, setupIsDue: { setupPresentation.wrappedValue })
                     .noWritingTools()
                     .environmentObject(settings)
                     .environmentObject(appModel)
@@ -294,9 +307,7 @@ struct AletheiaApp: App {
                     .noWritingTools()
             }
             .frame(minWidth: 900, minHeight: 600)
-            .onAppear {
-                showDataFolderMove = settings.dataRootURL != nil && settings.dataRootVerdict != .ok
-            }
+            .onAppear(perform: offerDataFolderMove)
             .task {
                 // Separate from the update check, so a slow one doesn't hold it up.
                 Task { await revocations.refreshIfDue() }
@@ -449,8 +460,19 @@ struct AletheiaApp: App {
         MenuBarPanel.iconSymbol(isRecording: recorder.isRecording, isPaused: recorder.isPaused)
     }
 
+    /// Setup, or the notice that the data folder can't be reached (see `LaunchSheet`).
     private var showFirstRun: Binding<Bool> {
+        let setup = setupPresentation
+        return Binding(get: { settings.dataFolderUnavailable || setup.wrappedValue }, set: { _ in })
+    }
+
+    private var setupPresentation: Binding<Bool> {
         FirstRunGate.presentation(settings: settings, licenseCoversCurrentTerms: { license.licenseCoversCurrentTerms })
+    }
+
+    /// Asks to move a data folder that is open but kept in a place it shouldn't be.
+    private func offerDataFolderMove() {
+        showDataFolderMove = settings.dataRootURL != nil && settings.dataRootVerdict != .ok
     }
 }
 
@@ -472,6 +494,7 @@ private struct LockCover: ViewModifier {
         let interactive = LockCoverPolicy.contentInteractionEnabled(isLocked: appLock.isLocked)
         return content
             .environment(\.lockGeneration, appLock.lockGeneration)
+            .environment(\.isPatientContentCovered, !covers.isEmpty)
             // While locked the cover is only a picture: take away hit testing,
             // keyboard focus and Accessibility from what is underneath it.
             .allowsHitTesting(interactive)

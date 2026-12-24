@@ -136,6 +136,24 @@ final class LocalToolLoopTests: XCTestCase {
         XCTAssertTrue(filteredOut.readTranscriptTags.isEmpty)
     }
 
+    /// With one session, a date in the question or the call is a topic, not a choice of sessions.
+    func testASearchOfOneSessionIsNotFilteredByDate() {
+        let march = sampleSessions()[0]
+        let scope = LocalToolScope(sessions: [march])
+        for call in [
+            LocalToolCall(tool: "search", query: "Dana last week"),
+            LocalToolCall(tool: "search", query: "Dana in January 2020"),
+            LocalToolCall(tool: "search", query: "Dana", from: "2020-01-01", to: "2020-02-01"),
+        ] {
+            let outcome = scope.execute(call)
+            XCTAssertFalse(outcome.isError)
+            XCTAssertEqual(outcome.readTranscriptTags, ["S1"], outcome.output)
+        }
+        let several = LocalToolScope(sessions: sampleSessions())
+        XCTAssertTrue(several.execute(LocalToolCall(tool: "search", query: "Dana in January 2020")).output.contains("0 matches"),
+                      "across sessions a date still picks them")
+    }
+
     func testReadSectionExtractsRequestedTimeWindow() {
         let scope = LocalToolScope(sessions: sampleSessions())
 
@@ -455,6 +473,43 @@ final class LocalToolLoopTests: XCTestCase {
         XCTAssertTrue(coverage.contains("· Normal."))
         XCTAssertTrue(progress.completedStages.contains(where: { $0.hasPrefix("Searched session") }))
         XCTAssertTrue(progress.completedStages.contains("Read S1 [1:19:00–1:21:00]"))
+    }
+
+    /// "Last week" and "in March" are what was talked about in the open session,
+    /// so an older session is still searched for them.
+    func testLongSessionChatSearchesWhateverDateTheQuestionNames() async throws {
+        let lines = (0..<360).map { i -> String in
+            let stamp = String(format: "[%02d:%02d]", (i * 20) / 60, (i * 20) % 60)
+            if i == 240 { return "\(stamp) Client: My sister Dana is moving in March." }
+            return "\(stamp) You: Tell me more about topic \(i) and how the week went with work and family."
+        }.joined(separator: "\n")
+        let stored = SessionDigest(
+            model: "m", promptVersion: Prompts.digestVersion, transcriptFingerprint: NoteFreshness.fingerprint(of: lines),
+            sections: [.init(start: 0, end: 7200, digest: "part 1")],
+            sessionDigest: "[00:00–120:00] Family.", createdAt: Date())
+        var service = AssistantService(assistant: ToolLoopStubAssistant(), model: "m")
+        service.budget = ContextBudget(tokens: 8_192)
+
+        for question in ["What did she say about Dana last week?", "What happened in March?"] {
+            var progress = AIRunProgress()
+            let stream = LongSessionChat.stream(
+                transcript: lines,
+                history: [],
+                question: question,
+                effort: .fast,
+                sessionID: UUID(),
+                sessionDate: date(2020, 6, 10),
+                service: service,
+                builder: DigestBuilder(queue: InferenceQueue()),
+                loadDigest: { stored },
+                saveDigest: { _ in },
+                live: { _, change in change(&progress) },
+                coverage: { _ in }
+            )
+            for try await _ in stream {}
+            XCTAssertTrue(progress.completedStages.contains("Searched session · 1 matching passage"),
+                          "\(question): \(progress.completedStages)")
+        }
     }
 
     /// A long-session chat that builds the digest inline keeps each section

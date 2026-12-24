@@ -31,9 +31,9 @@ from files on disk.
 | Text in a transcript or document steering the model | Reference text goes into the prompt in marked blocks, with look-alike markers broken. |
 | Cloud AI seeing patient text | The only AI engine is the built-in llama.cpp. Apple Intelligence and macOS Writing Tools are off for patient text. |
 | A corrupted or truncated sealed file or keystore | Parsing is bounded and authenticated (AES-256-GCM); a damaged file fails to open instead of decrypting to garbage. |
-| A deleted keystore treated as "no encryption" | A folder that was encrypted stays locked until its keystore is restored. |
+| A deleted keystore treated as "no encryption" | A folder that holds anything encrypted stays locked until its keystore is restored. |
 | Guessing the passphrase | At least 12 characters, PBKDF2-HMAC-SHA256, and growing delays after three wrong tries. The recovery key is a separate 256-bit secret. |
-| Quiet edits to the audit ledger | Entries are chained with HMAC-SHA256 under a Keychain key, the database refuses edits and deletes of the rows, and Settings verifies the chain. |
+| Quiet edits to the audit ledger | Entries are chained with HMAC-SHA256 under a Keychain key, the database refuses edits and deletes of the rows, and Settings verifies the chain and that no entry is missing from the numbering. |
 
 ### The network helper
 
@@ -86,7 +86,8 @@ Aletheia relies on these and does not replace them.
   sleep, screen lock, user switch and inactivity, covers every window that shows
   patient data, and hides them from screen capture.
 - **Keychain** holds the ledger key and, only if the user chooses "remember on
-  this Mac", a device-only copy of the data key.
+  this Mac", a copy of the data key. Both are ordinary login Keychain items,
+  protected by the login password and never synced to iCloud Keychain.
 - **At-rest encryption** is opt-in and, in production builds, only manages an
   already-encrypted folder. Where on, it keeps a copied, synced or backed-up
   folder unreadable without a key. Folder names and the search index

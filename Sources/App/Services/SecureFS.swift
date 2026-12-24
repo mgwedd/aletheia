@@ -58,9 +58,20 @@ enum SecureFS {
             unlink(temp.path)
             throw error
         }
-        // Make the rename itself durable.
-        let dirFD = open(url.deletingLastPathComponent().path, O_RDONLY)
-        if dirFD >= 0 { fsync(dirFD); close(dirFD) }
+        synchronizeDirectory(at: url.deletingLastPathComponent())
+    }
+
+    /// Moves `source`, a file written by `write` in the same folder, over
+    /// `target` in one step.
+    static func replace(_ target: URL, with source: URL) throws {
+        guard rename(source.path, target.path) == 0 else { throw posixError() }
+        synchronizeDirectory(at: target.deletingLastPathComponent())
+    }
+
+    /// Makes a rename or move into `url` durable. Best effort.
+    static func synchronizeDirectory(at url: URL) {
+        let fd = open(url.path, O_RDONLY)
+        if fd >= 0 { fsync(fd); close(fd) }
     }
 
     /// Narrows an existing file to 0600. Does nothing if `url` is absent.

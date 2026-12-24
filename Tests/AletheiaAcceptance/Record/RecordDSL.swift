@@ -48,6 +48,9 @@ final class RecordingBench {
             guard let content = SessionNotifications.recordingProblem(alert) else { return }
             self?.notifications.append(ShownNotification(content: content))
         }
+        app.appModel.patientDeletionRefusal = { [weak recorder = self.recorder] patient, sessions in
+            PatientDeletionPolicy.refusal(for: patient, sessions: sessions, recorder: recorder, transcription: nil)
+        }
     }
 
     func cleanUp() {

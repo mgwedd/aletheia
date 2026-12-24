@@ -203,9 +203,13 @@ final class TranscriptionDesk {
             transcriber = WhisperTranscriber(modelPath: file, expectedBytes: 1_000_000)
         }
         let integrations = Integrations(settings: app.settings, transcriber: transcriber, notifier: notifier)
-        return TranscriptionCoordinator(
+        let coordinator = TranscriptionCoordinator(
             appModel: app.appModel, integrations: integrations, settings: app.settings,
             stagingRoot: stagingRoot(in: folder))
+        app.appModel.patientDeletionRefusal = { [weak coordinator] patient, sessions in
+            PatientDeletionPolicy.refusal(for: patient, sessions: sessions, recorder: nil, transcription: coordinator)
+        }
+        return coordinator
     }
 
     private static func stagingRoot(in folder: URL) -> URL {
@@ -284,6 +288,12 @@ final class TranscriptionDesk {
 
     func pressTranscribe(_ recorded: RecordedSession) throws {
         coordinator.start(patient: recorded.patient, session: try current(recorded.session, of: recorded.patient))
+    }
+
+    /// Whether clicking Transcribe on the session asks before going ahead.
+    func asksBeforeTranscribing(_ recorded: RecordedSession) throws -> Bool {
+        SessionActionPolicy.asksBeforeTranscribing(
+            transcript: try onDisk(recorded).transcript ?? "", hasUnsavedEdits: false, isUnreadable: false)
     }
 
     func pressCancel(_ recorded: RecordedSession) { coordinator.cancel(sessionID: recorded.session.id) }
@@ -514,6 +524,11 @@ extension Then where Subject == TranscriptReading {
     func neverNamesSpeaker(_ speaker: String) {
         expect(!subject.text.contains("\(speaker):"), "the transcript still names \"\(speaker)\"")
     }
+}
+
+extension Then where Subject == Bool {
+    func asksToReplaceTheTranscript() { expect(subject, "Transcribe would replace the transcript without asking") }
+    func startsWithoutAsking() { expect(!subject, "Transcribe asked with no transcript to replace") }
 }
 
 extension Then where Subject == SessionOnDisk {

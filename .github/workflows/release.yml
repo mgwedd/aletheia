@@ -154,6 +154,23 @@ jobs:
           fi
           ./scripts/build.sh
 
+      # The updater compares the version in the feed with the one inside the
+      # installed app. If a tag doesn't match its build, every user would be
+      # offered the same update again after installing it.
+      - name: Check the built version matches the tag
+        if: env.IS_TAG == 'true'
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          APP="dist/Aletheia.app"
+          for PLIST in "$APP/Contents/Info.plist" "$APP/Contents/XPCServices/NetworkHelper.xpc/Contents/Info.plist"; do
+            BUILT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+            if [ "$BUILT" != "$VERSION" ]; then
+              echo "::error::$PLIST says $BUILT, but the tag is $GITHUB_REF_NAME. Let Auto Release cut the version."
+              exit 1
+            fi
+          done
+
       # Fail here, with a readable message, rather than after a slow
       # notarization round trip. Notarization requires all four.
       - name: Verify Developer ID signature
@@ -230,13 +247,20 @@ jobs:
           # The version's CHANGELOG entry, which Auto Release wrote into the
           # tagged commit. jq escapes it for JSON.
           ./scripts/release-notes.sh "$VERSION" > dist/release-notes.md
+          # Installed copies use this to skip a release their macOS can't open.
+          MINIMUM_MACOS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
+          if ! [[ "$MINIMUM_MACOS" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error::The app's LSMinimumSystemVersion is not a version: $MINIMUM_MACOS"
+            exit 1
+          fi
           jq -n \
             --arg version "$VERSION" \
             --arg url "$DOWNLOAD_URL" \
+            --arg minimum "$MINIMUM_MACOS" \
             --rawfile notes dist/release-notes.md \
             --arg published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{version: $version, downloadURL: $url, releaseNotes: $notes,
-              minimumSystemVersion: "14.0", publishedAt: $published}' \
+              minimumSystemVersion: $minimum, publishedAt: $published}' \
             > dist/appcast.json
 
           echo "dmg=$DMG" >> "$GITHUB_OUTPUT"

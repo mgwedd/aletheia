@@ -126,6 +126,16 @@ enum SessionActionPolicy {
         hasRecording || isTranscribing || isQueued
     }
 
+    /// Transcribe asks first when it would replace a transcript that has
+    /// something in it, saved or not, or that couldn't be read.
+    static func asksBeforeTranscribing(transcript: String, hasUnsavedEdits: Bool, isUnreadable: Bool) -> Bool {
+        hasUnsavedEdits || isUnreadable || !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static let replaceTranscriptTitle = "Replace this transcript?"
+    static let replaceTranscriptMessage =
+        "Transcribing again replaces this transcript, including any corrections you made to it. They can't be brought back."
+
     /// Export needs something to export.
     static func offersExport(hasTranscript: Bool, hasSummary: Bool) -> Bool {
         hasTranscript || hasSummary

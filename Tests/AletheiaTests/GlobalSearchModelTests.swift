@@ -219,6 +219,111 @@ final class GlobalSearchModelTests: XCTestCase {
         XCTAssertEqual(model.selectedID, selected)
     }
 
+    // MARK: Which query the results answer
+
+    @MainActor private final class Revision { var value = 0 }
+
+    @MainActor
+    private func eventually(_ what: String, _ done: () -> Bool) async {
+        for _ in 0..<500 where !done() { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(done(), what)
+    }
+
+    @MainActor
+    func testNothingIsCalledMissingUntilTheSearchHasFinished() async throws {
+        let (store, _, _) = try makeStore(sessions: 1)
+        let model = GlobalSearchModel(debounceNanoseconds: 0)
+        XCTAssertFalse(model.isSearching)
+        model.query = "zebra"
+        XCTAssertTrue(model.isSearching)
+        func message() -> String {
+            GlobalSearchRow.emptyMessage(query: model.query, results: model.results, isSearching: model.isSearching)
+        }
+        XCTAssertEqual(message(), "Searching\u{2026}")
+        await model.run(store: store)
+        XCTAssertFalse(model.isSearching)
+        XCTAssertEqual(message(), "No results for \u{201C}zebra\u{201D}")
+        model.clear()
+        XCTAssertFalse(model.isSearching)
+    }
+
+    @MainActor
+    func testReturnNeverOpensAResultOfAnEarlierQuery() async throws {
+        let (store, _, _) = try makeStore(sessions: 2)
+        let model = GlobalSearchModel(debounceNanoseconds: 0)
+        model.query = "jane"
+        await model.run(store: store)
+        XCTAssertNotNil(model.activate())
+        model.query = "jane "
+        XCTAssertNotNil(model.activate(), "the same words")
+
+        model.query = "zebra"
+        XCTAssertFalse(model.rows.isEmpty, "Jane's rows are still on screen")
+        XCTAssertNil(model.activate())
+        await model.run(store: store)
+        XCTAssertNil(model.activate())
+    }
+
+    @MainActor
+    func testIndexChangesNeitherRestartNorCutShortASearch() async throws {
+        let (store, _, _) = try makeStore(sessions: 1)
+        let model = GlobalSearchModel(debounceNanoseconds: 50_000_000, refreshNanoseconds: 1_000_000)
+        let revision = Revision()
+        model.query = "garden"
+        let run = Task {
+            await model.runAndRefresh(store: { store }, revision: { revision.value += 1; return revision.value })
+        }
+        await eventually("the search to finish while the index keeps changing") { !model.isSearching }
+        XCTAssertEqual(model.results.section(.transcript)?.total, 1)
+        run.cancel()
+        await run.value
+
+        // Nor does the view start the search over for them.
+        XCTAssertFalse(try source("Sources/App/Views/RootView.swift").contains("indexRevision"))
+    }
+
+    @MainActor
+    func testAnOpenSearchFillsInAsSessionsAreIndexed() async throws {
+        let (store, index, patient) = try makeStore(sessions: 1)
+        let model = GlobalSearchModel(debounceNanoseconds: 0, refreshNanoseconds: 1_000_000)
+        let revision = Revision()
+        model.query = "garden"
+        let run = Task { await model.runAndRefresh(store: { store }, revision: { revision.value }) }
+        await eventually("the first results") { model.results.section(.transcript)?.total == 1 }
+
+        let session = try store.createSession(for: patient, on: Date(timeIntervalSince1970: 1_800_000_000))
+        try store.saveTranscript("[00:01] You: The garden once more.", for: patient, session: session)
+        index.flush()
+        revision.value += 1
+        await eventually("the new session") { model.results.section(.transcript)?.total == 2 }
+        run.cancel()
+        await run.value
+    }
+
+    /// A search made behind a lock finds nothing, which must not read as "No results" after unlocking.
+    @MainActor
+    func testASearchBehindALockIsNotAnAnswer() async throws {
+        let (store, index, _) = try makeStore(sessions: 1)
+        let model = GlobalSearchModel(debounceNanoseconds: 0)
+        model.query = "garden"
+        await model.run(store: store)
+        XCTAssertFalse(model.rows.isEmpty)
+
+        var locked = true
+        index.mayOpen = { !locked }
+        index.close()
+        await model.run(store: store)
+        XCTAssertTrue(model.rows.isEmpty)
+        XCTAssertTrue(model.isSearching)
+        XCTAssertNil(model.activate())
+
+        locked = false
+        index.reopen()
+        await model.run(store: store)
+        XCTAssertFalse(model.isSearching)
+        XCTAssertEqual(model.results.section(.transcript)?.total, 1)
+    }
+
     @MainActor
     func testASupersededRunChangesNothing() async throws {
         let (store, _, _) = try makeStore(sessions: 2)

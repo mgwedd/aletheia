@@ -107,12 +107,11 @@ enum FixtureMode {
 
     /// Settings as a user who finished first run in a chosen folder.
     static func prepare(_ settings: AppSettings) {
-        settings.dataRootURL = scenario?.noDataFolder == true && isFirstLaunchOfRun ? nil : root
+        let folderMissing = scenario?.dataFolderDisconnected == true
+            || (scenario?.noDataFolder == true && isFirstLaunchOfRun)
+        settings.dataRootURL = folderMissing ? nil : root
         settings.hasCompletedFirstRun = true
         if !settings.hasAcceptedCurrentLegal { settings.recordLegalAcceptance() }
-        if let modelRaw = scenario?.llamaModel, let model = LlamaModel(rawValue: modelRaw) {
-            settings.llamaModel = model
-        }
         // Only on a run's first launch, so a relaunch keeps what the test changed.
         if isFirstLaunchOfRun {
             settings.appLockEnabled = scenario?.appLockOn ?? false
@@ -147,6 +146,7 @@ enum FixtureMode {
         for seed in scenario?.patients ?? [] {
             guard let patient = try? store.createPatient(name: seed.name) else { continue }
             let hasContent = seed.transcript != nil || seed.myNotes != nil || seed.chat != nil || seed.consentRecorded == true
+                || seed.recording == true
             var first: SessionRecord?
             for offset in 0..<max(seed.sessions ?? 0, hasContent ? 1 : 0) {
                 let made = try? store.createSession(for: patient, on: Date().addingTimeInterval(Double(offset) * 86_400))
@@ -162,6 +162,11 @@ enum FixtureMode {
         }
         for (seed, patient, session) in firstSessions {
             if let transcript = seed.transcript { try? store.saveTranscript(transcript, for: patient, session: session) }
+            if let note = seed.soapNote {
+                try? store.saveGeneratedNote(
+                    note, for: patient, session: session, format: .soap, generatedFromTranscript: seed.transcript)
+            }
+            if seed.recording == true { try? writeTone(to: store.micRecordingURL(for: patient, session: session)) }
             if let notes = seed.myNotes { model.saveNote(sessionID: session.id, text: notes) }
             if let chat = seed.chat {
                 let messages = chat.map { ChatMessage(role: ChatRole(rawValue: $0.role) ?? .user, text: $0.text) }
@@ -287,7 +292,12 @@ final class FixtureScriptedEngine: LocalLLMEngine {
             model.add(.init(marker: nil, answer: .fails(LocalLLMEngineError.modelNotDownloaded), once: false))
         }
         for rule in rules {
-            let answer: ScriptedModel.Answer = rule.reachesReplyLimit == true ? .writesToTheLimit(rule.reply) : .writes(rule.reply)
+            let answer: ScriptedModel.Answer
+            if rule.breaksOff == true {
+                answer = .writesThenFails(rule.reply, LocalLLMEngineError.generationFailed("It broke off."))
+            } else {
+                answer = rule.reachesReplyLimit == true ? .writesToTheLimit(rule.reply) : .writes(rule.reply)
+            }
             model.add(.init(marker: rule.whenPromptContains, answer: answer, once: false))
         }
     }

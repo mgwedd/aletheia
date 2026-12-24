@@ -648,4 +648,80 @@ final class ChatSpec: AcceptanceCase {
             notTheTranscript: "The quiet in the new flat keeps me up.")
         then(ask.pane).showsCompactedCardReplacingEarlier()
     }
+
+    func test_CHAT_48() async throws {
+        let desk = given.assistantDesk()
+        let jane = try await given.patient(named: "Jane Doe")
+        let session = try desk.session(of: jane, transcript: AssistantDesk.transcript(minutes: 10, about: "sleep"))
+        desk.model.fallback("She said it was poor.")
+        desk.model.runsOutOfRoom(whenAsked: "Question: What about sleep?", after: "She sleeps badly when")
+        desk.model.breaksOff(whenAsked: "Question: What about work?", after: "Work has been")
+        let ask = desk.askTab(of: session)
+        let chat = desk.patientChat(of: jane)
+
+        for question in ["What about sleep?", "What about work?"] {
+            ask.ask(question)
+            try await ask.waitUntilIdle()
+            try await ask.waitForANotice(startingWith: Copy.answerStoppedEarly)
+            then(ask.pane).saysTheAnswerStoppedEarly()
+            chat.ask(question)
+            try await chat.waitUntilIdle()
+            try await chat.waitForANotice(startingWith: Copy.answerStoppedEarly)
+            then(chat.pane).saysTheAnswerStoppedEarly()
+        }
+        then(ask.pane).keepsAnswerSoFar("Work has been")
+
+        ask.ask("How did the week go?")
+        try await ask.waitUntilIdle()
+        then(ask.pane).showsAnswer("She said it was poor.")
+        then(ask.pane).saysNothingAboutStoppingEarly()
+    }
+
+    func test_CHAT_49() async throws {
+        let desk = given.assistantDesk()
+        let jane = try await given.patient(named: "Jane Doe")
+        let session = try desk.session(of: jane, saying: [.you("Hello."), .client("Hi.")])
+        desk.model.fallback("She said it was poor.")
+
+        // A session's Ask tab, left and opened again.
+        desk.model.pausesOnTheFirstRequest(writing: "She is sleeping")
+        let left = desk.askTab(of: session)
+        left.ask("What about sleep?")
+        try await left.waitUntilShowing("She is sleeping")
+
+        let back = desk.askTab(of: session)
+        then(back.pane).showsQuestionAsBubble("What about sleep?")
+        then(back.pane).streamsWithStop()
+
+        desk.model.release()
+        try await back.waitUntilIdle()
+        back.ask("What about work?")
+        try await back.waitUntilIdle()
+
+        let later = desk.askTab(of: session)
+        then(later.pane).showsEarlierExchange(question: "What about sleep?", answer: "She is sleeping")
+        then(later.pane).showsEarlierExchange(question: "What about work?", answer: "She said it was poor.")
+        later.clear()
+        then(desk.askTab(of: session).pane).isEmpty()
+
+        // The patient's chat window, closed and opened again.
+        desk.model.pausesOnTheFirstRequest(writing: "She is sleeping")
+        let closed = desk.patientChat(of: jane)
+        closed.chooseEffort(.fast)
+        closed.ask("What about sleep?")
+        try await closed.waitUntilShowing("She is sleeping")
+
+        let window = desk.patientChat(of: jane)
+        then(window.pane).showsQuestionAsBubble("What about sleep?")
+        then(window.pane).streamsWithStop()
+
+        desk.model.release()
+        try await window.waitUntilIdle()
+        window.ask("What about work?")
+        try await window.waitUntilIdle()
+
+        let reopened = desk.patientChat(of: jane)
+        then(reopened.pane).showsEarlierExchange(question: "What about sleep?", answer: "She is sleeping")
+        then(reopened.pane).showsEarlierExchange(question: "What about work?", answer: "She said it was poor.")
+    }
 }

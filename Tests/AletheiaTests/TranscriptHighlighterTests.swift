@@ -102,6 +102,43 @@ final class TranscriptHighlighterTests: XCTestCase {
         XCTAssertEqual(range, NSRange(location: starts[1], length: 9))
     }
 
+    /// The words repeat and the text moved, so the time the comment was made at decides.
+    func testARepeatedPhraseStaysOnTheLineWithTheCommentsTime() {
+        let original = "[00:10] Client: Yeah.\n[00:30] Client: Yeah.\n[00:50] Client: Yeah."
+        let comment = SessionComment(
+            id: "c", quotedText: "Yeah.", body: "", createdAt: Date(), updatedAt: Date(),
+            anchorSeconds: 50, quoteStart: offsets(of: "Yeah.", in: original)[2])
+        let anchors: [TranscriptHighlighter.Anchor] = [(id: comment.id, quote: comment.quotedText, start: comment.quoteStart)]
+        let times = TranscriptHighlighter.times(of: [comment])
+        XCTAssertEqual(times, ["c": 50])
+        func placed(in text: String) -> Int? {
+            TranscriptHighlighter.spans(in: text, comments: anchors, times: times).first?.range.location
+        }
+        XCTAssertEqual(placed(in: original), offsets(of: "Yeah.", in: original)[2])
+
+        let longer = "[00:05] You: Welcome back, have a seat.\n" + original
+        XCTAssertEqual(placed(in: longer), offsets(of: "Yeah.", in: longer)[2], "not the occurrence nearest the old offset")
+
+        // A new line as long as the others puts another "Yeah." exactly at the old offset.
+        let shifted = "[00:05] Client: Yeah.\n" + original
+        XCTAssertEqual(placed(in: shifted), offsets(of: "Yeah.", in: shifted)[3])
+
+        // An unstamped line belongs to the time above it.
+        let unstamped = "Before we start.\n" + original.replacingOccurrences(of: "[00:50] Client: Yeah.", with: "[00:50] Client: Well.\nYeah.")
+        XCTAssertEqual(placed(in: unstamped), offsets(of: "Yeah.", in: unstamped)[2])
+    }
+
+    /// Transcribed again, no line carries the comment's time: the offset decides, as before.
+    func testWithoutALineAtTheCommentsTimeTheNearestOccurrenceWins() {
+        let text = "[00:11] Client: Yeah.\n[00:31] Client: Yeah.\n[00:51] Client: Yeah."
+        let starts = offsets(of: "Yeah.", in: text)
+        XCTAssertEqual(
+            TranscriptHighlighter.resolve(quote: "Yeah.", hintStart: starts[1] + 3, seconds: 50, in: text)?.location, starts[1])
+        XCTAssertEqual(
+            TranscriptHighlighter.resolve(quote: "Yeah.", hintStart: starts[1], seconds: 50, in: text)?.location, starts[1])
+        XCTAssertNil(TranscriptHighlighter.resolve(quote: "Yeah.", hintStart: nil, seconds: 51, in: text), "no position to start from")
+    }
+
     func testNearestOccurrenceAndTieBreak() {
         let text = "ab__ab___ab"   // "ab" at 0, 4, 9
         XCTAssertEqual(TranscriptHighlighter.resolve(quote: "ab", hintStart: 5, in: text), NSRange(location: 4, length: 2))

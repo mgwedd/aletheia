@@ -23,9 +23,13 @@ struct FixtureScenario: Codable, Equatable {
         var myNotes: String?
         /// The conversation already held on the first session's Ask tab.
         var chat: [ChatSeed]?
+        /// The first session still has its recording, as it does when raw audio is kept.
+        var recording: Bool?
         /// The patient's record file overwritten with bytes that aren't JSON,
         /// as a damaged disk or a bad copy leaves it.
         var damaged: Bool?
+        /// The SOAP note the AI already wrote for the first session. Needs `transcript`.
+        var soapNote: String?
     }
 
     /// One segment the speech model hears on one track ("You" for the
@@ -50,6 +54,8 @@ struct FixtureScenario: Codable, Equatable {
         var reply: String
         /// The reply runs to the request's reply limit, as one cut off does.
         var reachesReplyLimit: Bool? = nil
+        /// The reply fails once these words are written.
+        var breaksOff: Bool? = nil
     }
 
     /// Names the throwaway data folder and defaults domain. Launching again
@@ -139,6 +145,8 @@ struct FixtureScenario: Codable, Equatable {
     /// Setup was finished and the terms accepted, but no data folder is chosen
     /// on the run's first launch, so the Set up Aletheia sheet is up.
     var noDataFolder: Bool?
+    /// Setup was finished with a data folder on a disk that isn't connected.
+    var dataFolderDisconnected: Bool?
 
     var appLockOn: Bool { appLock == "on" }
     var licenseOn: Bool { license == "on" || license == "test" }

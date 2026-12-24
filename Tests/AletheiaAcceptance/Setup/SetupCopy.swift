@@ -20,4 +20,6 @@ extension Copy {
     static let summarySuggestionTitle = "After recording, write the summary automatically"
     static let summariesTakeAWhile = "Summaries take a while on this Mac"
     static let notificationWhenReady = "sends a notification when it's ready"
+    static let folderCannotBeReached = "Your data folder can't be reached"
+    static let folderCannotBeReachedInSettings = "Can't be reached"
 }

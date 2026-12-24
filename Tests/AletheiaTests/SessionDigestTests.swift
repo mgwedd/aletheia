@@ -20,6 +20,34 @@ private final class DigestFakeAssistant: Assistant, @unchecked Sendable {
     func pullModel(_ name: String, onProgress: @escaping (Double, String) -> Void) async throws {}
 }
 
+/// Gives `replies` in order (then "merged"), each finished or stopped at the reply limit.
+private final class CutDigestAssistant: Assistant, @unchecked Sendable {
+    private var replies: [(text: String, cutOff: Bool)]
+    private(set) var asked = 0
+
+    init(_ replies: [(text: String, cutOff: Bool)]) { self.replies = replies }
+
+    func isReachable() async -> Bool { true }
+    func listModels() async throws -> [String] { [] }
+    func hasModel(_ name: String) async -> Bool { true }
+    func generate(model: String, system: String, prompt: String) async throws -> String { "" }
+    func stream(
+        model: String, system: String, turns: [PromptTurn], prompt: String, task: AITask,
+        grammar: LocalLLMGrammar?, onStats: (@Sendable (AIRunStats) -> Void)?
+    ) -> AsyncThrowingStream<String, Error> {
+        asked += 1
+        let reply = replies.isEmpty ? (text: "merged", cutOff: false) : replies.removeFirst()
+        return AsyncThrowingStream { continuation in
+            continuation.yield(reply.text)
+            var stats = AIRunStats()
+            stats.reachedReplyLimit = reply.cutOff
+            onStats?(stats)
+            continuation.finish()
+        }
+    }
+    func pullModel(_ name: String, onProgress: @escaping (Double, String) -> Void) async throws {}
+}
+
 /// A made-up transcript with a line every `step` seconds.
 private func transcript(minutes: Int, step: Int = 60, stamp: (Int) -> String = { String(format: "[%02d:%02d]", $0 / 60, $0 % 60) }) -> String {
     stride(from: 0, to: minutes * 60, by: step).map { "\(stamp($0)) You: line at \($0)" }.joined(separator: "\n")
@@ -152,6 +180,52 @@ final class DigestBuilderTests: XCTestCase {
         XCTAssertTrue(fake.prompts[3].contains("[10:00–19:00]\ndigest 2"))
     }
 
+    /// Builds the digest of a one-section session from `replies`; also what the section cache kept.
+    private func buildOneSection(
+        _ replies: [(text: String, cutOff: Bool)]
+    ) async throws -> (digest: SessionDigest, kept: [String], asked: Int) {
+        let model = CutDigestAssistant(replies)
+        var kept: [String: String] = [:]
+        let cache = SectionDigestCache(entries: [:]) { kept = $0 }
+        let digest = try await DigestBuilder(queue: InferenceQueue()).build(
+            transcript: transcript(minutes: 8), service: AssistantService(assistant: model, model: "m"),
+            inline: true, cache: cache)
+        return (digest, Array(kept.values), model.asked)
+    }
+
+    func testACutOffOrEmptySectionIsAskedForAgain() async throws {
+        for first in [(text: "- Topics: sleep and", cutOff: true), (text: "", cutOff: false)] {
+            let built = try await buildOneSection([first, (text: "whole section", cutOff: false)])
+            XCTAssertEqual(built.digest.sections.map(\.digest), ["whole section"])
+            XCTAssertNil(built.digest.incomplete)
+            XCTAssertEqual(built.kept, ["whole section"])
+            XCTAssertEqual(built.asked, 3, "the section twice, then the merge")
+        }
+    }
+
+    func testASectionThatNeverFinishesIsMarkedAndNotKeptAsFinished() async throws {
+        let built = try await buildOneSection([(text: "- Topics: sleep and work", cutOff: true), (text: "- Topics", cutOff: true)])
+        XCTAssertEqual(built.digest.sections.map(\.digest), ["- Topics: sleep and work"], "the longer of the two is used")
+        XCTAssertEqual(built.digest.incomplete, true)
+        XCTAssertEqual(built.kept, [], "a later build asks for it again")
+        XCTAssertEqual(built.asked, 3, "asked again once, not for ever")
+    }
+
+    func testAnEmptyMergeFallsBackToTheSections() async throws {
+        let built = try await buildOneSection([
+            (text: "whole section", cutOff: false), (text: "", cutOff: false), (text: "", cutOff: false),
+        ])
+        XCTAssertTrue(built.digest.sessionDigest.contains("whole section"))
+        XCTAssertEqual(built.digest.incomplete, true)
+    }
+
+    /// An empty entry an earlier version kept is a section never written.
+    func testAnEmptyCachedSectionIsAMiss() {
+        let cache = SectionDigestCache(entries: ["a": "", "b": "written"]) { _ in }
+        XCTAssertNil(cache.lookup("a"))
+        XCTAssertEqual(cache.lookup("b"), "written")
+    }
+
     func testCancellingStopsFurtherCalls() async throws {
         let fake = DigestFakeAssistant()
         fake.stallAfter = 1
@@ -218,6 +292,20 @@ final class DigestStoreTests: XCTestCase {
         XCTAssertEqual(loaded.sections, saved.sections)
     }
 
+    /// A digest saved before `incomplete` existed still reads.
+    func testADigestSavedWithoutTheIncompleteMarkStillReads() throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(digest(for: "[00:01] You: hello"))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("incomplete"))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("clientName"))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let read = try decoder.decode(SessionDigest.self, from: data)
+        XCTAssertNil(read.incomplete)
+        XCTAssertNil(read.clientName)
+    }
+
     func testSealedAtRestAndMigrated() throws {
         let keyed = FileProtector(key: key)
         let store = Store(root: root, protector: keyed)
@@ -249,6 +337,27 @@ final class DigestStoreTests: XCTestCase {
         try store.saveDigest(digest(for: "[00:01] You: hello"), for: patient, session: session)
         try store.saveTranscript("[00:01] You: hello again", for: patient, session: session)
         XCTAssertNil(store.digest(for: patient, session: session, model: "m"))
+    }
+
+    /// A digest calls the client by first name, so a new first name makes it
+    /// stale; a new last name doesn't, and one that doesn't say (saved before
+    /// the name was kept) is still read.
+    func testStaleWhenTheClientsFirstNameChanges() throws {
+        let store = Store(root: root)
+        let (dana, session) = try makeSession(store)   // Dana Cole
+        var patient = dana
+        var saved = digest(for: "[00:01] You: hello")
+        try store.saveDigest(saved, for: patient, session: session)
+        patient.name = "Robin Cole"
+        XCTAssertNotNil(store.digest(for: patient, session: session, model: "m"), "an older digest names no one")
+
+        saved.clientName = "Dana"
+        try store.saveDigest(saved, for: patient, session: session)
+        XCTAssertNil(store.digest(for: patient, session: session, model: "m"))
+        XCTAssertNil(store.anyCurrentDigest(for: patient, session: session, transcript: "[00:01] You: hello"))
+
+        patient.name = "Dana Marsh"
+        XCTAssertEqual(store.digest(for: patient, session: session, model: "m")?.clientName, "Dana")
     }
 
     func testMissingDigestIsNilAndStaysOutOfNotes() throws {

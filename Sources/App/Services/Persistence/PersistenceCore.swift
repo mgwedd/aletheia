@@ -62,8 +62,15 @@ protocol PersistenceCore: AnyObject {
     /// One record by its identity, or nil when absent.
     func record(kind: String, id: String) -> PersistedRecord?
 
+    /// Like `record(kind:id:)`, but a read that fails throws instead of looking
+    /// like "no such record". For a read that a save or an export goes by.
+    func readRecord(kind: String, id: String) throws -> PersistedRecord?
+
     /// Every record of `kind` hanging off `itemID`, oldest first.
     func records(kind: String, itemID: UUID) -> [PersistedRecord]
+
+    /// The same, but throws when the read stopped before the end.
+    func readRecords(kind: String, itemID: UUID) throws -> [PersistedRecord]
 
     /// Every record of `kind` owned by `ownerID`, oldest first.
     func records(kind: String, ownerID: UUID) -> [PersistedRecord]

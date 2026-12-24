@@ -23,6 +23,8 @@ final class SQLitePersistenceCore: PersistenceCore {
     /// beside it before a schema upgrade transforms the data.
     private let url: URL
     private let migrations: [SchemaMigrator.Migration]
+    /// The database is only read: every write fails, and the schema stays as it is.
+    private let readOnly: Bool
 
     // SQLite needs to know whether a bound value outlives the call; TRANSIENT
     // tells it to copy, which is always safe here.
@@ -44,18 +46,24 @@ final class SQLitePersistenceCore: PersistenceCore {
     ///
     /// `migrations` is the schema history to apply; it is only ever anything but
     /// the shipped list in tests, which need a step that fails.
-    init(opening url: URL, migrations: [SchemaMigrator.Migration] = SchemaMigrator.migrations) throws {
+    ///
+    /// `readOnly` is for a data folder a newer version wrote: an existing database
+    /// is opened for reading, and nothing is created, upgraded or written.
+    init(
+        opening url: URL, migrations: [SchemaMigrator.Migration] = SchemaMigrator.migrations, readOnly: Bool = false
+    ) throws {
         self.url = url
         self.migrations = migrations
+        self.readOnly = readOnly
+        if readOnly, !FileManager.default.fileExists(atPath: url.path) { throw Self.newerFolderFailure }
         do {
             try SecureFS.createDirectory(at: url.deletingLastPathComponent())
         } catch {
             throw DatabaseOpenFailure(kind: .cannotOpen, reason: "The data folder couldn't be created.")
         }
         var handle: OpaquePointer?
-        let openCode = sqlite3_open_v2(url.path, &handle,
-                                       SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
-                                       nil)
+        let create = readOnly ? 0 : SQLITE_OPEN_CREATE
+        let openCode = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE | create | SQLITE_OPEN_FULLMUTEX, nil)
         guard openCode == SQLITE_OK else {
             // SQLite may hand back a handle even when the open fails; it must
             // still be closed.
@@ -74,6 +82,7 @@ final class SQLitePersistenceCore: PersistenceCore {
         // adapter-sealed when encryption is on, but a defence in depth for the
         // plaintext (`.passthrough`) case costs nothing here.
         _ = exec("PRAGMA secure_delete = ON;")
+        if readOnly { _ = exec("PRAGMA query_only = ON;") }
         if let failure = migrateSchema() {
             sqlite3_close(db)
             db = nil
@@ -82,6 +91,11 @@ final class SQLitePersistenceCore: PersistenceCore {
     }
 
     deinit { sqlite3_close(db) }
+
+    /// The data folder was written by a newer version, and its database can't be
+    /// used as it is.
+    private static let newerFolderFailure = DatabaseOpenFailure(
+        kind: .schemaNewerThanApp, reason: "The data folder was written by a newer version of Aletheia.")
 
     // MARK: - Schema
 
@@ -113,6 +127,8 @@ final class SQLitePersistenceCore: PersistenceCore {
                 dataVersion: dataVersion,
                 appVersion: appVersion
             )
+        case .migrate where readOnly:
+            return Self.newerFolderFailure
         case .migrate(let steps, let target):
             // Never transform existing data without a recoverable pre-image.
             // For a database that already holds data (current > 0), snapshot it
@@ -249,23 +265,39 @@ final class SQLitePersistenceCore: PersistenceCore {
     // MARK: - PersistenceCore
 
     func record(kind: String, id: String) -> PersistedRecord? {
+        (try? readRecord(kind: kind, id: id)) ?? nil
+    }
+
+    func readRecord(kind: String, id: String) throws -> PersistedRecord? {
         let sql = "SELECT kind, id, owner_id, item_id, payload, created_at, updated_at FROM records WHERE kind = ? AND id = ?;"
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw currentFailure(fallback: .unknown) }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, kind)
         bindText(stmt, 2, id)
-        return sqlite3_step(stmt) == SQLITE_ROW ? row(stmt) : nil
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return row(stmt)
+        case SQLITE_DONE: return nil
+        default: throw currentFailure(fallback: .unknown)
+        }
     }
 
     func records(kind: String, itemID: UUID) -> [PersistedRecord] {
-        query("SELECT kind, id, owner_id, item_id, payload, created_at, updated_at FROM records WHERE kind = ? AND item_id = ? ORDER BY created_at ASC;",
-              kind: kind, scope: itemID.uuidString)
+        query(Self.recordsOfItem, kind: kind, scope: itemID.uuidString).rows
     }
+
+    func readRecords(kind: String, itemID: UUID) throws -> [PersistedRecord] {
+        let result = query(Self.recordsOfItem, kind: kind, scope: itemID.uuidString)
+        if let failure = result.failure { throw failure }
+        return result.rows
+    }
+
+    private static let recordsOfItem =
+        "SELECT kind, id, owner_id, item_id, payload, created_at, updated_at FROM records WHERE kind = ? AND item_id = ? ORDER BY created_at ASC;"
 
     func records(kind: String, ownerID: UUID) -> [PersistedRecord] {
         query("SELECT kind, id, owner_id, item_id, payload, created_at, updated_at FROM records WHERE kind = ? AND owner_id = ? ORDER BY created_at ASC;",
-              kind: kind, scope: ownerID.uuidString)
+              kind: kind, scope: ownerID.uuidString).rows
     }
 
     func allRecords(kind: String) -> [PersistedRecord] {
@@ -278,6 +310,24 @@ final class SQLitePersistenceCore: PersistenceCore {
         while sqlite3_step(stmt) == SQLITE_ROW {
             result.append(row(stmt))
         }
+        return result
+    }
+
+    /// Every record of every kind, or an error when SQLite stopped before the end.
+    /// The reads above return what they got; a pass that converts the database, or
+    /// decides whether its key can go, has to know it saw everything.
+    func readEveryRecord() throws -> [PersistedRecord] {
+        let sql = "SELECT kind, id, owner_id, item_id, payload, created_at, updated_at FROM records ORDER BY created_at ASC;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw currentFailure(fallback: .unknown) }
+        defer { sqlite3_finalize(stmt) }
+        var result: [PersistedRecord] = []
+        var code = sqlite3_step(stmt)
+        while code == SQLITE_ROW {
+            result.append(row(stmt))
+            code = sqlite3_step(stmt)
+        }
+        guard code == SQLITE_DONE else { throw currentFailure(fallback: .unknown) }
         return result
     }
 
@@ -333,6 +383,32 @@ final class SQLitePersistenceCore: PersistenceCore {
         return sqlite3_step(stmt) == SQLITE_DONE
     }
 
+    /// Removes every record owned by `ownerID` or hanging off one of `itemIDs`
+    /// and stores `marker`, all or nothing: on any failure (returns false) every
+    /// record is still there and there is no marker.
+    func removeAll(ownerID: UUID, itemIDs: [UUID], recording marker: PersistedRecord) -> Bool {
+        guard exec("BEGIN IMMEDIATE;") else { return false }
+        let removed = removeAll(ownerID: ownerID) && itemIDs.allSatisfy { removeAll(itemID: $0) } && put(marker)
+        if removed, exec("COMMIT;") { return true }
+        _ = exec("ROLLBACK;")
+        return false
+    }
+
+    /// Whether the record `(kind, id)` is stored; nil when the database couldn't
+    /// say, which `record(kind:id:)` can't tell from "no".
+    func contains(kind: String, id: String) -> Bool? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT 1 FROM records WHERE kind = ? AND id = ?;", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, kind)
+        bindText(stmt, 2, id)
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return true
+        case SQLITE_DONE: return false
+        default: return nil
+        }
+    }
+
     // MARK: - Snapshot
 
     /// Writes a consistent, compact copy of the store to `destination` using
@@ -349,17 +425,24 @@ final class SQLitePersistenceCore: PersistenceCore {
 
     // MARK: - Row / query helpers
 
-    private func query(_ sql: String, kind: String, scope: String) -> [PersistedRecord] {
-        var result: [PersistedRecord] = []
+    /// The rows `sql` finds, and why it stopped early if it did.
+    private func query(
+        _ sql: String, kind: String, scope: String
+    ) -> (rows: [PersistedRecord], failure: DatabaseOpenFailure?) {
+        var rows: [PersistedRecord] = []
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            return ([], currentFailure(fallback: .unknown))
+        }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, kind)
         bindText(stmt, 2, scope)
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            result.append(row(stmt))
+        var code = sqlite3_step(stmt)
+        while code == SQLITE_ROW {
+            rows.append(row(stmt))
+            code = sqlite3_step(stmt)
         }
-        return result
+        return (rows, code == SQLITE_DONE ? nil : currentFailure(fallback: .unknown))
     }
 
     /// Builds a `PersistedRecord` from the 7-column projection used by every read.
@@ -456,7 +539,7 @@ final class SQLitePersistenceCore: PersistenceCore {
         guard !rows.isEmpty else { return [] }
         guard exec("BEGIN IMMEDIATE;") else { throw currentFailure(fallback: .unknown) }
         do {
-            var prevMac = lastAuditEvent()?.mac
+            var prevMac = try lastAuditEvent()?.mac
             var written: [AuditRow] = []
             for row in rows {
                 let tag = mac(prevMac, row)
@@ -515,31 +598,62 @@ final class SQLitePersistenceCore: PersistenceCore {
         return sqlite3_last_insert_rowid(db)
     }
 
-    func lastAuditEvent() -> AuditRow? {
+    /// The newest row, nil when there is none. Throws when it can't be read: a row
+    /// appended as if the log were empty would break the chain for good.
+    func lastAuditEvent() throws -> AuditRow? {
         let sql = """
         SELECT seq, at, actor, action, subject_id, detail, app_version, prev_mac, mac
         FROM audit_events ORDER BY seq DESC LIMIT 1;
         """
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw currentFailure(fallback: .unknown) }
         defer { sqlite3_finalize(stmt) }
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return auditRow(stmt)
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return auditRow(stmt)
+        case SQLITE_DONE: return nil
+        default: throw currentFailure(fallback: .unknown)
+        }
     }
 
-    func allAuditEvents() -> [AuditRow] {
+    /// The rows that can be read, oldest first.
+    func allAuditEvents() -> [AuditRow] { readAuditRows().rows }
+
+    /// Every row, oldest first, or an error when SQLite stopped before the end.
+    func readEveryAuditEvent() throws -> [AuditRow] {
+        let read = readAuditRows()
+        if let failure = read.failure { throw failure }
+        return read.rows
+    }
+
+    /// The highest `seq` ever given to a row. SQLite keeps it for an
+    /// AUTOINCREMENT column, and a rolled-back insert takes its number back.
+    func lastAssignedAuditSeq() throws -> Int64 {
+        let sql = "SELECT seq FROM sqlite_sequence WHERE name = 'audit_events';"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw currentFailure(fallback: .unknown) }
+        defer { sqlite3_finalize(stmt) }
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return sqlite3_column_int64(stmt, 0)
+        case SQLITE_DONE: return 0
+        default: throw currentFailure(fallback: .unknown)
+        }
+    }
+
+    private func readAuditRows() -> (rows: [AuditRow], failure: DatabaseOpenFailure?) {
         let sql = """
         SELECT seq, at, actor, action, subject_id, detail, app_version, prev_mac, mac
         FROM audit_events ORDER BY seq ASC;
         """
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return ([], currentFailure(fallback: .unknown)) }
         defer { sqlite3_finalize(stmt) }
         var rows: [AuditRow] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        var code = sqlite3_step(stmt)
+        while code == SQLITE_ROW {
             rows.append(auditRow(stmt))
+            code = sqlite3_step(stmt)
         }
-        return rows
+        return (rows, code == SQLITE_DONE ? nil : currentFailure(fallback: .unknown))
     }
 
     func executeRaw(_ sql: String) throws {

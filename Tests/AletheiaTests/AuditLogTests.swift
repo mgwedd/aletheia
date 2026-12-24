@@ -259,6 +259,98 @@ final class AuditLogTests: XCTestCase {
         XCTAssertEqual(mixed.verifyIntegrity(), .verified(count: 2))
     }
 
+    // MARK: - Missing entries
+
+    private func brokenEntry(in log: AuditLog, file: StaticString = #filePath, line: UInt = #line) -> Int64? {
+        let result = log.verifyIntegrity()
+        guard case .broken(let seq, _) = result else {
+            XCTFail("expected a broken chain, got \(result)", file: file, line: line)
+            return nil
+        }
+        return seq
+    }
+
+    private func recordThreeAndRemove(_ condition: String) throws {
+        for _ in 0..<3 { try log.record(.appUnlocked) }
+        try log.core?.executeRaw("DROP TRIGGER IF EXISTS audit_no_delete;")
+        try log.core?.executeRaw("DELETE FROM audit_events WHERE \(condition);")
+    }
+
+    func testMissingNewestEntryBreaksVerification() throws {
+        try recordThreeAndRemove("seq = 3")
+        XCTAssertEqual(brokenEntry(in: log), 3)
+        // Entries written afterwards don't hide the gap.
+        try log.record(.appLocked)
+        XCTAssertEqual(brokenEntry(in: log), 3)
+    }
+
+    func testAnEmptiedLogBreaksVerification() throws {
+        try recordThreeAndRemove("seq > 0")
+        XCTAssertEqual(brokenEntry(in: log), 1)
+    }
+
+    func testMissingOldestEntryBreaksVerification() throws {
+        try recordThreeAndRemove("seq = 1")
+        XCTAssertEqual(brokenEntry(in: log), 1)
+    }
+
+    func testANewLogAndARefusedWriteStillVerify() throws {
+        XCTAssertEqual(log.verifyIntegrity(), .verified(count: 0))
+        try log.record(.appUnlocked)
+        try log.core?.executeRaw("CREATE TRIGGER block_insert BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'blocked'); END;")
+        XCTAssertThrowsError(try log.record(.appLocked))
+        try log.core?.executeRaw("DROP TRIGGER block_insert;")
+        try log.record(.appLocked)
+        XCTAssertEqual(log.verifyIntegrity(), .verified(count: 2), "a write that failed leaves no gap")
+    }
+
+    func testASafetyCopyOfTheLogVerifies() throws {
+        for _ in 0..<3 { try log.record(.appUnlocked) }
+        let copyRoot = root.appendingPathComponent("copy", isDirectory: true)
+        try FileManager.default.createDirectory(at: copyRoot, withIntermediateDirectories: true)
+        XCTAssertEqual(log.core?.snapshot(to: copyRoot.appendingPathComponent("Aletheia.sqlite")), true)
+        let copy = AuditLog(root: copyRoot, keyProvider: { [weak self] in self?.testKey })
+        XCTAssertEqual(copy.verifyIntegrity(), .verified(count: 3))
+    }
+
+    /// The way a log on a Mac that has had the app for a while came to be: a database
+    /// from before the log existed, the old text log imported, a safety copy put back
+    /// and more entries after it. None of that may read as missing entries.
+    func testAnUpgradedImportedAndRestoredLogVerifies() throws {
+        let folder = root.appendingPathComponent("upgraded", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let database = folder.appendingPathComponent("Aletheia.sqlite")
+        let baseline = Array(SchemaMigrator.migrations.prefix(1))
+        XCTAssertEqual(try SQLitePersistenceCore(opening: database, migrations: baseline).schemaVersion, 1)
+        let line = #"{"action":"appUnlocked","appVersion":"1.0","at":"2026-01-01T00:00:00Z","detail":"old"}"# + "\n"
+        try Data((line + line).utf8).write(to: folder.appendingPathComponent(AuditLog.legacyFileName))
+
+        func open() -> AuditLog { AuditLog(root: folder, keyProvider: { [weak self] in self?.testKey }) }
+        var upgraded: AuditLog? = open()
+        XCTAssertEqual(upgraded?.verifyIntegrity(), .verified(count: 2))
+        let copy = folder.appendingPathComponent("copy.sqlite")
+        XCTAssertEqual(upgraded?.core?.snapshot(to: copy), true)
+        _ = try upgraded?.record(.appUnlocked)
+        XCTAssertEqual(upgraded?.verifyIntegrity(), .verified(count: 3))
+
+        upgraded = nil
+        try FileManager.default.removeItem(at: database)
+        try FileManager.default.moveItem(at: copy, to: database)
+        let restored = open()
+        XCTAssertEqual(restored.verifyIntegrity(), .verified(count: 2))
+        try restored.record(.appUnlocked)
+        XCTAssertEqual(restored.verifyIntegrity(), .verified(count: 3))
+    }
+
+    func testALogThatCannotBeReadIsUnverifiableNotVerified() throws {
+        try log.record(.appUnlocked)
+        try log.core?.executeRaw("ALTER TABLE audit_events RENAME TO audit_events_gone;")
+        guard case .unverifiable = log.verifyIntegrity() else {
+            return XCTFail("a failed read must not count as verified")
+        }
+        XCTAssertThrowsError(try log.record(.appLocked))
+    }
+
     func testAppVersionIsCoveredByTheMAC() throws {
         try log.record(.appUnlocked, appVersion: "1.0")
         try log.core?.executeRaw("DROP TRIGGER IF EXISTS audit_no_update;")

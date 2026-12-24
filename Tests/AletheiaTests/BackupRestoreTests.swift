@@ -207,6 +207,47 @@ final class BackupRestoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("Aletheia.sqlite")), Data("db snapshot".utf8))
     }
 
+    /// Backups from earlier versions have one keystore for the whole folder, kept
+    /// from the first backup. On the Mac they came from, the passphrase in use now
+    /// opens them, and the restored folder with it.
+    func testAnOlderBackupOpensWithTheCurrentPassphraseOfTheSameFolder() throws {
+        let root = try sampleFolder()
+        let (first, dek) = try Keystore.create(passphrase: passphrase, iterations: 100_000)
+        try first.write(to: root)
+        let out = try dir("out")
+        try first.write(to: out)
+        let archive = out.appendingPathComponent("a.aletheiabackup")
+        try FolderBackupArchive.create(folder: root, databaseSnapshot: try snapshot(), to: archive, using: dek)
+        let current = try first.replacingPassphrase(current: passphrase, new: "test-passphrase-2", iterations: 100_000).keystore
+        try current.write(to: root)
+
+        let target = base.appendingPathComponent("restored")
+        try BackupRestore.restore(archive: archive, passphrase: "test-passphrase-2", into: target, fallbackKeystoreRoot: root)
+        let restored = try XCTUnwrap(Keystore.load(from: target))
+        XCTAssertEqual(try restored.unlock(passphrase: "test-passphrase-2"), dek)
+        XCTAssertEqual(try restored.unlock(passphrase: passphrase), dek, "the way in it already had still works")
+    }
+
+    /// The folder's keystore can belong to other data: it opens with the same
+    /// passphrase, but its key isn't the archive's.
+    func testAKeystoreWithAnotherKeyIsPassedOver() throws {
+        let root = try sampleFolder()
+        let (other, _) = try Keystore.create(passphrase: passphrase, iterations: 100_000)
+        let (own, dek) = try Keystore.create(passphrase: passphrase, iterations: 100_000)
+        let out = try dir("out")
+        try other.write(to: out)
+        let archive = out.appendingPathComponent("a.aletheiabackup")
+        try FolderBackupArchive.create(folder: root, databaseSnapshot: try snapshot(), to: archive, using: dek)
+
+        let target = base.appendingPathComponent("restored")
+        XCTAssertThrowsError(try BackupRestore.restore(archive: archive, passphrase: passphrase, into: target, fallbackKeystoreRoot: nil)) {
+            XCTAssertEqual($0 as? FolderBackupArchive.RestoreError, .damaged)
+        }
+        try own.write(file: LocalEncryptedBackupService.keyFile(for: archive))
+        try BackupRestore.restore(archive: archive, passphrase: passphrase, into: target, fallbackKeystoreRoot: nil)
+        XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("Aletheia.sqlite")), Data("db snapshot".utf8))
+    }
+
     func testMissingKeyFileAndRefusedFolder() throws {
         let root = try sampleFolder()
         let archive = try makeArchive(root: root, key: SymmetricKey(size: .bits256))

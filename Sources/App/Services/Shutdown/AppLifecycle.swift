@@ -41,6 +41,9 @@ enum AppLifecycle {
             transcribe: { [weak transcription] in transcription?.start(patient: $0.patient, session: $0.session) },
             summarize: { [weak integrations] in
                 integrations?.digestScheduler.sessionOpened(patient: $0.patient, session: $0.session)
+            },
+            writeNote: { [weak integrations] target, tries in
+                integrations?.digestScheduler.noteWanted(patient: target.patient, session: target.session, tries: tries)
             }
         )
     }
@@ -109,7 +112,8 @@ final class InterruptedWorkLauncher {
         temporaryDirectory: URL = PrivateStaging.legacyTemporaryDirectory,
         discardsAudioAfterTranscription: @escaping () -> Bool = { false },
         transcribe: @escaping (InterruptedWorkResumer.Target) -> Void,
-        summarize: @escaping (InterruptedWorkResumer.Target) -> Void
+        summarize: @escaping (InterruptedWorkResumer.Target) -> Void,
+        writeNote: @escaping (_ target: InterruptedWorkResumer.Target, _ tries: Int) -> Void = { _, _ in }
     ) {
         // `patients` publishes before it changes; read the store once the change has landed.
         watcher = appModel.$patients.receive(on: DispatchQueue.main).sink { [weak self, weak appModel] _ in
@@ -140,7 +144,8 @@ final class InterruptedWorkLauncher {
                     patients: appModel.patients,
                     sessions: { try? store.listSessions(for: $0) },
                     transcribe: transcribe,
-                    summarize: summarize
+                    summarize: summarize,
+                    writeNote: writeNote
                 )
                 ledger.save(left)
                 if left.isEmpty && self.hasRunSweep { self.watcher = nil }

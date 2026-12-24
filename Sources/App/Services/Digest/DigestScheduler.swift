@@ -58,8 +58,18 @@ final class DigestScheduler: ObservableObject {
     private var loopID = UUID()
     private var scanning: Task<Void, Never>?
     private var poller: Task<Void, Never>?
-    /// Sessions whose note is to be written on its own, oldest first.
-    private var noteWork: [(patient: Patient, session: SessionRecord)] = []
+    /// A session whose note is to be written on its own.
+    private struct NoteWork {
+        let patient: Patient
+        let session: SessionRecord
+        /// Tries that ended without a note, counting those before a quit.
+        var tries: Int
+        /// After a failed try: not again before this.
+        var notBefore: Date?
+    }
+
+    /// Oldest first.
+    private var noteWork: [NoteWork] = []
     /// How many sessions' notes are waiting to be written (or being written).
     var notesWanted: Int { noteWork.count }
     /// The session whose note is being written for `noteWork`.
@@ -140,10 +150,11 @@ final class DigestScheduler: ObservableObject {
 
     /// A recording was transcribed and "Write the summary after recording" is
     /// on: its note is written when the background work may run, after its
-    /// summary if it needs one, and before other sessions' summaries.
-    func noteWanted(patient: Patient, session: SessionRecord) {
+    /// summary if it needs one, and before other sessions' summaries. `tries` is
+    /// how many failed before the app was last quit.
+    func noteWanted(patient: Patient, session: SessionRecord, tries: Int = 0) {
         guard !noteWork.contains(where: { $0.session.id == session.id }) else { return }
-        noteWork.append((patient, session))
+        noteWork.append(NoteWork(patient: patient, session: session, tries: tries))
         evaluate()
     }
 
@@ -183,6 +194,7 @@ final class DigestScheduler: ObservableObject {
         case .prepareNow:
             preparingNow = true
             lastFailure = nil
+            for index in noteWork.indices { noteWork[index].notBefore = nil }
             firstPatient = patientID
             reorder()
         }
@@ -260,20 +272,15 @@ final class DigestScheduler: ObservableObject {
                 }
                 return
             }
-            noteWork.removeAll { $0.session.id == id }
             draftingSessionID = nil
             drafter.clear()
+            noteEnded(id, drafter: drafter)
         }
         // A stopped note still winding down.
         if drafter.isRunning { return }
         drafter.clear()
-        guard reason == nil, scanning == nil else { return }
-        // Its summary first, when it needs one, so the note doesn't wait behind
-        // a summary it would build itself.
-        guard let next = noteWork.first(where: { item in
-            !looking.contains(item.patient.id) && buildingSessionID != item.session.id
-                && !work.contains { $0.sessionID == item.session.id }
-        }) else { return }
+        guard reason == nil, scanning == nil, drafter.canReadSessions else { return }
+        guard let next = noteWork.first(where: { isReady($0) }) else { return }
         guard drafter.wants(patient: next.patient, session: next.session) else {
             noteWork.removeAll { $0.session.id == next.session.id }
             return
@@ -281,6 +288,40 @@ final class DigestScheduler: ObservableObject {
         if drafter.start(patient: next.patient, session: next.session) {
             draftingSessionID = next.session.id
         }
+    }
+
+    /// Whether a waiting note may start. Its summary goes first, when it needs
+    /// one, so the note doesn't wait behind a summary it would build itself;
+    /// but not one that has failed, which would hold the note back for good.
+    private func isReady(_ item: NoteWork) -> Bool {
+        let id = item.session.id
+        if let notBefore = item.notBefore, now() < notBefore { return false }
+        if looking.contains(item.patient.id) || buildingSessionID == id { return false }
+        return builder.failures[id] != nil || !work.contains { $0.sessionID == id }
+    }
+
+    /// A note's run ended by itself. If the session still wants one, that try
+    /// failed: it is tried again after a pause, up to
+    /// `DigestSchedulePolicy.noteTries` times, and then the therapist is told.
+    private func noteEnded(_ id: UUID, drafter: AutoNoteDrafter) {
+        // Locked as it ended: nothing could be saved, so it is written again later.
+        guard drafter.canReadSessions, let index = noteWork.firstIndex(where: { $0.session.id == id }) else { return }
+        let item = noteWork[index]
+        guard drafter.wants(patient: item.patient, session: item.session) else {
+            noteWork.remove(at: index)
+            return
+        }
+        noteWork[index].tries += 1
+        guard noteWork[index].tries >= DigestSchedulePolicy.noteTries else {
+            noteWork[index].notBefore = now().addingTimeInterval(DigestSchedulePolicy.failureBackoff)
+            return
+        }
+        noteWork.remove(at: index)
+        guard let notifier else { return }
+        let content = SessionNotifications.summaryNotWritten(
+            patientName: item.patient.name, date: item.session.date,
+            policy: .current(showFullName: settings.notificationsShowPatientNames))
+        Task { await notifier.post(content) }
     }
 
     private func startScan() {
@@ -330,7 +371,9 @@ final class DigestScheduler: ObservableObject {
                 nextScanAt = self.now().addingTimeInterval(DigestSchedulePolicy.rescanInterval)
                 return
             }
-            guard let patient = patientsByID[next.patientID], let session = sessionsByID[next.sessionID] else {
+            // The patient as they are now: the name may have changed since the scan.
+            guard let patient = ctx.patients.first(where: { $0.id == next.patientID }) ?? patientsByID[next.patientID],
+                  let session = sessionsByID[next.sessionID] else {
                 work.removeFirst()
                 continue
             }
@@ -437,11 +480,19 @@ final class DigestScheduler: ObservableObject {
 }
 
 extension DigestScheduler: ShutdownJob {
-    /// The summary being built, so it goes first next launch. (Every other
-    /// session that still needs one is found again by the launch scan.)
+    /// The summary being built, so it goes first next launch (every other
+    /// session that still needs one is found again by the launch scan), and the
+    /// notes still to be written, which nothing else would find.
     func interruptedWork() -> [InterruptedWork] {
-        guard let id = buildingSessionID, let session = sessionsByID[id] else { return [] }
-        return [InterruptedWork(kind: .digest, patientID: session.patientId, sessionFolder: session.folderName)]
+        var items: [InterruptedWork] = []
+        if let id = buildingSessionID, let session = sessionsByID[id] {
+            items.append(InterruptedWork(kind: .digest, patientID: session.patientId, sessionFolder: session.folderName))
+        }
+        for item in noteWork {
+            items.append(InterruptedWork(
+                kind: .note, patientID: item.patient.id, sessionFolder: item.session.folderName, tries: item.tries))
+        }
+        return items
     }
 
     /// Cancels the build loop and the build in progress, and waits for the

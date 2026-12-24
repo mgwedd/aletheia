@@ -66,6 +66,16 @@ extension Then where Subject == AskPane {
         expect(!subject.notices.contains { $0.hasPrefix(Copy.readLead) }, "a \"Read:\" line is still under the answer: \(subject.notices)")
     }
 
+    func saysTheAnswerStoppedEarly() {
+        expect(subject.notices.contains { $0.hasPrefix(Copy.answerStoppedEarly) },
+               "nothing says the answer stopped early: \(subject.notices)")
+    }
+
+    func saysNothingAboutStoppingEarly() {
+        expect(!subject.notices.contains { $0.hasPrefix(Copy.answerStoppedEarly) },
+               "a finished answer is said to have stopped early: \(subject.notices)")
+    }
+
     func keepsAnswerSoFar(_ text: String) {
         expect(subject.answers.last == text, "the answer written so far was lost: \(subject.answers)")
     }

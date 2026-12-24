@@ -12,13 +12,16 @@ final class SessionSpec: AcceptanceCase {
     func test_SESSION_02() async throws {
         let jane = try await given.patient(named: "Jane Doe")
 
-        let first = try when.clickNewSession(for: jane)
-        try await when.waitUntilALaterSecondThan(first)
-        let second = try when.clickNewSession(for: jane)
+        let first = try when.clickNewSession(for: jane, secondsIn: 0)
+        then(try when.clickNewSession(for: jane, secondsIn: 1)).wasIgnored()
+        then(try when.clickNewSession(for: jane, secondsIn: 9)).wasIgnored()
+        then(try when.listSessions(of: jane)).hasSessions(1)
+
+        let second = try when.clickNewSession(for: jane, secondsIn: 10)
 
         let list = try when.listSessions(of: jane)
         then(list).hasSessions(2)
-        then(list).listsNewestFirst([second, first])
+        then(list).listsNewestFirst([second, first].compactMap { $0 })
         then(list).eachShowsDateAndTime()
     }
 

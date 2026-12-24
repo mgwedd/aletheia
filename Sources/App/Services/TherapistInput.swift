@@ -72,7 +72,8 @@ enum TherapistInput {
         var blocks: [String] = []
         var taken = Set<Int>()
         var used = 0
-        for hit in SessionSearch.search([document], question: query, characterBudget: limit, in: SearchIndex()).hits
+        for hit in SessionSearch.search(
+            [document], question: query, characterBudget: limit, filtersByDate: false, in: SearchIndex()).hits
         where hit.lineIndex < lines.count && !taken.contains(hit.lineIndex) {
             // The matching line with two lines either side, or the line alone
             // when that is too long.

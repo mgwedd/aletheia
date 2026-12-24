@@ -49,7 +49,7 @@ final class SignedNoteTests: XCTestCase {
     private func isCase(_ error: Error, _ expected: StoreError) -> Bool {
         guard let e = error as? StoreError else { return false }
         switch (e, expected) {
-        case (.noteSigned, .noteSigned), (.noteUnreadable, .noteUnreadable): return true
+        case (.noteSigned, .noteSigned), (.noteUnreadable, .noteUnreadable), (.noteChanged, .noteChanged): return true
         default: return false
         }
     }
@@ -71,6 +71,32 @@ final class SignedNoteTests: XCTestCase {
         XCTAssertEqual(try status(), .signed(record))
         XCTAssertEqual(try store.signatureRecord(for: patient, session: session, format: .soap), record)
         XCTAssertTrue(store.hasSignedNote(for: patient, session: session))
+    }
+
+    func testOnlyTheReviewedTextIsSigned() throws {
+        try store.saveGeneratedNote("S: calm", for: patient, session: session, format: .soap)
+        try store.saveGeneratedNote("S: tearful", for: patient, session: session, format: .soap)
+
+        XCTAssertThrowsError(
+            try store.signNote(for: patient, session: session, format: .soap, reviewed: "S: calm", signer: "mw:501")
+        ) { XCTAssertTrue(self.isCase($0, .noteChanged)) }
+        XCTAssertEqual(try status(), .draft)
+        XCTAssertTrue(audits.filter { $0.0 == .noteSigned || $0.0 == .aiNoteVerified }.isEmpty)
+
+        let record = try store.signNote(
+            for: patient, session: session, format: .soap, reviewed: "S: tearful", signer: "mw:501")
+        XCTAssertEqual(record.sha256, NoteLifecycle.sha256Hex("S: tearful"))
+    }
+
+    func testAnEditIsSavedOnlyOverTheTextItStartedFrom() throws {
+        try store.saveGeneratedNote("S: tearful", for: patient, session: session, format: .soap)
+        XCTAssertThrowsError(
+            try store.saveEditedNote("S: calm, rested", for: patient, session: session, format: .soap, original: "S: calm")
+        ) { XCTAssertTrue(self.isCase($0, .noteChanged)) }
+        XCTAssertEqual(store.note(for: patient, session: session, format: .soap), "S: tearful")
+
+        try store.saveEditedNote("S: rested", for: patient, session: session, format: .soap, original: "S: tearful")
+        XCTAssertEqual(store.note(for: patient, session: session, format: .soap), "S: rested")
     }
 
     func testSigningRecordsNoteSignedOnce() throws {

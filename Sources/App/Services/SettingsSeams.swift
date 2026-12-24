@@ -3,7 +3,9 @@ import Foundation
 /// How the data folder row in General reads.
 enum DataFolderDisplay {
     static let chooseButton = "Choose…"
-    static func text(for folder: URL?) -> String { folder?.path ?? "Not chosen yet" }
+    static func text(for folder: URL?, unavailable: Bool = false) -> String {
+        folder?.path ?? (unavailable ? "Can't be reached" : "Not chosen yet")
+    }
 }
 
 /// What the General pane's Legal card holds, left to right.
@@ -88,21 +90,25 @@ struct ModelCardPresentation: Equatable {
         case progress(fraction: Double)
         case downloadPrompt(sizeMB: Int)
         case installed
+        /// Installed, but no longer available to download.
+        case installedWithdrawn
+        /// Neither installed nor available to download.
+        case withdrawn
     }
 
     let chip: String
     let rows: [Row]
 
-    init(installed: Bool, isDownloading: Bool, progress: Double, sizeMB: Int) {
+    init(installed: Bool, isDownloading: Bool, progress: Double, sizeMB: Int, isWithdrawn: Bool = false) {
         if isDownloading {
             chip = "Downloading"
             rows = [.picker, .licenseLink, .progress(fraction: progress)]
         } else if installed {
             chip = "Installed"
-            rows = [.picker, .licenseLink, .installed]
+            rows = [.picker, .licenseLink, isWithdrawn ? .installedWithdrawn : .installed]
         } else {
             chip = "Not downloaded"
-            rows = [.picker, .licenseLink, .downloadPrompt(sizeMB: sizeMB)]
+            rows = [.picker, .licenseLink, isWithdrawn ? .withdrawn : .downloadPrompt(sizeMB: sizeMB)]
         }
     }
 

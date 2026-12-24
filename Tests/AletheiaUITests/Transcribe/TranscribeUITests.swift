@@ -58,6 +58,14 @@ final class TranscribeUITests: AcceptanceCase {
         app.tap(Copy.dismissNotice)
         XCTAssertTrue(app.gone(notice), "the notice is still there")
     }
+
+    func test_TRANSCRIBE_25_transcribingAgainAsksBeforeReplacingTheTranscript() {
+        given.aTranscribedSessionWithItsRecording()
+
+        let transcript = when.pressTranscribe()
+
+        then(transcript).asksBeforeReplacing()
+    }
 }
 
 extension Then where Subject == String {

@@ -74,7 +74,7 @@ struct RecordingMenuBar: View {
             if let active = recorder.active {
                 Button("Show this session") {
                     MainWindow.show(openWindow: openWindow)
-                    AppNavigator.shared.requestOpen(patientID: active.patientID)
+                    AppNavigator.shared.requestOpen(patientID: active.patientID, sessionID: active.sessionID)
                 }
                 .buttonStyle(MenuBarQuietRowStyle())
             }
@@ -362,7 +362,7 @@ struct RecordingMenuBar: View {
         guard startProblem == nil else { return }
         settings.hasSeenHeadphonesTip = true
         MainWindow.show(openWindow: openWindow, panel: panel)
-        AppNavigator.shared.requestOpen(patientID: patient.id)
+        AppNavigator.shared.requestOpen(patientID: patient.id, sessionID: session.id)
     }
 }
 

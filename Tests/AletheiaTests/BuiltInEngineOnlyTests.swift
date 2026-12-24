@@ -33,6 +33,28 @@ final class BuiltInEngineOnlyTests: XCTestCase {
         XCTAssertEqual(settings.llamaModel, .llama31_8b)
     }
 
+    /// A stored model that can no longer be downloaded stays only while it is on this Mac.
+    @MainActor
+    func testWithdrawnSelectionStaysOnlyWhileItIsInstalled() {
+        let hardware = HardwareCapabilities(isAppleSilicon: true, physicalMemoryGB: 16, coreCount: 8, chipDescription: "Test")
+        let withdrawn = LlamaModel.apertus8b_meditronFO
+        func selected(downloaded: [LlamaModel]) -> (model: LlamaModel, stored: String?) {
+            let defaults = freshDefaults()
+            defaults.set(withdrawn.rawValue, forKey: "llamaModel")
+            let settings = AppSettings(defaults: defaults, hardware: hardware) { downloaded.contains($0) }
+            return (settings.llamaModel, defaults.string(forKey: "llamaModel"))
+        }
+        let installed = selected(downloaded: [withdrawn, .medgemma15_4b])
+        XCTAssertEqual(installed.model, withdrawn)
+        XCTAssertEqual(installed.stored, withdrawn.rawValue)
+
+        let missing = selected(downloaded: [])
+        XCTAssertEqual(missing.model, .medgemma15_4b)
+        XCTAssertEqual(missing.stored, LlamaModel.medgemma15_4b.rawValue)
+
+        XCTAssertEqual(selected(downloaded: [.llama31_8b]).model, .llama31_8b, "a model already here is used first")
+    }
+
     @MainActor
     func testLargeModelOnInsufficientHardwareMovesToSmallModel() {
         let defaults = freshDefaults()

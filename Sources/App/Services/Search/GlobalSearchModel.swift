@@ -54,8 +54,14 @@ enum GlobalSearchRow: Equatable, Identifiable {
         return "Showing the first \(section.hits.count) of \(section.total). Add a word to narrow the search."
     }
 
-    /// What the results area says when nothing matched.
-    static func emptyMessage(query: String, results: GlobalSearchResults) -> String {
+    /// While a search has not answered what is typed yet.
+    static let searchingMessage = "Searching\u{2026}"
+
+    /// What the results area says when there is nothing to list: `isSearching`
+    /// while the query has not been answered, so "No results" is only ever said
+    /// of a finished search.
+    static func emptyMessage(query: String, results: GlobalSearchResults, isSearching: Bool = false) -> String {
+        guard !isSearching else { return searchingMessage }
         let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return results.coverage.isComplete ? "No results for \u{201C}\(typed)\u{201D}" : "No results yet for \u{201C}\(typed)\u{201D}"
     }
@@ -205,27 +211,57 @@ final class GlobalSearchModel: ObservableObject {
     @Published private(set) var results = GlobalSearchResults.empty
     @Published private(set) var selectedID: String?
     @Published private(set) var limits = GlobalSearchLimits()
+    /// The words `results` answer (see `isSearching`).
+    @Published private var answeredWords: [String] = []
 
     /// How long typing must pause before the search runs.
     let debounceNanoseconds: UInt64
+    /// How often, at most, an open search runs again because the index changed.
+    let refreshNanoseconds: UInt64
     /// After "Show more": select the first of the newly shown hits.
     private var expandAnchor: (kind: SearchKind, shown: Int)?
 
-    init(debounceNanoseconds: UInt64 = 150_000_000) {
+    init(debounceNanoseconds: UInt64 = 150_000_000, refreshNanoseconds: UInt64 = 1_000_000_000) {
         self.debounceNanoseconds = debounceNanoseconds
+        self.refreshNanoseconds = refreshNanoseconds
     }
 
     /// Whether there is anything to search for (results are shown only then).
     var hasQuery: Bool { !GlobalSearchQuery(query).isEmpty }
 
+    /// Whether the query typed has no answer yet: `results` are still those of
+    /// an earlier query, or empty because nothing has been searched.
+    var isSearching: Bool {
+        let words = GlobalSearchQuery(query).words
+        return !words.isEmpty && words != answeredWords
+    }
+
     var rows: [GlobalSearchRow] { GlobalSearchRow.rows(for: results, limits: limits) }
 
-    /// Runs the search for the current query once typing has paused. The
-    /// caller's task is cancelled when the query, the limits or the index
-    /// change (`.task(id:)`), which stops the search too.
+    /// Runs the search for the current query, then keeps its results current:
+    /// whenever `revision` (the index's) has changed it searches again, one run
+    /// at a time and at most every `refreshNanoseconds`, so sessions being
+    /// indexed never restart the pause or cut a run short. Returns when the
+    /// caller's task is cancelled: when the query or the limits change
+    /// (`.task(id:)`), which stops the search too.
+    func runAndRefresh(store: () -> Store?, revision: () -> Int) async {
+        var seen = revision()
+        await run(store: store())
+        while hasQuery, !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: refreshNanoseconds)
+            guard !Task.isCancelled else { return }
+            let current = revision()
+            guard current != seen, let opened = store() else { continue }
+            seen = current
+            await search(opened)
+        }
+    }
+
+    /// Runs the search for the current query once typing has paused.
     func run(store: Store?) async {
         guard hasQuery, let store else {
             results = .empty
+            answeredWords = GlobalSearchQuery(query).words
             selectedID = nil
             return
         }
@@ -233,19 +269,33 @@ final class GlobalSearchModel: ObservableObject {
             try? await Task.sleep(nanoseconds: debounceNanoseconds)
         }
         guard !Task.isCancelled else { return }
+        await search(store)
+    }
+
+    private func search(_ store: Store) async {
         let typed = query
         let limits = self.limits
-        let search = Task.detached(priority: .userInitiated) {
-            store.globalSearch(query: typed, limits: limits, shouldContinue: { !Task.isCancelled })
+        let search = Task.detached(priority: .userInitiated) { () -> GlobalSearchResults? in
+            let found = store.globalSearch(query: typed, limits: limits, shouldContinue: { !Task.isCancelled })
+            return store.isSearchLocked ? nil : found
         }
         let found = await withTaskCancellationHandler { await search.value } onCancel: { search.cancel() }
         guard !Task.isCancelled else { return }
-        show(found)
+        guard let found else {
+            // Locked: not an answer, so not "No results" either. Unlocking
+            // changes the index's revision, and the search runs again.
+            results = .empty
+            answeredWords = []
+            selectedID = nil
+            return
+        }
+        show(found, for: typed)
     }
 
-    /// Shows new results, keeping the selected row when it is still there.
-    func show(_ found: GlobalSearchResults) {
+    /// Shows the results of a search for `typed`, keeping the selected row when it is still there.
+    private func show(_ found: GlobalSearchResults, for typed: String) {
         results = found
+        answeredWords = GlobalSearchQuery(typed).words
         let rows = self.rows
         if let anchor = expandAnchor {
             expandAnchor = nil
@@ -278,7 +328,10 @@ final class GlobalSearchModel: ObservableObject {
 
     /// Return on a row (the selected one by default): a hit is opened by the
     /// caller; "Show more" shows `GlobalSearchLimits.step` more of its group.
+    /// Return does nothing while the rows are still those of an earlier query,
+    /// so it never opens something other than what was typed.
     func activate(_ id: String? = nil) -> Activation? {
+        guard id != nil || !isSearching else { return nil }
         guard let target = id ?? selectedID, let row = rows.first(where: { $0.id == target }) else { return nil }
         switch row {
         case .hit(let hit):
@@ -294,6 +347,7 @@ final class GlobalSearchModel: ObservableObject {
     func clear() {
         query = ""
         results = .empty
+        answeredWords = []
         selectedID = nil
         expandAnchor = nil
     }

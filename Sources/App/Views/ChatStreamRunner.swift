@@ -33,6 +33,11 @@ final class ChatStreamRunner: ObservableObject {
     /// Whether the last run ended by Stop rather than running to completion;
     /// read it in `onFinish` to tell a partial result from a whole one.
     private(set) var wasStopped = false
+    /// Whether the last run failed after some text and that text was kept.
+    @Published private(set) var failedPartWay = false
+    /// The last reply is not the whole of what the model meant to write: the
+    /// run failed part-way, or the reply reached the most it may have.
+    var endedEarly: Bool { failedPartWay || progress.stats?.reachedReplyLimit == true }
     /// Live state of the current (or last) run, for `AIProgressView`, and the
     /// run's own stats once it ends (for the truncation notice).
     @Published private(set) var progress = AIRunProgress()
@@ -100,6 +105,8 @@ final class ChatStreamRunner: ObservableObject {
     /// Identifies the current run; cleared by `stop()` while queued so a job
     /// that is already scheduled becomes a no-op.
     private var jobToken: UUID?
+    /// The run `abandon()` ended: nothing more of it reaches the caller.
+    private var abandonedToken: UUID?
     private var onCancelledWhileQueued: (() -> Void)?
     private var titles = (read: "Reading", write: "Writing")
     /// When the work behind this run began (an Ask's search), so the status
@@ -115,6 +122,10 @@ final class ChatStreamRunner: ObservableObject {
     /// (cumulative text) and smooth it into the UI.
     /// - makeStream: called when the job starts, not when it is queued.
     /// - onReveal: called on the main actor with the growing displayed prefix.
+    /// - keepsPartialOnFailure: whether a failure after some text keeps that text
+    ///   (`onFinish`, with `failedPartWay` set). False ends any failure in
+    ///   `onError`, for a reply that would replace something whole. Stop keeps
+    ///   the text either way.
     /// - onError: called if the stream fails before any text arrived.
     /// - onFinish: called with the final full text once the reveal has drained
     ///   (also on Stop, with the text produced so far).
@@ -128,6 +139,7 @@ final class ChatStreamRunner: ObservableObject {
         readTitle: String = "Reading",
         writeTitle: String = "Writing",
         runStartedAt: Date? = nil,
+        keepsPartialOnFailure: Bool = true,
         makeStream: @escaping () -> AsyncThrowingStream<String, Error>,
         onReveal: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void,
@@ -158,6 +170,7 @@ final class ChatStreamRunner: ObservableObject {
             guard let self else { return }
             await self.run(
                 token: token,
+                keepsPartialOnFailure: keepsPartialOnFailure,
                 makeStream: makeStream,
                 onReveal: onReveal,
                 onError: onError,
@@ -180,6 +193,16 @@ final class ChatStreamRunner: ObservableObject {
         wasStopped = true
     }
 
+    /// Ends the run, waiting or writing, without telling the caller: no more
+    /// text and no callback, and what the model wrote so far is dropped.
+    func abandon() {
+        guard isQueued || isStreaming else { return }
+        abandonedToken = jobToken
+        onCancelledWhileQueued = nil
+        stop()
+        target = ""
+    }
+
     /// Drops a job that has not started: it never runs and the queue moves on.
     private func cancelQueued() {
         if let jobID { queue?.cancel(jobID) }
@@ -196,6 +219,7 @@ final class ChatStreamRunner: ObservableObject {
     /// only advances once this answer is fully done.
     private func run(
         token: UUID,
+        keepsPartialOnFailure: Bool,
         makeStream: () -> AsyncThrowingStream<String, Error>,
         onReveal: @escaping (String) -> Void,
         onError: @escaping (Error) -> Void,
@@ -214,6 +238,7 @@ final class ChatStreamRunner: ObservableObject {
         finishedReceiving = false
         failure = nil
         wasStopped = false
+        failedPartWay = false
         externalStages = false
         chunkCount = 0
         progress = AIRunProgress(readTitle: titles.read, writeTitle: titles.write, startedAt: Date())
@@ -239,7 +264,7 @@ final class ChatStreamRunner: ObservableObject {
         let revealer = Task { [weak self] in
             guard let self else { return }
             var displayed = 0
-            while !Task.isCancelled {
+            while !Task.isCancelled && self.abandonedToken != token {
                 let next = StreamSmoother.nextCount(displayed: displayed, target: self.target)
                 if next != displayed {
                     displayed = next
@@ -253,7 +278,8 @@ final class ChatStreamRunner: ObservableObject {
                 try? await Task.sleep(nanoseconds: self.tickNanos)
             }
             // Snap to the complete text so no trailing characters are dropped.
-            onReveal(self.target)
+            let abandoned = self.abandonedToken == token
+            if !abandoned { onReveal(self.target) }
             self.isStreaming = false
             self.producer = nil
             self.revealer = nil
@@ -261,12 +287,15 @@ final class ChatStreamRunner: ObservableObject {
                 self.jobToken = nil
                 self.jobID = nil
             }
+            if abandoned { return }
             // Quitting: keep the saved note or thread as it was rather than
             // saving a half-written answer, and raise nothing.
             if self.queue?.isShutDown == true { return }
-            if let failure = self.failure, self.target.isEmpty || failure is DiscardsPartialReply {
+            let keepsText = keepsPartialOnFailure || self.wasStopped
+            if let failure = self.failure, self.target.isEmpty || !keepsText || failure is DiscardsPartialReply {
                 onError(failure)
             } else {
+                self.failedPartWay = self.failure != nil && !self.wasStopped
                 onFinish(self.target)
             }
         }
@@ -282,7 +311,8 @@ final class ChatStreamRunner: ObservableObject {
 }
 
 /// A failure after which the text already written is not kept: the run ends
-/// in `onError`, never `onFinish`. Other failures keep a partial answer.
+/// in `onError`, never `onFinish`. Other failures keep a partial answer,
+/// unless the run was started with `keepsPartialOnFailure` false.
 protocol DiscardsPartialReply: Error {}
 
 extension Array where Element == ChatMessage {

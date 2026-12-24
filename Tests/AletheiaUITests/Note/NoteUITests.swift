@@ -337,6 +337,20 @@ final class NoteUITests: AcceptanceCase {
         then(tab).showsText(Copy.riskSentence)
         then(tab).showsText(Copy.lastSentenceWithinConcise)
         then(tab).showsNo(Copy.firstSentencePastConcise)
+        then(tab).showsText(Copy.shortenedToConcise)
+    }
+
+    func test_NOTE_38_aNoteCutOffAtTheReplyLimitSaysSo() {
+        given.aSession(transcript: SessionContent.shortTranscript, depth: "natural", replies: ["Asked some other way."],
+                       answers: [.init(whenPromptContains: Copy.soapRequest,
+                                       reply: "## Subjective\nThe client said the week was", reachesReplyLimit: true)])
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+
+        tab.generateButton.click()
+
+        then(tab).showsText("The client said the week was")
+        then(tab).showsText(Copy.noteCutOff)
     }
 
     func test_NOTE_23_summaryIsWrittenAfterRecordingAndAnnounced() {
@@ -353,5 +367,73 @@ final class NoteUITests: AcceptanceCase {
         let session = when.importARecordingAndLetItTranscribe()
 
         then(session).writesNoSummary()
+    }
+
+    func test_NOTE_43_aSummaryNotWrittenBeforeAQuitIsWrittenAfterTheNextLaunch() {
+        given.aSessionToRecord(summarizeAfterRecording: true)
+        given.theModelIsMissing()
+        _ = when.importARecordingAndLetItTranscribe()
+
+        let session = when.quitAndReopenWithTheModelBack()
+
+        then(session).writesTheSummaryAndAnnouncesItWithoutNaming("Jane Doe")
+    }
+
+    func test_NOTE_31_unsavedNoteEditsAreAskedAboutBeforeAnotherSession() {
+        given.aSession(transcript: SessionContent.shortTranscript, replies: [Copy.soapReply])
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+        _ = when.generateNote(on: tab, until: "Follow up next week.")
+        tab.driver.button(Copy.edit).click()
+        tab.editor.click()
+        tab.editor.typeText(" My own edit.")
+
+        tab.driver.tap(Copy.newSessionButton)
+
+        then(tab).asksToSaveTheNoteBeforeSwitching()
+    }
+
+    func test_NOTE_32_signingAsksAboutUnsavedTranscriptEdits() {
+        given.aSession(transcript: SessionContent.shortTranscript, replies: [Copy.soapReply])
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+        _ = when.generateNote(on: tab, until: "Follow up next week.")
+        when.openTheTranscript()
+        let transcript = when.readTranscript().transcript
+        transcript.textView.click()
+        transcript.textView.typeText("later ")
+        when.openNotesTab().driver.tap(Copy.signNote)
+
+        then(tab).asksAboutTheTranscriptBeforeSigning()
+    }
+
+    func test_NOTE_33_aNoteWrittenWhileTheSessionWasClosedShowsWhenItIsDone() {
+        // The new note comes whole, half a minute after it is asked for. Clicks wait
+        // for the app to go idle, which it never does while words arrive.
+        given.aSession(transcript: SessionContent.shortTranscript, effort: "normal", stageMs: 30_000,
+                       replies: [Self.longNote], soapNote: Copy.soapReply)
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+        then(tab).showsText("Follow up next week.")
+        tab.driver.tap(Copy.regenerate)
+        when.closeTheSessionWhileTheNoteIsWritten()
+
+        let reopened = when.reopenTheSessionsNotes()
+
+        then(reopened).keepsEditAndSignOffWhileTheNoteIsWritten()
+        then(reopened).showsText("Line 120 of the plan.")
+        then(reopened).offersEditAndSign()
+    }
+
+    func test_NOTE_34_aNoteThatFailsAfterTheSessionWasClosedSaysSo() {
+        // Long enough to close the session first (see NOTE-33 on clicks).
+        given.aSession(transcript: SessionContent.shortTranscript, effort: "normal", stageMs: 20_000,
+                       answers: [.init(whenPromptContains: Copy.soapRequest, reply: Copy.soapReply, breaksOff: true)])
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+        tab.generateSoapButton.click()
+        when.closeTheSessionWhileTheNoteIsWritten()
+
+        then(tab).announcesTheNoteFailed(withoutNaming: "Jane Doe")
     }
 }

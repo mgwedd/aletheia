@@ -72,7 +72,8 @@ struct GlobalSearchField: View {
     }
 
     private func activateSelection() -> KeyPress.Result {
-        guard let activation = model.activate() else { return .ignored }
+        // Kept from the field while searching: it would select what was typed.
+        guard let activation = model.activate() else { return model.isSearching ? .handled : .ignored }
         if case .open(let hit) = activation { onOpen(hit) }
         return .handled
     }

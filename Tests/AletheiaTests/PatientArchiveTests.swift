@@ -391,7 +391,7 @@ final class PatientArchiveWriterTests: XCTestCase {
         XCTAssertTrue(loaded.notes[0].text.contains("Slept poorly."))
         XCTAssertFalse(loaded.notes[0].text.contains("**"))
         // Private comments belong to the separate psychotherapy export.
-        let entry = PsychotherapyExport.load(store: store, session: record)
+        let entry = try PsychotherapyExport.load(store: store, session: record)
         XCTAssertEqual(entry.comments.map(\.body), ["Open question.", "Ask how long."])
         XCTAssertEqual(entry.comments.first?.anchorSeconds, 5)
         XCTAssertEqual(entry.comments.map(\.noteLabel), [nil, "SOAP"])

@@ -34,26 +34,37 @@ enum TranscriptHighlighter {
     ///
     ///  1. The hinted position still holds the quote verbatim → use it.
     ///  2. Otherwise (the transcript was edited and text shifted) → the
-    ///     occurrence of the quote nearest the hint.
+    ///     occurrence of the quote nearest the hint. `seconds`, the time stamp
+    ///     the comment was made at, comes first: when some occurrence is on a
+    ///     line with that time, only those count, at the hint too. Times move
+    ///     when a session is transcribed again, so without one the hint decides.
     ///  3. No hint (a legacy comment) → the quote's only occurrence, and only if
     ///     it is unique. A quote that repeats (e.g. a speaker label) with no
     ///     position to disambiguate it is left unanchored rather than
     ///     mis-anchored to the first match.
-    static func resolve(quote: String, hintStart: Int?, in transcript: String) -> NSRange? {
+    static func resolve(quote: String, hintStart: Int?, seconds: Int? = nil, in transcript: String) -> NSRange? {
         let needle = quote.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return nil }
         let text = transcript as NSString
         let length = (needle as NSString).length
 
+        var atHint: NSRange?
         if let hint = hintStart, hint >= 0, hint <= text.length - length {
             let candidate = NSRange(location: hint, length: length)
-            if text.substring(with: candidate) == needle { return candidate }
+            if text.substring(with: candidate) == needle {
+                guard let seconds, stamps(of: [candidate], in: text) != [seconds] else { return candidate }
+                atHint = candidate
+            }
         }
 
-        let matches = allOccurrences(of: needle, in: text)
+        var matches = allOccurrences(of: needle, in: text)
         guard !matches.isEmpty else { return nil }
 
         if let hint = hintStart {
+            if let seconds {
+                let timed = zip(matches, stamps(of: matches, in: text)).filter { $0.1 == seconds }.map { $0.0 }
+                if !timed.isEmpty { matches = timed } else if let atHint { return atHint }
+            }
             // Strict `<` keeps the earlier of two equally-near candidates.
             var nearest = matches[0]
             for match in matches where abs(match.location - hint) < abs(nearest.location - hint) {
@@ -64,6 +75,15 @@ enum TranscriptHighlighter {
         return matches.count == 1 ? matches[0] : nil
     }
 
+    /// The time stamp each comment was made at, by comment id, for `spans`.
+    static func times(of comments: [SessionComment]) -> [String: Int] {
+        var times: [String: Int] = [:]
+        for comment in comments {
+            if let seconds = comment.anchorSeconds { times[comment.id] = Int(exactly: seconds.rounded()) }
+        }
+        return times
+    }
+
     /// One highlight span per comment whose quoted passage can be placed in the
     /// transcript (see `resolve`). Comments with an empty quote, or a quote that
     /// no longer appears (e.g. the transcript was edited), or an ambiguous
@@ -71,11 +91,13 @@ enum TranscriptHighlighter {
     /// mis-anchored.
     ///
     /// Ranges are `NSString` ranges (UTF-16), matching what `NSTextView` uses,
-    /// and are always within the transcript's bounds.
-    static func spans(in transcript: String, comments: [Anchor]) -> [Span] {
+    /// and are always within the transcript's bounds. `times` tells passages
+    /// whose words repeat apart (see `times(of:)`).
+    static func spans(in transcript: String, comments: [Anchor], times: [String: Int] = [:]) -> [Span] {
         var spans: [Span] = []
         for comment in comments {
-            guard let range = resolve(quote: comment.quote, hintStart: comment.start, in: transcript) else { continue }
+            guard let range = resolve(
+                quote: comment.quote, hintStart: comment.start, seconds: times[comment.id], in: transcript) else { continue }
             spans.append(Span(range: range, commentID: comment.id))
         }
         return spans
@@ -149,6 +171,29 @@ enum TranscriptHighlighter {
     private static func isWhitespace(_ unit: unichar) -> Bool {
         guard let scalar = Unicode.Scalar(unit) else { return false }
         return CharacterSet.whitespacesAndNewlines.contains(scalar)
+    }
+
+    /// The time stamp of the line each of `matches` (in order) starts on, or of
+    /// the nearest stamped line above it. Walks up from each match, never past
+    /// the line the match before it started on, so a text without stamps is
+    /// still read only once.
+    private static func stamps(of matches: [NSRange], in text: NSString) -> [Int?] {
+        var stamps: [Int?] = []
+        var floor = 0
+        var above: Int?
+        for match in matches {
+            var line = text.lineRange(for: NSRange(location: match.location, length: 0))
+            let own = line.location
+            var time = TranscriptTimeline.leadingSeconds(of: text.substring(with: line))
+            while time == nil, line.location > floor {
+                line = text.lineRange(for: NSRange(location: line.location - 1, length: 0))
+                time = TranscriptTimeline.leadingSeconds(of: text.substring(with: line))
+            }
+            above = time ?? above
+            floor = own
+            stamps.append(above)
+        }
+        return stamps
     }
 
     /// Every non-overlapping, verbatim occurrence of `needle`, in order.

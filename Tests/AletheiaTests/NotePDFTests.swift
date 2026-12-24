@@ -65,6 +65,17 @@ final class NotePDFTests: XCTestCase {
         XCTAssertTrue(text.contains("2.\tsecond"))
     }
 
+    func testNumberedItemsKeepTheirNumbers() throws {
+        let goals = "1. Reduce panic\n   - breathing daily\n2. Return to work\n\n3. Sleep\n\n1998. First stay\n2003. Second stay"
+        let text = NotePDF.attributedText(markdown: goals, title: "", subtitle: "").string
+        XCTAssertEqual(text, "1.\tReduce panic\n•\tbreathing daily\n2.\tReturn to work\n3.\tSleep\n1998.\tFirst stay\n2003.\tSecond stay\n")
+        XCTAssertEqual(RichClipboard.payload(markdown: goals).plain + "\n", text)
+        let printed = try document(goals).string ?? ""
+        for number in ["1.", "2.", "3.", "1998.", "2003."] {
+            XCTAssertTrue(printed.contains(number), "missing \(number) in \(printed)")
+        }
+    }
+
     func testAnEmptyTitleAndSubtitleLeaveOutTheHeader() {
         let text = NotePDF.attributedText(markdown: "Body.", title: "", subtitle: "").string
         XCTAssertEqual(text, "Body.\n")

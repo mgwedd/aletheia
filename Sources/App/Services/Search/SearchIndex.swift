@@ -35,7 +35,8 @@ import SQLite3
 ///            stored, common ones too, so any word can be searched for.
 ///   word     every distinct stored word, to expand fuzzy and sound-alike terms
 ///            (fts5vocab would have to walk every posting list to list them).
-///            Words of deleted text stay; they just match nothing.
+///            Words of edited text stay (they just match nothing) until a
+///            deletion has the file rewritten (`compactIfNeeded`).
 ///
 /// Thread-safe: every database use holds `lock`, and tokenizing happens outside
 /// it, so a search can run while another thread is indexing.
@@ -43,6 +44,9 @@ final class SearchIndex {
     /// 4: every word stored (3 stored common words as a stand-in, so they couldn't be found).
     private static let schemaVersion: Int32 = 4
     private static let lineBits: Int64 = 24
+    /// The file's `application_id` while nothing deleted is left in it. Any other value (0 in a file from before
+    /// this was tracked, and after a patient is removed) means `compactIfNeeded` has work to do.
+    private static let compactedMark: Int32 = 1
     /// Rows `matchLive` reads between asking whether to go on.
     static let checkEvery = 1024
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
@@ -245,8 +249,9 @@ final class SearchIndex {
     /// matching passage as raw bytes (nothing is copied or decoded, so a query
     /// that matches a quarter of all lines stays cheap); `top` then names the
     /// passages the caller wants again, and `again` gets just those. All three
-    /// run inside the lock. Returns nil if the database failed and was reset;
-    /// the caller may retry once.
+    /// run inside the lock. Returns nil when the index is closed or the
+    /// database failed (a damaged one was reset, so the caller may retry once):
+    /// no answer, which is not the same as no match.
     func query<Info>(
         items: [Item], passages: [Int: [Passage]],
         plan: (_ vocabulary: () -> [String]) -> (match: String, info: Info)?,
@@ -282,16 +287,17 @@ final class SearchIndex {
         }
         guard let planned = plan(vocabulary) else { return settle() ? (docs, nil) : nil }
 
-        exec(db, "CREATE TEMP TABLE IF NOT EXISTS want(id INTEGER PRIMARY KEY)")
-        exec(db, "DELETE FROM want")
-        if let insert = prepare(db, "INSERT OR IGNORE INTO want(id) VALUES(?)") {
-            for id in docs.keys {
-                sqlite3_bind_int64(insert, 1, id)
-                sqlite3_step(insert)
-                sqlite3_reset(insert)
-            }
-            sqlite3_finalize(insert)
+        guard exec(db, "CREATE TEMP TABLE IF NOT EXISTS want(id INTEGER PRIMARY KEY)"), exec(db, "DELETE FROM want"),
+              let insert = prepare(db, "INSERT OR IGNORE INTO want(id) VALUES(?)") else {
+            settle()
+            return nil
         }
+        for id in docs.keys {
+            sqlite3_bind_int64(insert, 1, id)
+            sqlite3_step(insert)
+            sqlite3_reset(insert)
+        }
+        sqlite3_finalize(insert)
         var stats = Stats(passages: 0, tokens: 0)
         each(db, "SELECT sum(lines), sum(tokens) FROM doc WHERE id IN (SELECT id FROM want)") {
             stats = Stats(passages: Int(sqlite3_column_int64($0, 0)), tokens: Int(sqlite3_column_int64($0, 1)))
@@ -299,7 +305,7 @@ final class SearchIndex {
         func bytes(_ stmt: OpaquePointer, _ column: Int32) -> Bytes {
             Bytes(start: sqlite3_column_text(stmt, column), count: Int(sqlite3_column_bytes(stmt, column)))
         }
-        each(
+        let readEveryMatch = each(
             db,
             "SELECT rowid, text FROM passage WHERE passage MATCH ?1 AND (rowid >> \(Self.lineBits)) IN (SELECT id FROM want)",
             binds: [.text(planned.match)]
@@ -316,7 +322,7 @@ final class SearchIndex {
             }
             sqlite3_finalize(stmt)
         }
-        return settle() ? (docs, planned.info) : nil
+        return settle() && readEveryMatch ? (docs, planned.info) : nil
     }
 
     private func kindOf(_ item: Item) -> SessionSearch.Kind { SessionSearch.Kind(rawValue: item.kind) ?? .transcript }
@@ -484,9 +490,11 @@ final class SearchIndex {
         lock.lock()
         defer { lock.unlock() }
         guard let db = open(), exec(db, "BEGIN") else { return }
+        var droppedSessionText = false
         each(db, "SELECT id, session FROM doc") { stmt in
             let session = Self.text(stmt, 1)
             if session.isEmpty || !live.contains(session) { self.pendingDelete.append(sqlite3_column_int64(stmt, 0)) }
+            if !session.isEmpty && !live.contains(session) { droppedSessionText = true }
         }
         removeDocs(db)
         var stale: [String] = []
@@ -495,6 +503,7 @@ final class SearchIndex {
             if !live.contains(id) { stale.append(id) }
         }
         for id in stale { run(db, "DELETE FROM session WHERE id = ?1", binds: [.text(id)]) }
+        if droppedSessionText || !stale.isEmpty { exec(db, "PRAGMA application_id = 0") }
         if !exec(db, "COMMIT") { exec(db, "ROLLBACK") }
         settle()
     }
@@ -521,8 +530,43 @@ final class SearchIndex {
         pendingDelete.append(contentsOf: ids)
         removeDocs(db)
         run(db, "DELETE FROM session WHERE patient = ?1", binds: [.text(patient)])
+        exec(db, "PRAGMA application_id = 0")
         if !exec(db, "COMMIT") { exec(db, "ROLLBACK") }
         settle()
+    }
+
+    /// Rewrites the file without what was deleted from it. Deleting rows
+    /// leaves their words behind: FTS5 keeps them until the segments that hold
+    /// them are merged, `word` is only ever added to, and SQLite can leave
+    /// copies in the unused part of a page. Run it on the index's queue: it
+    /// takes about a second for a thousand sessions, and other work on the
+    /// index waits. Does nothing when nothing was deleted. When it can't run
+    /// (a lock is engaged) or fails, the file stays marked and the next sweep
+    /// tries again.
+    func compactIfNeeded() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let db = open() else { return }
+        defer { settle() }
+        var mark = Self.compactedMark
+        each(db, "PRAGMA application_id") { mark = sqlite3_column_int($0, 0) }
+        guard mark != Self.compactedMark else { return }
+        guard exec(db, "INSERT INTO passage(passage) VALUES('optimize')"),
+              exec(db, "CREATE VIRTUAL TABLE IF NOT EXISTS temp.vocab USING fts5vocab(main, passage, row)"),
+              exec(db, "BEGIN") else { return }
+        var unlisted: [String] = []
+        each(db, "SELECT term FROM word WHERE term NOT IN (SELECT term FROM temp.vocab)") { unlisted.append(Self.text($0, 0)) }
+        for word in unlisted {
+            // FTS5 splits a word with combining marks that `word` holds whole, so ask before removing it.
+            var used = false
+            each(db, "SELECT 1 FROM passage WHERE passage MATCH ?1 LIMIT 1", binds: [.text("\"\(word)\"")]) { _ in used = true }
+            if !used { run(db, "DELETE FROM word WHERE term = ?1", binds: [.text(word)]) }
+        }
+        guard exec(db, "COMMIT") else {
+            exec(db, "ROLLBACK")
+            return
+        }
+        if exec(db, "VACUUM") { exec(db, "PRAGMA application_id = \(Self.compactedMark)") }
     }
 
     /// Counts, for tests and the benchmark.
@@ -589,6 +633,7 @@ final class SearchIndex {
             CREATE TABLE IF NOT EXISTS word(term TEXT PRIMARY KEY) WITHOUT ROWID;
             PRAGMA user_version = \(Self.schemaVersion);
             """)
+        if ok, version == 0 { exec(db, "PRAGMA application_id = \(Self.compactedMark)") }   // a new file: nothing deleted yet
         // Touch each table so a damaged file fails here, not mid-search.
         ok = ok && exec(db, "SELECT count(*) FROM doc; SELECT count(*) FROM session; SELECT 1 FROM word LIMIT 1; SELECT 1 FROM passage LIMIT 1;")
         // Walks the whole index (a few hundred ms for a large one), so once per launch, not on every reopen after a lock.
@@ -665,8 +710,10 @@ final class SearchIndex {
         }
     }
 
-    private func each(_ db: OpaquePointer, _ sql: String, binds: [Bind] = [], row: (OpaquePointer) -> Void) {
-        guard let stmt = prepare(db, sql) else { return }
+    /// Whether every row was read.
+    @discardableResult
+    private func each(_ db: OpaquePointer, _ sql: String, binds: [Bind] = [], row: (OpaquePointer) -> Void) -> Bool {
+        guard let stmt = prepare(db, sql) else { return false }
         defer { sqlite3_finalize(stmt) }
         bind(stmt, binds)
         var code = sqlite3_step(stmt)
@@ -675,6 +722,7 @@ final class SearchIndex {
             code = sqlite3_step(stmt)
         }
         if code != SQLITE_DONE { note(code) }
+        return code == SQLITE_DONE
     }
 
     @discardableResult

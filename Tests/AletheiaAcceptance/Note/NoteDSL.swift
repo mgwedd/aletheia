@@ -99,6 +99,52 @@ extension Then where Subject == NotePane {
                     "the instructions in effect")
     }
 
+    func asksBeforeSwitching(_ question: String) {
+        expectEqual(subject.questionBeforeSwitching, question, "the question before another session opens")
+    }
+
+    func switchesWithoutAsking() {
+        expectEqual(subject.questionBeforeSwitching, nil, "the question before another session opens")
+    }
+
+    func hasInTheEditor(_ text: String) {
+        expectEqual(subject.textInEditor, text, "the unsaved text in the editor")
+    }
+
+    func isNotBeingEdited() {
+        expectEqual(subject.textInEditor, nil, "the unsaved text in the editor")
+    }
+
+    func hasSaved(_ text: String, as format: NoteFormat) {
+        expectEqual(subject.savedNote(format.progress), text, "the saved note")
+    }
+
+    func asksAboutTheTranscriptBeforeSigning() {
+        expect(subject.asksAboutTheTranscriptBeforeSigning, "Sign note did not ask about the unsaved transcript edits")
+        expect(!subject.asksToConfirmSigning, "Sign note went on to sign with unsaved transcript edits")
+    }
+
+    func asksToConfirmSigning() {
+        expect(subject.asksToConfirmSigning, "Sign note did not ask to confirm signing")
+        expect(!subject.asksAboutTheTranscriptBeforeSigning, "Sign note asked about a transcript with nothing unsaved")
+    }
+
+    func showsTheNoteButNoEditOrSign(_ text: String) {
+        expect(subject.pane.shown.contains(text), "the note reads \"\(subject.pane.shown)\"")
+        expect(!subject.offersEditAndSign, "Edit and Sign note are offered on a note about to be replaced")
+    }
+
+    func isSigned() {
+        expect(subject.isSigned, "the note is not signed")
+    }
+
+    func refusedToSignAndShows(_ text: String) {
+        expect(!subject.isSigned, "a note that wasn't on screen was signed")
+        expect(subject.pane.shown.contains(text), "the note reads \"\(subject.pane.shown)\"")
+        expect(subject.alerts.last?.message.hasPrefix(Copy.noteChanged) == true,
+               "nothing says the note changed: \(subject.alerts.map(\.message))")
+    }
+
     func keepsMyNotesAs(_ text: String) {
         expectEqual(subject.myNotesOnDisk, text, "My Notes on disk")
     }
@@ -179,6 +225,16 @@ extension Then where Subject == NotePane {
     func saysTheCheckReturnedTheSessionMaterial() {
         guard let coverage = subject.coverage else { return fail("the note has no coverage line") }
         expect(coverage.contains(Copy.checkCopiedSource), "the coverage line doesn't say the check copied the session: \"\(coverage)\"")
+    }
+
+    func saysItWasShortened() {
+        expect(subject.coverage?.contains(Copy.shortenedToConcise) == true,
+               "nothing says the note was shortened: \(String(describing: subject.coverage))")
+    }
+
+    func saysItIsCutOff() {
+        expect(subject.coverage?.contains(Copy.noteCutOff) == true,
+               "nothing says the note is cut off: \(String(describing: subject.coverage))")
     }
 
     func keepsTheMarkdown(_ markdown: String) {
@@ -269,6 +325,19 @@ extension Then where Subject == NoteReadyCenter.Notice {
     func names(_ format: String, for patient: String) {
         expectEqual(subject.title, format, "the notice's title")
         expect(subject.detail.hasPrefix(patient), "the notice does not name \(patient): \"\(subject.detail)\"")
+    }
+}
+
+/// A notification as "title: body".
+extension Then where Subject == String {
+    func namesNoOne(called name: String) {
+        let initials = name.split(separator: " ").compactMap(\.first).map(String.init)
+        var parts = name.split(separator: " ").map(String.init)
+        parts.append(initials.joined())
+        parts.append(initials.joined(separator: ".") + ".")
+        for part in parts {
+            expect(!subject.contains(part), "the notification names the patient: \(subject)")
+        }
     }
 }
 

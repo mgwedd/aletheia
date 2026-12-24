@@ -60,7 +60,7 @@ struct GlobalSearchResultsView: View {
     }
 
     private var emptyMessage: some View {
-        Text(GlobalSearchRow.emptyMessage(query: model.query, results: model.results))
+        Text(GlobalSearchRow.emptyMessage(query: model.query, results: model.results, isSearching: model.isSearching))
             .font(Theme.Typography.body)
             .foregroundStyle(Theme.muted.color)
             .multilineTextAlignment(.center)
@@ -142,13 +142,14 @@ struct GlobalSearchResultsView: View {
     private var summary: String {
         let total = model.results.total
         guard total > 0 else { return "" }
+        if model.isSearching { return GlobalSearchRow.searchingMessage }   // the rows are an earlier query's
         return total == 1 ? "1 result" : "\(total) results"
     }
 
     /// Tells VoiceOver how many results there are (and whether they may be
     /// incomplete) when that changes, not on every re-run.
     private func announce(_ results: GlobalSearchResults) {
-        guard model.hasQuery else { return }
+        guard model.hasQuery, !model.isSearching else { return }
         let text = GlobalSearchAnnouncement.text(for: results)
         guard text != lastAnnouncement else { return }
         lastAnnouncement = text

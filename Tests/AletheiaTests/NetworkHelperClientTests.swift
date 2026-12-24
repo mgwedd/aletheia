@@ -136,13 +136,6 @@ final class NetworkHelperClientTests: XCTestCase {
             NetworkHelperClientError.map(helperError) as? ModelDownloadError,
             .downloadFailed("The helper won't connect to example.com."))
     }
-}
-
-private final class Box: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: [Double] = []
-    func add(_ value: Double) { lock.lock(); stored.append(value); lock.unlock() }
-    var values: [Double] { lock.lock(); defer { lock.unlock() }; return stored }
 
     /// A helper that can't be reached is reported as a failure, never as a
     /// silent cancellation.
@@ -156,4 +149,31 @@ private final class Box: @unchecked Sendable {
             XCTAssertTrue(error is ModelDownloadError, "got \(error)")
         }
     }
+
+    /// The Mac is kept awake for the whole transfer and let go afterwards,
+    /// also when the transfer fails.
+    func testTheMacStaysAwakeOnlyWhileAFileDownloads() async throws {
+        for failure in [nil, ModelDownloadError.downloadFailed("boom")] {
+            let fake = FakeConnection()
+            fake.payload = Data(repeating: 3, count: 100)
+            fake.failure = failure
+            let held = Box()
+            let activity = DownloadActivity(begin: { held.add(1); return NSObject() }, end: { _ in held.add(-1) })
+            let during = Box()
+            try? await NetworkHelperClient(connection: fake, activity: activity)
+                .download(.whisperBaseEn, expectedSHA256: sha(fake.payload), to: dir.appendingPathComponent("m.bin")) { _ in
+                    during.add(held.values.reduce(0, +))
+                }
+            XCTAssertFalse(during.values.isEmpty)
+            XCTAssertTrue(during.values.allSatisfy { $0 == 1 }, "\(during.values)")
+            XCTAssertEqual(held.values, [1, -1])
+        }
+    }
+}
+
+private final class Box: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [Double] = []
+    func add(_ value: Double) { lock.lock(); stored.append(value); lock.unlock() }
+    var values: [Double] { lock.lock(); defer { lock.unlock() }; return stored }
 }

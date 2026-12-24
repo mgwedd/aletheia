@@ -131,9 +131,45 @@ final class PsychotherapyNoteSeparationTests: XCTestCase {
         }
 
         // The separate export reads the same material back.
-        let entry = PsychotherapyExport.load(store: store, session: session)
+        let entry = try PsychotherapyExport.load(store: store, session: session)
         XCTAssertEqual(entry.note, "PRIVATE-PROCESS-NOTE")
         XCTAssertEqual(entry.comments.map(\.body), ["PRIVATE-COMMENT"])
+    }
+
+    /// A database that isn't open must not pass for "nothing to export", and a note
+    /// that can't be read is named.
+    func testTheExportSaysWhatItCannotRead() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("psy-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(root: root)
+        let patient = try store.createPatient(name: "Jane Doe")
+        let session = try store.createSession(for: patient, on: date(5))
+        XCTAssertFalse(try PsychotherapyExport.hasAnythingToExport(store: store, sessions: [session]))
+        let closed = Store(root: root, commentStore: nil, openDatabaseIfMissing: false)
+        XCTAssertThrowsError(try PsychotherapyExport.hasAnythingToExport(store: closed, sessions: [session])) {
+            XCTAssertEqual($0 as? DatabaseReadError, .databaseUnavailable)
+        }
+
+        let core = try SQLitePersistenceCore(opening: CommentStore.databaseURL(root: root))
+        XCTAssertTrue(core.put(PersistedRecord(
+            id: session.id.uuidString, kind: AnnotationRepository.noteKind, itemID: session.id,
+            payload: Data("not json".utf8))))
+        XCTAssertThrowsError(try PsychotherapyExport.hasAnythingToExport(store: store, sessions: [session])) {
+            XCTAssertEqual($0 as? DatabaseReadError, .recordUnreadable)
+        }
+
+        let annotations = try XCTUnwrap(CommentStore(root: root))
+        XCTAssertNotNil(annotations.addComment(sessionID: session.id, quotedText: "", body: "a comment"))
+        XCTAssertTrue(try PsychotherapyExport.hasAnythingToExport(store: store, sessions: [session]))
+        let entry = try PsychotherapyExport.load(store: store, session: session)
+        XCTAssertEqual(entry.comments.map(\.body), ["a comment"])
+        XCTAssertEqual(entry.unreadable, ["Psychotherapy note"])
+        let files = try PsychotherapyExport.archiveFiles(
+            patientName: patient.name, entries: [entry], exportedOn: date(6), authorized: true)
+        let readMe = try XCTUnwrap(files.first { $0.path.hasSuffix("Read me.txt") }).text
+        XCTAssertTrue(readMe.contains("Couldn't be read, so not included:"), readMe)
+        XCTAssertTrue(readMe.contains(": Psychotherapy note"), readMe)
     }
 
     func testPatientChatAndToolScopeLeaveThePsychotherapyNoteOut() throws {

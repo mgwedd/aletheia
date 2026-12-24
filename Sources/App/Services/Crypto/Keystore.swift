@@ -264,17 +264,23 @@ struct Keystore: Codable, Equatable {
     }
 
     static func load(from root: URL) -> Keystore? {
-        let url = root.appendingPathComponent(fileName)
+        load(file: root.appendingPathComponent(fileName))
+    }
+
+    static func load(file url: URL) -> Keystore? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(Keystore.self, from: data)
     }
 
     func write(to root: URL) throws {
+        try SecureFS.createDirectory(at: root)
+        try write(file: root.appendingPathComponent(Self.fileName))
+    }
+
+    func write(file url: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(self)
-        try SecureFS.createDirectory(at: root)
-        try SecureFS.write(data, to: root.appendingPathComponent(Self.fileName))
+        try SecureFS.write(try encoder.encode(self), to: url)
     }
 
     // MARK: - Internals

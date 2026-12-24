@@ -17,6 +17,7 @@ final class AIEngineProblemTests: XCTestCase {
             .erroring("x"),
             .builtInModelMissing,
             .builtInModelCorrupt,
+            .builtInModelWithdrawn,
         ]
         for problem in all {
             XCTAssertFalse(problem.title.isEmpty)
@@ -200,12 +201,36 @@ final class AIEngineProblemTests: XCTestCase {
         XCTAssertEqual(problem?.retriesAfterAction, true)
     }
 
+    /// A download can't fix a model that was withdrawn, so the alert sends the
+    /// user to choose another instead.
+    func testMissingOrDamagedWithdrawnModelOffersSettingsNotADownload() throws {
+        for problem in [AIEngineProblem.builtInModelMissing, .builtInModelCorrupt] {
+            let shown = problem.forModel(.apertus8b_meditronFO)
+            XCTAssertEqual(shown, .builtInModelWithdrawn)
+            XCTAssertEqual(shown.action, .chooseModel)
+            XCTAssertEqual(shown.actionTitle, "Open Settings")
+            XCTAssertFalse(shown.retriesAfterAction)
+            XCTAssertEqual(problem.forModel(.medgemma15_4b), problem)
+        }
+        XCTAssertEqual(AIEngineProblem.erroring("x").forModel(.apertus8b_meditronFO), .erroring("x"))
+
+        let incident = try XCTUnwrap(AIEngineIncident.from(error: LocalLLMEngineError.loadFailed("bad gguf")))
+        let shown = incident.forModel(.apertus8b_meditronFO)
+        XCTAssertEqual(shown.problem, .builtInModelWithdrawn)
+        XCTAssertEqual(shown.technical, incident.technical)
+    }
+
     func testBuiltInOutOfMemoryAndGenerationFailuresOfferRetry() {
         let oom = AIEngineProblem.from(error: LocalLLMEngineError.outOfMemory)
         XCTAssertEqual(oom, .erroring(LocalLLMEngineError.outOfMemory.localizedDescription))
         XCTAssertEqual(oom?.action, .retry)
         XCTAssertEqual(oom?.actionTitle, "Try Again")
         XCTAssertEqual(oom?.retriesAfterAction, true)
+
+        let unloaded = AIEngineProblem.from(error: LocalLLMEngineError.modelDidNotLoad)
+        XCTAssertEqual(unloaded?.action, .retry, "a good file is not downloaded again")
+        XCTAssertEqual(unloaded?.message.contains("free memory"), true)
+        XCTAssertEqual(unloaded?.message.contains("Re-download"), true, "the other way out stays in reach")
 
         let gen = AIEngineProblem.from(error: LocalLLMEngineError.generationFailed("decode failed"))
         XCTAssertEqual(gen, .erroring("decode failed"))

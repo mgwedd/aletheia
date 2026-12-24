@@ -1,31 +1,74 @@
 import Foundation
 
-/// Lets the session list ask the open session whether it holds transcript edits
-/// that haven't been saved, before the selection moves to a different session.
+/// What has been typed in the open session and not saved.
+struct UnsavedEdits: OptionSet {
+    let rawValue: Int
+
+    static let transcript = UnsavedEdits(rawValue: 1 << 0)
+    static let note = UnsavedEdits(rawValue: 1 << 1)
+    /// A comment being written that has words in it.
+    static let comment = UnsavedEdits(rawValue: 1 << 2)
+
+    var promptTitle: String {
+        if self == .transcript { return "Save your transcript edits?" }
+        if self == .note { return "Save your note edits?" }
+        if self == .comment { return "Save your comment?" }
+        return "Save your edits?"
+    }
+
+    var promptMessage: String {
+        if self == .transcript { return "This session's transcript has changes you haven't saved." }
+        if self == .note { return "This session's progress note has changes you haven't saved." }
+        if self == .comment { return "You started a comment in this session and haven't saved it." }
+        var parts: [String] = []
+        if contains(.transcript) { parts.append("the transcript") }
+        if contains(.note) { parts.append("the progress note") }
+        if contains(.comment) { parts.append("a comment") }
+        return "This session has changes you haven't saved: \(parts.joined(separator: " and "))."
+    }
+}
+
+/// Lets the session list ask the open session whether it holds edits to the
+/// transcript, the progress note or a comment that haven't been saved, before the
+/// selection moves to a different session.
 ///
 /// The open `SessionDetailView` attaches closures that read its live state; the
 /// owner of the session list (which is what changes the selection) consults
 /// them. Nothing here persists anything by itself.
 @MainActor
 final class UnsavedTranscriptGuard: ObservableObject {
-    private var dirtyCheck: () -> Bool = { false }
+    /// The view whose closures are attached.
+    private var owner: UUID?
+    private var editsCheck: () -> UnsavedEdits = { [] }
     private var saveAction: () -> Bool = { true }
     private var discardAction: () -> Void = {}
 
-    /// Whether the open session has transcript edits that were not saved.
-    var hasUnsavedEdits: Bool { dirtyCheck() }
+    /// What the open session has that was not saved.
+    var unsavedEdits: UnsavedEdits { editsCheck() }
 
-    /// - dirty: whether there are unsaved edits right now.
+    var hasUnsavedEdits: Bool { !unsavedEdits.isEmpty }
+
+    /// - owner: identifies the view attaching, for `detach(owner:)`.
+    /// - edits: what is unsaved right now.
     /// - save: saves them; returns false if the save failed (edits are kept).
     /// - discard: throws the edits away.
-    func attach(dirty: @escaping () -> Bool, save: @escaping () -> Bool, discard: @escaping () -> Void) {
-        dirtyCheck = dirty
+    func attach(
+        owner: UUID, edits: @escaping () -> UnsavedEdits,
+        save: @escaping () -> Bool, discard: @escaping () -> Void
+    ) {
+        self.owner = owner
+        editsCheck = edits
         saveAction = save
         discardAction = discard
     }
 
-    func detach() {
-        dirtyCheck = { false }
+    /// Lets go of `owner`'s session. When one session replaces another, the new
+    /// view can appear before the old one goes, so only the view that is still
+    /// attached can detach.
+    func detach(owner: UUID) {
+        guard self.owner == owner else { return }
+        self.owner = nil
+        editsCheck = { [] }
         saveAction = { true }
         discardAction = {}
     }
@@ -57,6 +100,46 @@ enum UnsavedTranscriptDrafts {
     /// The remembered draft for the session, removing it.
     static func take(for sessionID: UUID) -> String? {
         drafts.removeValue(forKey: sessionID)
+    }
+
+    #if DEBUG
+    /// Forgets every draft, so one test's drafts never reach the next.
+    static func forgetAll() { drafts = [:] }
+    #endif
+}
+
+/// The same for a progress note being edited, kept per session and format: a
+/// change of format from Settings or "Open Note" can't ask first either.
+@MainActor
+enum UnsavedNoteDrafts {
+    private struct Key: Hashable {
+        let sessionID: UUID
+        let format: ProgressNoteFormat
+    }
+
+    struct Draft: Equatable {
+        let text: String
+        /// The saved note the edit started from.
+        let original: String
+    }
+
+    private static var drafts: [Key: Draft] = [:]
+
+    /// Remembers `draft`, or forgets it if there is nothing in it to save over `saved`.
+    static func stash(_ draft: String, saved: String, for sessionID: UUID, format: ProgressNoteFormat) {
+        let key = Key(sessionID: sessionID, format: format)
+        drafts[key] = NoteEditing.canSave(draft: draft, original: saved) ? Draft(text: draft, original: saved) : nil
+    }
+
+    /// Another format with a remembered draft for the session, when `format` has none.
+    static func otherFormat(than format: ProgressNoteFormat, for sessionID: UUID) -> ProgressNoteFormat? {
+        guard drafts[Key(sessionID: sessionID, format: format)] == nil else { return nil }
+        return ProgressNoteFormat.allCases.first { drafts[Key(sessionID: sessionID, format: $0)] != nil }
+    }
+
+    /// The remembered draft for the session's note in `format`, removing it.
+    static func take(for sessionID: UUID, format: ProgressNoteFormat) -> Draft? {
+        drafts.removeValue(forKey: Key(sessionID: sessionID, format: format))
     }
 
     #if DEBUG

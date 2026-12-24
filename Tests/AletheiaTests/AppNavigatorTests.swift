@@ -92,6 +92,42 @@ final class AppNavigatorTests: XCTestCase {
         navigator.pendingSession = nil
     }
 
+    func testOpeningARecordingAsksForItsPatientAndItsSession() {
+        let navigator = AppNavigator.shared
+        let patientID = UUID()
+        let sessionID = UUID()
+        navigator.requestOpen(patientID: patientID, sessionID: sessionID)
+        XCTAssertEqual(navigator.pendingPatientID, patientID)
+        XCTAssertEqual(navigator.pendingSession, AppNavigator.PendingSession(patientID: patientID, sessionID: sessionID))
+        navigator.pendingPatientID = nil
+        navigator.pendingSession = nil
+    }
+
+    // MARK: - The session a request is for
+
+    func testARequestFindsItsSessionOnceTheListHoldsIt() {
+        let patientID = UUID()
+        let older = SessionRecord(patientId: patientID, folderName: "2026-09-30_Session")
+        let started = SessionRecord(patientId: patientID, folderName: "2026-10-01_Session")
+        let request = AppNavigator.PendingSession(patientID: patientID, sessionID: started.id)
+        XCTAssertNil(request.target(in: [older]), "started from the menu bar, not listed yet")
+        XCTAssertEqual(request.target(in: [started, older])?.id, started.id)
+
+        let byFolder = AppNavigator.PendingSession(patientID: patientID, sessionFolderName: older.folderName)
+        XCTAssertEqual(byFolder.target(in: [started, older])?.id, older.id)
+        XCTAssertNil(AppNavigator.PendingSession(patientID: patientID).target(in: [started, older]))
+    }
+
+    func testATargetAppliesToItsOwnSessionOnly() {
+        let sessionID = UUID()
+        let request = AppNavigator.PendingSession(
+            patientID: UUID(), sessionID: sessionID, initialTab: .notes, initialShowingMyNotes: true)
+        let target = SessionTarget(sessionID: sessionID, request: request)
+        XCTAssertEqual(SessionTarget.request(target, for: sessionID), request)
+        XCTAssertNil(SessionTarget.request(target, for: UUID()), "a session picked afterwards opens as usual")
+        XCTAssertNil(SessionTarget.request(nil, for: sessionID))
+    }
+
     // MARK: - Settings requests
 
     func testSettingsRequestIsTakenOnceThenCleared() {

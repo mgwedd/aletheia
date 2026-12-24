@@ -104,7 +104,7 @@ final class LocalLLMEngineTests: XCTestCase {
         XCTAssertEqual(chat.temperature, AITask.chat.temperature)
 
         let digest = LocalLLMSampling.forTask(.digest)
-        XCTAssertEqual(digest.maxTokens, 768)
+        XCTAssertEqual(digest.maxTokens, 1_536)
         XCTAssertEqual(digest.temperature, AITask.digest.temperature)
 
         let compaction = LocalLLMSampling.forTask(.compaction)

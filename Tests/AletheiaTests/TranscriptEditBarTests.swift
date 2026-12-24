@@ -12,6 +12,14 @@ final class TranscriptEditBarTests: XCTestCase {
         XCTAssertEqual(TranscriptEditBar.statusNote(isDirty: true), "Edits to the transcript are not saved yet")
     }
 
+    func testSaveSaysWhyItCannotSave() throws {
+        XCTAssertNil(TranscriptEditBar.saveRefusal(isSigned: false, hasDataFolder: true))
+        let signed = try XCTUnwrap(TranscriptEditBar.saveRefusal(isSigned: true, hasDataFolder: true))
+        XCTAssertTrue(signed.contains("signed") && signed.contains("reopen the note as a draft"))
+        let noFolder = try XCTUnwrap(TranscriptEditBar.saveRefusal(isSigned: false, hasDataFolder: false))
+        XCTAssertTrue(noFolder.contains("data folder"))
+    }
+
     /// The "select any part of the transcript" hint is gone: commenting explains itself.
     func testTranscriptBarHasNoCommentHint() throws {
         let file = URL(fileURLWithPath: #filePath)

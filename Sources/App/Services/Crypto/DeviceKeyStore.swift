@@ -41,9 +41,10 @@ extension KeychainDeviceKeyStore {
 }
 
 /// Keychain-backed `DeviceKeyStoring`: the DEK lives in the login keychain as a
-/// generic password, `WhenUnlockedThisDeviceOnly` (never synced to iCloud, never
-/// readable while the Mac is locked). Keyed by the keystore's random id, so it's
-/// scoped to one data folder.
+/// generic password, never synced to iCloud Keychain. The accessibility class set
+/// below applies only to the data protection keychain, which this isn't, so the
+/// login password is what protects the item. Keyed by the keystore's random id, so
+/// it's scoped to one data folder.
 ///
 /// This is a convenience/security trade-off the user opts into: anything running
 /// as the logged-in user can then reach the key, which is the same "malware

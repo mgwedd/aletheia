@@ -49,6 +49,11 @@ final class BackupSpec: AcceptanceCase {
 
         then(opened).askedForANewerApp()
         then(opened).leftFilesUntouched()
+
+        let after = when.closeTheAlertAndAddRecords(to: opened, sessionFor: jane)
+        then(after).askedForANewerApp()
+        then(after).leftFilesUntouched()
+        then(after).addedNoFiles()
     }
 
     func test_BACKUP_07() async throws {
@@ -77,5 +82,23 @@ final class BackupSpec: AcceptanceCase {
 
     func test_BACKUP_09() async throws {
         try pending("restoring a backup archive isn't built yet (BAK-010); there is no restore path to drive")
+    }
+
+    func test_BACKUP_10() async throws {
+        let jane = try await given.patient(named: "Jane Doe")
+        let session = try given.session(for: jane, privateNote: "Watch my own reaction.", asked: "How was sleep?")
+        try given.databaseCannotBeOpened()
+
+        let screen = when.open(session)
+        when.write("Ask the supervisor.", inMyNotesOn: screen)
+        when.ask("What's in my notes?", on: screen)
+
+        try when.freeTheDatabaseAndTryAgain(on: screen)
+
+        then(screen).privateNoteReads(["Watch my own reaction.", "Ask the supervisor."])
+        then(screen).conversationHolds(["How was sleep?", "What's in my notes?"])
+
+        when.write("Bring it up in March.", inMyNotesOn: screen)
+        then(screen).privateNoteReads(["Watch my own reaction.", "Ask the supervisor.", "Bring it up in March."])
     }
 }

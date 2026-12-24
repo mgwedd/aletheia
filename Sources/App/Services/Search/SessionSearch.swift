@@ -93,6 +93,8 @@ enum SessionSearch {
         let matchedVariants: [String: [String]]
         /// Every transcript passage that matched; `hits` holds only the best of each kind (see `hitLimit(forCharacterBudget:)`).
         var transcriptHitCount = 0
+        /// The search could not run, so the counts are not counts: nothing may be called absent.
+        var unavailable = false
     }
 
     // MARK: - Terms
@@ -100,8 +102,10 @@ enum SessionSearch {
     /// Search terms in a question: quoted phrases whole, capitalized words as
     /// names, and every other word that isn't a stopword or part of a date
     /// expression ("past 6 months"). Words match whole, never as substrings.
-    static func terms(from question: String) -> [Term] {
-        var rest = DateFilter.parse(question, now: Date()).remainder
+    /// `keepingDates` keeps a date expression's own words ("March"), for text
+    /// they can only be a topic of.
+    static func terms(from question: String, keepingDates: Bool = false) -> [Term] {
+        var rest = keepingDates ? question : DateFilter.parse(question, now: Date()).remainder
         var result: [Term] = []
         func add(_ term: Term) {
             if !term.words.isEmpty, !result.contains(term) { result.append(term) }
@@ -325,7 +329,7 @@ enum SessionSearch {
                 box = newValue
                 return old
             }
-            // A search still holding the old index finds nothing and can't reopen its file.
+            // A search still holding the old index can't reopen its file.
             if old !== newValue { old.close() }
         }
     }
@@ -342,8 +346,9 @@ enum SessionSearch {
 
     /// Closes the index's database connection so no indexed text stays in
     /// SQLite's memory while the app or data folder is locked. Nothing reopens
-    /// it (searches find nothing, writes are dropped) until `openIndex()`; the
-    /// unlock sweep brings it up to date again.
+    /// it (global search finds nothing, writes are dropped) until `openIndex()`; the
+    /// unlock sweep brings it up to date again. An answer already being written is
+    /// told that the search could not run (see `search`).
     static func closeIndex() { index.close() }
 
     /// Lets the index open again, if neither lock is still engaged.
@@ -487,21 +492,27 @@ enum SessionSearch {
     }
 
     /// Searches `documents` for the terms in `question`. Documents dated
-    /// outside a range the question names are skipped (and not counted).
+    /// outside a range the question names are skipped (and not counted), unless
+    /// `filtersByDate` is false: within one session "last week" is something
+    /// talked about, not which session to search.
     /// Documents are stored in the persistent index the first time they are
     /// seen (keyed by session, kind and a fingerprint of their text, so only
     /// changed text is re-indexed). FTS5 MATCH finds the passages; they are
     /// counted and ranked (Okapi BM25, the formula behind FTS5's bm25()) as they
     /// stream past, without being copied out of SQLite, and only the best
     /// the best `hitLimit(forCharacterBudget:)` of each kind are built into hits.
-    /// `searchIndex` is the index to run against; the app's own when nil.
+    /// `searchIndex` is the index to run against; the app's own when nil. When
+    /// its file can't be used (disk full, damaged), the same documents, which the
+    /// caller already holds, are searched in `fallback`, an index in memory that
+    /// goes away with this call. If that fails too, or a lock holds the index
+    /// shut, the result says so (`Result.unavailable`), never "no matches".
     static func search(
         _ documents: [Document], question: String, characterBudget: Int = 0, now: Date = Date(), calendar: Calendar = .current,
-        in searchIndex: SearchIndex? = nil
+        filtersByDate: Bool = true, in searchIndex: SearchIndex? = nil, fallback: () -> SearchIndex = { SearchIndex() }
     ) -> Result {
         let keepPerKind = hitLimit(forCharacterBudget: characterBudget)
-        let range = dateRange(in: question, now: now, calendar: calendar)
-        let terms = terms(from: question)
+        let range = filtersByDate ? dateRange(in: question, now: now, calendar: calendar) : nil
+        let terms = terms(from: question, keepingDates: !filtersByDate)
         let inRange = documents.indices.filter { range?.contains(documents[$0].date) ?? true }
         let sessionsSearched = Set(inRange.map { documents[$0].tag }).count
         func empty(_ terms: [Term]) -> Result {
@@ -521,7 +532,7 @@ enum SessionSearch {
             )
         }
         // Tokenize what isn't stored yet outside the index's lock.
-        let current = searchIndex ?? index
+        var current = searchIndex ?? index
         var prepared: [Int: [SearchIndex.Passage]] = [:]
         for i in current.missing(items) { prepared[i] = SearchIndex.passages(of: items[i].text, kind: documents[inRange[i]].kind) }
 
@@ -533,8 +544,14 @@ enum SessionSearch {
         var transcriptHitCount = 0
         var offsetsByRow: [Int64: [Int]] = [:]
         // One retry: a database that turned out corrupt was reset, and storing the documents again refills it.
+        // Then the in-memory index, which doesn't need the file.
         var found: (docs: [Int64: [Int]], info: Scanner?)?
-        for _ in 0..<2 where found == nil {
+        for attempt in 0..<3 where found == nil {
+            if attempt == 2 {
+                // Behind a lock nothing is searched, not even text the caller still holds.
+                if current.isBlocked { break }
+                current = fallback()
+            }
             chosen = []; sessions = []; transcriptHitCount = 0; offsetsByRow = [:]
             exact = exact.map { _ in 0 }; similar = exact
             found = current.query(
@@ -597,7 +614,12 @@ enum SessionSearch {
                 again: { scanner, rowid, text in offsetsByRow[rowid] = scanner.positions(in: text) }
             )
         }
-        guard let found, let scanner = found.info else { return empty(terms) }
+        guard let found else {
+            var result = empty(terms)
+            result.unavailable = true
+            return result
+        }
+        guard let scanner = found.info else { return empty(terms) }
 
         var lineCache: [Int: LineTable] = [:]
         let hits = chosen.map { c -> Hit in
