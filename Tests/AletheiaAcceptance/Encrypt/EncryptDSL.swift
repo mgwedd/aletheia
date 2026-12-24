@@ -327,10 +327,13 @@ extension When {
         let context = SessionRecorder.ActiveRecording(
             sessionID: seeded.session.id, patientID: seeded.patient.id, patientName: seeded.patient.name,
             patientSlug: "jane-doe", sessionFolder: seeded.session.folderName)
-        _ = await recorder.start(
-            micURL: store.micRecordingURL(for: seeded.patient, session: seeded.session),
-            callURL: store.callRecordingURL(for: seeded.patient, session: seeded.session),
+        // A session holds one recording, and the seeded one has its own.
+        let micURL = store.micRecordingURL(for: seeded.patient, session: seeded.session)
+        try FileManager.default.removeItem(at: micURL)
+        let notStarted = await recorder.start(
+            micURL: micURL, callURL: store.callRecordingURL(for: seeded.patient, session: seeded.session),
             context: context, protector: app.encryption.protector)
+        XCTAssertNil(notStarted, "the recording did not start")
 
         var refusal: String?
         do { try app.encryption.disable() } catch { refusal = error.localizedDescription }
