@@ -359,7 +359,7 @@ Neither model card names a copyright holder.
 ### Apertus 8B MeditronFO
 
 - File: `Apertus-8B-MeditronFO.Q4_K_M.gguf` (shown in Aletheia as Apertus 8B MeditronFO)
-- Source: https://huggingface.co/mradermacher/Apertus-8B-MeditronFO-GGUF (Q4_K_M GGUF conversion of EPFLiGHT's Apertus 8B MeditronFO, pinned to one repository revision)
+- Source: https://huggingface.co/mradermacher/Apertus-8B-MeditronFO-GGUF (Q4_K_M GGUF conversion of EPFLiGHT's Apertus 8B MeditronFO, pinned to one repository revision). No longer offered for download; copies already installed keep working.
 - License: Apache License 2.0, as listed by both the GGUF conversion and publisher's model card: https://huggingface.co/EPFLiGHT/Apertus-8B-MeditronFO
 - Full text: https://www.apache.org/licenses/LICENSE-2.0
 

@@ -14,7 +14,10 @@
 # The embedded LLM models in Sources/App/Services/Llama/LlamaModel.swift are
 # checked too, from the Hugging Face tree API alone (no download): the pinned
 # revision must resolve, and the file's LFS sha256 and byte size must match the
-# pinned sha256 and the size recorded in the source.
+# pinned sha256 and the size recorded in the source. A model marked withdrawn in
+# the source (`isWithdrawn`) is gone from Hugging Face and no longer offered: its
+# pins must still parse (installed copies are checked against them), but the
+# remote reading is skipped and said so.
 #
 # Usage:
 #   scripts/verify-model-pins.sh           verify the pins in the Swift source
@@ -238,6 +241,27 @@ extract_llama() {
   printf '%s' "$out"
 }
 
+# Prints the withdrawn cases, one per line. Strict: `isWithdrawn` must hold
+# exactly one `case .x: return true|false` line per model, and the model every
+# Mac starts on (`recommended(for:)`) can't be withdrawn.
+llama_withdrawn() {
+  local block bad lines default
+  block=$(awk '
+    /^    var isWithdrawn: Bool \{$/ { inblk = 1; next }
+    inblk && /^    }$/ { inblk = 0 }
+    inblk { print }
+  ' "$LLAMA_FILE")
+  [ -n "$block" ] || die "no 'var isWithdrawn: Bool' block found in $LLAMA_FILE"
+  bad=$(printf '%s\n' "$block" | grep -vE '^        switch self \{$|^        \}$|^        case \.[A-Za-z0-9_]+: return (true|false)$' || true)
+  [ -z "$bad" ] || die "unexpected line(s) in isWithdrawn: $bad"
+  lines=$(printf '%s\n' "$block" | sed -nE 's/^        case \.([A-Za-z0-9_]+): return (true|false)$/\1 \2/p')
+  [ "$(count_lines "$lines")" -eq "$LLAMA_EXPECTED_COUNT" ] || die "expected exactly $LLAMA_EXPECTED_COUNT cases in isWithdrawn, found $(count_lines "$lines")"
+  default=$(awk '/^    static func recommended\(/ { i = 1; next } i { sub(/^ *\./, ""); print; exit }' "$LLAMA_FILE")
+  [ "$(printf '%s\n' "$lines" | awk -v d="$default" '$1 == d { print $2 }')" = "false" ] \
+    || die "the default model (${default:-not found}) must be one that can be downloaded"
+  printf '%s\n' "$lines" | awk '$2 == "true" { print $1 }'
+}
+
 lfs_size_for() { # tree_json file
   printf '%s' "$1" \
     | sed 's/{"type":/\
@@ -263,8 +287,9 @@ llama_compare() { # case tree_json sha256 bytes file
 }
 
 check_llama_models() {
-  local rows c repo rev sha bytes file tree
+  local rows withdrawn c repo rev sha bytes file tree
   rows=$(extract_llama) || exit 1
+  withdrawn=$(llama_withdrawn) || exit 1
   summary ""
   summary "### LLM pins"
   summary ""
@@ -273,6 +298,11 @@ check_llama_models() {
   while IFS='|' read -r c repo rev sha bytes file; do
     [ -n "$c" ] || continue
     echo "==> ${c}: ${repo} @ ${rev}"
+    if printf '%s\n' "$withdrawn" | grep -qxF -- "$c"; then
+      echo "    withdrawn: not offered for download, remote check skipped"
+      summary "| \`${c}\` | withdrawn, not checked | \`${sha}\` | ${bytes} |"
+      continue
+    fi
     summary "| \`${c}\` | \`${rev}\` | \`${sha}\` | ${bytes} |"
     if ! tree=$(curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
       "https://huggingface.co/api/models/${repo}/tree/${rev}"); then
@@ -295,6 +325,15 @@ enum LlamaModel: String {
     case a1 = "a-one"
     case b2 = "b-two"
 
+    static func recommended(for hardware: HardwareCapabilities) -> LlamaModel {
+        .a1
+    }
+    var isWithdrawn: Bool {
+        switch self {
+        case .a1: return false
+        case .b2: return true
+        }
+    }
     var approximateSizeMB: Int {
         switch self {
         case .a1: return 6036   // 6,036,116,480 bytes
@@ -366,6 +405,27 @@ SWIFT
   (LLAMA_FILE="$d/Bad2.swift"; extract_llama) >/dev/null 2>&1
   [ $? -ne 0 ]; check "floating resolve/main URL is rejected" $?
 
+  [ "$(llama_withdrawn)" = "b2" ]
+  check "withdrawn models parse from source" $?
+
+  # Only the model still offered is looked up remotely.
+  printf '%s' "$tree" >"$d/tree.json"
+  curl() { printf '%s\n' "$*" >>"$d/curl.log"; cat "$d/tree.json"; }
+  FAILURES=0
+  check_llama_models >"$d/out" 2>&1
+  [ "$FAILURES" -eq 0 ] && grep -q "withdrawn: not offered" "$d/out" \
+    && [ "$(grep -c . "$d/curl.log")" -eq 1 ] && grep -q "ggml-org/A-GGUF" "$d/curl.log"
+  check "a withdrawn model skips the remote check, the others don't" $?
+  unset -f curl
+
+  sed 's/case .a1: return false/case .a1: return true/' "$d/Llama.swift" >"$d/Bad3.swift"
+  (LLAMA_FILE="$d/Bad3.swift"; llama_withdrawn) >/dev/null 2>&1
+  [ $? -ne 0 ]; check "the default model can't be withdrawn" $?
+
+  grep -v 'case .b2: return true' "$d/Llama.swift" >"$d/Bad4.swift"
+  (LLAMA_FILE="$d/Bad4.swift"; llama_withdrawn) >/dev/null 2>&1
+  [ $? -ne 0 ]; check "a model missing from isWithdrawn is rejected" $?
+
   # The Whisper tree reading still parses (shared LFS helper).
   wt='[{"type":"file","oid":"y","size":9,"lfs":{"oid":"'$good'","size":9,"pointerSize":1},"path":"ggml-base.en.bin"}]'
   [ "$(lfs_oid_for "$wt" ggml-base.en.bin)" = "$good" ]
@@ -382,7 +442,7 @@ main() {
     "") MODE="verify" ;;
     --print) MODE="print" ;;
     --self-test) self_test; exit $? ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) die "unknown argument: $1 (use --print, --self-test or no arguments)" ;;
   esac
   command -v curl >/dev/null 2>&1 || die "curl is required"

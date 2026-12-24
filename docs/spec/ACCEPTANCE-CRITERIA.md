@@ -292,7 +292,7 @@ Before you start: setup finished.
 - **SETTINGS-02** Look at the data folder in **General** → its path shows with **Choose…**, and the same folder is in use after relaunch.
 - **SETTINGS-03** Pick Light, then Dark under Appearance → the whole app changes at once and stays that way after relaunch.
 - **SETTINGS-04** Look at the defaults on a fresh install → automatic transcription is on, keeping data out of backups is on, raw audio kept is off, and notification names are off.
-- **SETTINGS-05** Open **AI and models** > **Speech recognition** and download a model → a percent bar fills and the row shows Installed.
+- **SETTINGS-05** Open **AI and models** > **Speech recognition** and download a model → a percent bar fills and the row shows Installed. Closing Settings or asking for the same model again keeps the one download going.
 - **SETTINGS-06** Look at the **Language model** card → there is no engine menu, since the built-in model is the only engine, and Apple Intelligence is off.
 - **SETTINGS-07** Pick a built-in model → its license link shows before anything downloads.
 - **SETTINGS-08** Start the model download → progress reads "Downloading model…" then "Verifying downloaded model…".
@@ -302,7 +302,7 @@ Before you start: setup finished.
 - **SETTINGS-12** Open **Licenses & Legal** → the Terms of Use and Privacy Policy links, **Consent Guide…** and third-party notices are there.
 - **SETTINGS-13** Choose an iCloud Drive or cloud-synced folder as the data folder → it is refused, asking for a folder that stays on this Mac; the current folder is kept.
 - **SETTINGS-14** Open Aletheia with its data folder now synced → a **Move data to this Mac** sheet offers to copy and verify it, then keep or delete the old one.
-- **SETTINGS-15** Open **AI and models** > **Built-in model** → MedGemma 1.5 4B is the default on every Mac; MedGemma 27B is offered on 32 GB+ Apple silicon and is never chosen for you. Both use the Health AI Developer Foundations Terms.
+- **SETTINGS-15** Open **AI and models** > **Built-in model** → MedGemma 1.5 4B is the default on every Mac; MedGemma 27B is offered on 32 GB+ Apple silicon and is never chosen for you. Both use the Health AI Developer Foundations Terms. A model that can no longer be downloaded (Apertus 8B MeditronFO) is offered only on a Mac that has it; chosen but not there, a downloaded model or the default is selected instead.
 - **SETTINGS-16** Update from a version that defaulted to Llama 3.1 8B (or Gemma 4 E2B), having downloaded it and never chosen a model → **Built-in model** still shows it selected; MedGemma is offered, not switched to. With nothing downloaded, MedGemma is the default.
 - **SETTINGS-17** A model download fails → an alert says why and offers **Try Again**, which starts the download again, and **Report a Bug**.
 - **SETTINGS-18** A fresh install on an Intel Mac → **Speech recognition** is set to Base and **AI effort** to Fast for notes and Ask. Speech and the AI run on the CPU there, and the AI reads at most 8K tokens at once whatever the Mac's memory, so even a short session is summarized in parts before Ask reads it.
@@ -329,11 +329,12 @@ Before you start: a Release build of Aletheia and an internet connection; to see
 - **UPDATE-03** Turn off Wi-Fi and click **Check for updates** → Settings says it couldn't check, and no alert appears.
 - **UPDATE-04** Run an older build against a newer release → a banner above the main window reads "Aletheia X is available." with **What's New…**, **Remind me later** and **Download update**, without blocking the app; **What's New…** opens a prompt offering **View downloads**, **Skip this version**, **Remind me later** and **Download update**.
 - **UPDATE-05** Click **Remind me later** → the banner (and prompt) closes and the same version is offered at a later check.
-- **UPDATE-06** Click **Skip this version** → automatic checks don't offer it again.
+- **UPDATE-06** Click **Skip this version** → automatic checks don't offer it again, and **Check for updates** says it is available but skipped.
 - **UPDATE-07** Click **Download update** → the disk image downloads, is verified and opens, and Aletheia stays open.
 - **UPDATE-08** Click **Download update** for a release with a mismatched checksum → the file is deleted, nothing is opened, and the generic releases page opens instead.
 - **UPDATE-09** Switch away from and back to Aletheia repeatedly → at most one automatic check runs every 30 minutes.
 - **UPDATE-10** Click **Download update** for a release that lists no checksum → nothing is downloaded and the downloads page opens instead.
+- **UPDATE-11** A newer release needs a newer macOS than this Mac runs → it isn't offered, and **Check for updates** says which macOS it needs.
 
 ## 18. Notifications (NOTIFY)
 Before you start: allow Aletheia notifications in System Settings, and put Aletheia in the background.

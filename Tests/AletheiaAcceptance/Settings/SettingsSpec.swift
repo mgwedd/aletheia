@@ -29,6 +29,7 @@ final class SettingsSpec: AcceptanceCase {
 
     func test_SETTINGS_05() async throws {
         then(try await when.downloadSpeechModel()).barFilled()
+        then(try await when.askForTheSpeechModelFromTwoScreens()).downloadedItOnce()
     }
 
     func test_SETTINGS_06() async throws {
@@ -94,7 +95,15 @@ final class SettingsSpec: AcceptanceCase {
         then(when.lookAtBuiltInModels(onMacWithMemoryGB: 16))
             .offersMedicalModels(Copy.medGemma4B)
         then(when.lookAtBuiltInModels(onMacWithMemoryGB: 16))
-            .includesModel(Copy.apertus8B)
+            .doesNotOffer(Copy.apertus8B)
+        let kept = when.openHavingChosen(Copy.apertus8B, onMacWithMemoryGB: 16, downloaded: [Copy.apertus8B])
+        then(kept).keeps(Copy.apertus8B)
+        then(kept).stillOffers(Copy.apertus8B)
+        let gone = when.openHavingChosen(Copy.apertus8B, onMacWithMemoryGB: 16, downloaded: [])
+        then(gone).keeps(Copy.medGemma4B)
+        then(gone).doesNotOffer(Copy.apertus8B)
+        then(when.openHavingChosen(Copy.apertus8B, onMacWithMemoryGB: 16, downloaded: [Copy.llama8B]))
+            .keeps(Copy.llama8B)
         then(when.lookAtBuiltInModels(onMacWithMemoryGB: 16))
             .doesNotOffer(Copy.medGemma27B)
         then(when.lookAtBuiltInModels(onMacWithMemoryGB: 32))

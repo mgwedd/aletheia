@@ -309,7 +309,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift:425, Sources/App/Services/AppSettings.swift:6` · `qa: SETTINGS-05`
 - **TRN-002** When the selected speech model is not downloaded, Settings shows its approximate size and a Download button; when it is installed, a Re-download button is shown instead.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift:450` · `qa: SETTINGS-05`
-- **TRN-003** When the user presses Download for a speech model, a progress bar with a percentage is shown while it downloads, and it is fetched only through the sandboxed network helper.
+- **TRN-003** When the user presses Download for a speech model, a progress bar with a percentage is shown while it downloads, and it is fetched only through the sandboxed network helper. Settings and Setup show the same download: closing Settings doesn't stop it, asking for the same model again joins it, and a different speech model is refused with "Another speech model is downloading. Try again when it finishes."
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift:450, Sources/App/Services/WhisperModelDownloader.swift` · `qa: SETTINGS-05`
 - **TRN-004** When a downloaded speech model's file size does not match the expected size at the start of a transcription, no transcript is produced and the user is told "The speech-to-text model file is damaged or incomplete. Open Settings and download it again."
   `surface: ui` · `evidence: Sources/App/Services/WhisperTranscriber.swift:50-54, Sources/App/Services/WhisperModelDownloader.swift:73` · `qa: TRANSCRIBE-01`
@@ -1254,8 +1254,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/NetworkHelper/AssetCatalog.swift, Sources/NetworkHelper/HelperFetcher.swift, Sources/App/Services/NetworkHelper/NetworkHelperClient.swift` · `qa: BUILD-07`
 - **AIE-008** When a downloaded model's checksum does not match, the file is deleted and the download fails.
   `surface: invariant` · `evidence: Sources/App/Services/NetworkHelper/ModelFileInstaller.swift, Sources/App/Services/ModelDigest.swift` · `qa: BUILD-09`
-- **AIE-009** When a download is requested, it needs the model size plus 512 MB of free disk space and otherwise refuses with a message.
-  `surface: ui` · `evidence: Sources/App/Services/Llama/LlamaModelDownloader.swift` · `qa: SETTINGS-08`
+- **AIE-009** When a speech or AI model download is requested, anything an interrupted download of it left behind is removed first; then it needs the model size plus 512 MB of free disk space and otherwise refuses with a message.
+  `surface: ui` · `evidence: Sources/App/Services/NetworkHelper/ModelDiskSpace.swift, Sources/App/Services/Llama/LlamaModelDownloader.swift, Sources/App/Services/WhisperModelDownloader.swift` · `qa: SETTINGS-08`
 - **AIE-010** When a download is running, asking for the same model again joins it.
   `surface: background` · `evidence: Sources/App/Services/Llama/LlamaModelDownloader.swift` · `qa: SETTINGS-08`
 - **AIE-011** When a model downloads, the status reads "Downloading model… (N%)" and then "Verifying downloaded model…" before the model becomes usable.
@@ -1284,7 +1284,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/InferenceQueue.swift` · `qa: NOTE-08`
 - **AIE-023** When a waiting job is cancelled it is dropped, and a running job is cancelled; at quit waiting jobs are dropped and the running job is cancelled.
   `surface: background` · `evidence: Sources/App/Services/InferenceQueue.swift` · `qa: NOTE-08`
-- **AIE-024** When the AI model file is missing, the alert "The AI model isn't downloaded" explains the one-time download and offers "Download Model", "Copy Details" and "Cancel", and after a successful download the request is retried automatically.
+- **AIE-024** When the AI model file is missing, the alert "The AI model isn't downloaded" explains the one-time download and offers "Download Model", "Copy Details" and "Cancel", and after a successful download the request is retried automatically. When the chosen model is missing or damaged and can no longer be downloaded, the alert is "This AI model is no longer available" and offers "Open Settings", which opens AI and models.
   `surface: ui` · `evidence: Sources/App/Services/AIEngineProblem.swift, Sources/App/Views/AIEngineProblemAlert.swift` · `qa: NOTE-09`
 - **AIE-025** When the model file is damaged or the wrong size, the alert "The AI model couldn't be loaded" offers "Re-download Model"; for out-of-memory, a model file of the right size that doesn't load (the message says memory is the likely cause and names Re-download in Settings as the other way out), generation failures or an unavailable engine "The AI engine hit a problem" offers "Try Again"; and any other error is an ordinary "Something went wrong" alert.
   `surface: ui` · `evidence: Sources/App/Services/AIEngineProblem.swift, Sources/App/Views/AIEngineProblemAlert.swift` · `qa: NOTE-09`
@@ -1321,7 +1321,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 - **AIE-042** When a fix-by-download runs, the overlay "Downloading the AI model…" with a progress bar appears.
   `surface: ui` · `evidence: Sources/App/Views/AIEngineProblemAlert.swift` · `qa: NOTE-09`
 
-- **AIE-043** When a model is downloaded, the file is from a Hugging Face revision and SHA-256 pinned in the app.
+- **AIE-043** When a model is downloaded, the file is from a Hugging Face revision and SHA-256 pinned in the app. The scheduled pin check covers every model that can still be downloaded.
   `surface: invariant` · `evidence: Sources/App/Services/Llama/LlamaModel.swift, scripts/verify-model-pins.sh` · `qa: SETTINGS-08`
 - **AIE-044** When a different model is requested while a download is running, it is refused with "Another AI model is downloading. Try again when it finishes."
   `surface: ui` · `evidence: Sources/App/Services/Llama/LlamaModelDownloader.swift` · `qa: SETTINGS-08`
@@ -1329,7 +1329,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/ModelLicenseLink.swift, Sources/App/Services/Llama/LlamaModel.swift` · `qa: SETTINGS-07`
 - **AIE-046** When a background summary job is running and a note or question arrives, the summary yields and the note or question runs next.
   `surface: background` · `evidence: Sources/App/Services/InferenceQueue.swift` · `qa: NOTE-08`
-- **AIE-047** The built-in model picker offers MedGemma 1.5 4B (about 2.5 GB) on every Mac and MedGemma 27B (about 16.5 GB) on 32 GB+ Apple silicon. The 4B is the default on every Mac; 27B is never the default. Both have a 128K native context and use the Health AI Developer Foundations Terms. Previously selected general models remain available to their users; retired MedLlama 2 and MedGemma 1 4B selections migrate to the new default.
+- **AIE-047** The built-in model picker offers MedGemma 1.5 4B (about 2.5 GB) on every Mac and MedGemma 27B (about 16.5 GB) on 32 GB+ Apple silicon. The 4B is the default on every Mac; 27B is never the default. Both have a 128K native context and use the Health AI Developer Foundations Terms. Previously selected general models remain available to their users; retired MedLlama 2 and MedGemma 1 4B selections migrate to the new default. Apertus 8B MeditronFO can no longer be downloaded: it is offered only on a Mac that has it, has no Download or Re-download button, and a stored choice of it with no whole copy on this Mac moves at launch to a model that is downloaded, else the default.
   `surface: ui` · `evidence: Sources/App/Services/Llama/LlamaModel.swift, Sources/App/Services/ModelAdvisor.swift, Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-15`
 - **AIE-048** When no built-in model was ever chosen and the previous default (Llama 3.1 8B from 16 GB, else Gemma 4 E2B) is downloaded while this Mac's MedGemma default is not, that model stays selected and is saved as the choice.
   `surface: ui` · `evidence: Sources/App/Services/AppSettings.swift, Sources/App/Services/Llama/LlamaModel.swift` · `qa: SETTINGS-16`
@@ -1849,7 +1849,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/NetworkHelper/AssetCatalog.swift, Sources/App/Services/NetworkHelper/ModelFileInstaller.swift, Sources/App/Services/ModelDigest.swift` · `qa: BUILD-08`
 - **NET-011** When a downloaded model's checksum does not match, the partial file is deleted, any existing good model file is left untouched, and the user sees "The downloaded model failed its integrity check and was discarded. Please try downloading it again."
   `surface: background` · `evidence: Sources/App/Services/NetworkHelper/ModelFileInstaller.swift, Sources/App/Services/WhisperModelDownloader.swift` · `qa: BUILD-09`
-- **NET-012** When a model is downloading, the app creates a "<name>.download" file readable only by its owner and hands the helper a write-only handle to it; the file is moved to "<name>.partial", verified, and only then swapped into place.
+- **NET-012** When a model or an update is downloading, the Mac doesn't idle to sleep until it ends (closing the lid still sleeps it). The app creates a "<name>.download" file readable only by its owner and hands the helper a write-only handle to it; the file is moved to "<name>.partial", verified, and only then swapped into place. Files left by a run that ended mid-download are removed at the next launch (unless another copy of Aletheia is running), and when the model is removed.
   `surface: background` · `evidence: Sources/App/Services/NetworkHelper/NetworkHelperClient.swift, Sources/App/Services/NetworkHelper/ModelFileInstaller.swift` · `qa: BUILD-08`
 - **NET-013** When the user cancels a download, or the app quits or crashes mid-download, the helper cancels the running transfer.
   `surface: background` · `evidence: Sources/NetworkHelper/HelperTasks.swift, Sources/NetworkHelper/HelperService.swift` · `qa: BUILD-08`
@@ -1924,11 +1924,11 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/UpdatePromptView.swift, Sources/App/Services/Updates/UpdateService.swift, docs/SETUP-GUIDE.md` · `qa: UPDATE-07`
 - **UPD-017** When the user opens Settings → General, the software update section shows the current version, the automatic-check switch with the detail "Aletheia checks on launch and when switching back to the app.", a "Check for updates" row and a "View Releases on GitHub" link.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: UPDATE-01`
-- **UPD-018** When a check is running in Settings, a spinner and "Checking…" replace the button, then the row shows "You're up to date (checked at …)", "Couldn't check for updates", or "vX available".
+- **UPD-018** When a check is running in Settings, a spinner and "Checking…" replace the button, then the row shows "You're up to date (checked at …)", "Couldn't check for updates", "vX available", or why a newer version isn't offered: "vX is available. You skipped it.", "vX is available. You already started its download." or "vX needs macOS Y or newer".
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: UPDATE-02`
 - **UPD-019** Versions are compared by their numeric parts (1, 1.2 or 1.2.3), ignoring pre-release and build suffixes.
   `surface: invariant` · `evidence: Sources/App/Services/Updates/SemanticVersion.swift` · `qa: UPDATE-04`
-- **UPD-020** When the user skipped a version, a manual check treats that version as up to date rather than offering it, while a newer version is still offered.
+- **UPD-020** When the user skipped a version, a manual check says that version is available and was skipped rather than offering it, while a newer version is still offered.
   `surface: ui` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-06`
 - **UPD-021** When the user chooses Download update, the prompt closes and Aletheia stays open so unsaved work can be finished.
   `surface: ui` · `evidence: Sources/App/Views/UpdatePromptView.swift, Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-07`
@@ -1936,7 +1936,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Updates/UpdateInstalling.swift` · `qa: UPDATE-08`
 - **UPD-024** When the user chooses "Remind me later", the prompt closes and the same version is offered again at a later check.
   `surface: ui` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-05`
-- **UPD-025** When the user has already downloaded an update during this run, the same version is not offered again until Aletheia is relaunched.
+- **UPD-025** When the user has already downloaded an update during this run, the same version is not offered again until Aletheia is relaunched; a manual check says its download was already started.
   `surface: background` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-07`
 - **UPD-026** When the user chooses "View downloads" in the update prompt, the downloads page on astrealabs.com opens in the browser; links from the update feed are never opened.
   `surface: ui` · `evidence: Sources/App/Views/UpdatePromptView.swift, Sources/App/Services/Updates/UpdateInstalling.swift` · `qa: UPDATE-04`
@@ -1946,6 +1946,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-03`
 - **UPD-029** When the user asks to download an update whose release lists no checksum, nothing is downloaded and the downloads page opens instead.
   `surface: ui` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-10`
+- **UPD-030** When the feed's newest release needs a newer macOS than this Mac runs, it is not offered; a missing or unreadable minimum doesn't hold a release back.
+  `surface: ui` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-11`
 
 ## OS integrations (OSI)
 
@@ -2211,7 +2213,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: SECURITY-07`
 - **SET-035** On a fresh install, automatic update checks are on and run on launch and when switching back to the app.
   `surface: background` · `evidence: Sources/App/Services/AppSettings.swift:477, Sources/App/AletheiaApp.swift` · `qa: UPDATE-01`
-- **SET-036** When the user presses "Check for updates", the row shows "You're up to date (checked at …)", "Couldn't check for updates" or "v<version> available", with a "View Releases on GitHub" link.
+- **SET-036** When the user presses "Check for updates", the row shows "You're up to date (checked at …)", "Couldn't check for updates", "v<version> available" or why a newer version isn't offered (UPD-018), with a "View Releases on GitHub" link.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: UPDATE-02`
 - **SET-037** When a preview or developer build shows "Find patients in Spotlight", its caption says only initials and dates are indexed, never names, transcripts or summaries, and results are removed while Aletheia is locked.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift:211` · `qa: SEARCH-12`

@@ -30,6 +30,18 @@ struct SemanticVersion: Comparable, Equatable, CustomStringConvertible {
         self.init(major: major, minor: minor, patch: patch)
     }
 
+    /// The macOS version this Mac runs.
+    static var currentMacOS: SemanticVersion {
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        return SemanticVersion(major: system.majorVersion, minor: system.minorVersion, patch: system.patchVersion)
+    }
+
+    /// Without trailing zeros, as macOS versions are written: "15", "15.2".
+    var shortDescription: String {
+        if patch != 0 { return description }
+        return minor == 0 ? "\(major)" : "\(major).\(minor)"
+    }
+
     var description: String { "\(major).\(minor).\(patch)" }
 
     static func < (lhs: SemanticVersion, rhs: SemanticVersion) -> Bool {

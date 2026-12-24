@@ -514,6 +514,8 @@ final class AppSettings: ObservableObject {
     private convenience init() {
         #if DEBUG
         if FixtureMode.isActive {
+            // Stored, as a choice made in an earlier run would be, so it loads the same way.
+            if let model = FixtureMode.scenario?.llamaModel { FixtureMode.defaults.set(model, forKey: Keys.llamaModel) }
             // Grandfathered stands in for a license; the scenario decides.
             FixtureMode.defaults.set(FixtureMode.scenario?.licenseOn ?? false, forKey: Keys.licenseGrandfathered)
             if FixtureMode.scenario?.dataFolderDisconnected == true {
@@ -526,9 +528,7 @@ final class AppSettings: ObservableObject {
             return
         }
         #endif
-        self.init(defaults: Self.sharedDefaults) {
-            FileManager.default.fileExists(atPath: LlamaRuntime.modelURL(for: $0).path)
-        }
+        self.init(defaults: Self.sharedDefaults) { LlamaRuntime.isDownloaded($0) }
     }
 
     /// The store behind `shared`: the app's own preferences, or, while the app
@@ -575,7 +575,14 @@ final class AppSettings: ObservableObject {
         let storedModel = defaults.string(forKey: Keys.llamaModel)
         if let raw = storedModel, let model = LlamaModel(rawValue: raw),
            model.isSupported(on: hardware) {
-            llamaModel = model
+            // A chosen model that can no longer be downloaded and isn't here can't run.
+            if model.isWithdrawn, !isDownloaded(model) {
+                let replacement = LlamaModel.replacement(on: hardware, isDownloaded: isDownloaded)
+                llamaModel = replacement
+                defaults.set(replacement.rawValue, forKey: Keys.llamaModel)
+            } else {
+                llamaModel = model
+            }
         } else if storedModel == nil,
                   let kept = LlamaModel.previousDefault(on: hardware, isDownloaded: isDownloaded) {
             // Never chosen, so it followed the old default: keep the model
@@ -776,9 +783,5 @@ final class AppSettings: ObservableObject {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
     }
 
-    var whisperModelPath: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Aletheia", isDirectory: true)
-            .appendingPathComponent(whisperModel.fileName)
-    }
+    var whisperModelPath: URL { WhisperModelFile.url(for: whisperModel) }
 }

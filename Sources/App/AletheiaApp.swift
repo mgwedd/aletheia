@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // never flashes the system one first.
         AppSettings.shared.appearance.apply()
         HelpTipsStore.configure()
+        LeftoverDownloads.sweepAtLaunch()
         // `aletheia://` links (the key page's "Open in Aletheia"). Handled here, not
         // by SwiftUI, so a link never opens a second main window.
         NSAppleEventManager.shared().setEventHandler(

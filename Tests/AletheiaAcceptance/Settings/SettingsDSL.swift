@@ -8,6 +8,7 @@ import XCTest
 /// A network helper that reports a fixed run of progress, then leaves a file at the destination.
 private final class ProgressHelperFake: NetworkHelping, @unchecked Sendable {
     let steps: [Double]
+    private(set) var downloads = 0
     init(steps: [Double]) { self.steps = steps }
     func fetchAppcast() async throws -> Data { Data() }
     func fetchRevocations() async throws -> Data { Data() }
@@ -15,6 +16,7 @@ private final class ProgressHelperFake: NetworkHelping, @unchecked Sendable {
         _ asset: AssetID, expectedSHA256: String, to destination: URL,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws {
+        downloads += 1
         for step in steps { onProgress(step) }
         try Data("model".utf8).write(to: destination)
     }
@@ -66,6 +68,12 @@ struct DownloadProgress {
     let midway: ModelCardPresentation
     let finished: ModelCardPresentation
     let finishedFraction: Double
+}
+
+/// One model asked for by two screens.
+struct SharedDownload {
+    let transfers: Int
+    let installed: Bool
 }
 
 /// The engine picker and what backs it.
@@ -246,6 +254,21 @@ extension When {
             isDownloading: downloader.isDownloading, progress: downloader.progress,
             sizeMB: model.approximateSizeMB)
         return DownloadProgress(midway: midway, finished: finished, finishedFraction: downloader.progress)
+    }
+
+    /// The speech model asked for again before its first download has finished,
+    /// as when Settings is closed and opened again.
+    func askForTheSpeechModelFromTwoScreens() async throws -> SharedDownload {
+        let helper = ProgressHelperFake(steps: [0.5, 1.0])
+        let downloader = WhisperModelDownloader(helper: helper)
+        let model = app.settings.whisperModel
+        let target = app.root.appendingPathComponent("shared-speech-model.bin")
+        let first = Task { @MainActor in try await downloader.download(model, to: target) }
+        let second = Task { @MainActor in try await downloader.download(model, to: target) }
+        try await first.value
+        try await second.value
+        return SharedDownload(
+            transfers: helper.downloads, installed: FileManager.default.fileExists(atPath: target.path))
     }
 
     /// A speech model download while the network helper can't be reached;
@@ -515,6 +538,26 @@ extension When {
             shortNameNextLaunch: reopened.llamaModel.shortName)
     }
 
+    /// Opens settings on a Mac where `chosen` was picked in an earlier version,
+    /// with these models (by short name) downloaded.
+    func openHavingChosen(_ chosen: String, onMacWithMemoryGB memoryGB: Int, downloaded: [String]) -> SelectedBuiltInModel {
+        let hardware = HardwareCapabilities(
+            isAppleSilicon: true, physicalMemoryGB: memoryGB, coreCount: 8, chipDescription: "Apple M-Test")
+        let suite = "acceptance.settings.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let isDownloaded = { (model: LlamaModel) in downloaded.contains(model.shortName) }
+        let earlier = AppSettings(defaults: defaults, hardware: hardware)
+        if let model = LlamaModel.allCases.first(where: { $0.shortName == chosen }) { earlier.llamaModel = model }
+        let settings = AppSettings(defaults: defaults, hardware: hardware, isDownloaded: isDownloaded)
+        let reopened = AppSettings(defaults: defaults, hardware: hardware, isDownloaded: isDownloaded)
+        return SelectedBuiltInModel(
+            shortName: settings.llamaModel.shortName,
+            offered: LlamaModel.offered(for: hardware, including: settings.llamaModel, isDownloaded: isDownloaded)
+                .map(\.shortName),
+            shortNameNextLaunch: reopened.llamaModel.shortName)
+    }
+
     func lookAtMedicalModelLicenses() -> MedicalModelLicenses {
         let models: [LlamaModel] = [.medgemma15_4b, .medgemma_27b, .apertus8b_meditronFO]
         let https = models.allSatisfy {
@@ -596,6 +639,13 @@ extension Then where Subject == DownloadProgress {
         expectEqual(ModelCardPresentation.percentText(subject.finishedFraction), "100%", "the bar's caption when full")
         expectEqual(subject.finished.chip, "Installed", "the card's label once downloaded")
         expect(subject.finished.rows.contains(.installed), "the Installed row should replace the bar")
+    }
+}
+
+extension Then where Subject == SharedDownload {
+    func downloadedItOnce() {
+        expectEqual(subject.transfers, 1, "the number of transfers")
+        expect(subject.installed, "the model should be installed for both screens")
     }
 }
 
@@ -753,10 +803,6 @@ extension Then where Subject == FolderMove {
 }
 
 extension Then where Subject == OfferedBuiltInModels {
-    func includesModel(_ name: String) {
-        expect(subject.shortNames.contains(name), "\(name) should be offered: \(subject.shortNames)")
-    }
-
     func offersMedicalModels(_ medGemma: String) {
         expect(subject.shortNames.contains(medGemma), "\(medGemma) should be offered: \(subject.shortNames)")
         expect(!subject.shortNames.contains("MedLlama 2 7B"), "the 4K model should not be offered")
@@ -790,6 +836,10 @@ extension Then where Subject == SelectedBuiltInModel {
 
     func stillOffers(_ name: String) {
         expect(subject.offered.contains(name), "\(name) should be offered: \(subject.offered)")
+    }
+
+    func doesNotOffer(_ name: String) {
+        expect(!subject.offered.contains(name), "\(name) should not be offered: \(subject.offered)")
     }
 
     func selects(_ name: String) { expectEqual(subject.shortName, name, "the selected built-in model") }

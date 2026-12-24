@@ -17,6 +17,7 @@ final class AIEngineProblemTests: XCTestCase {
             .erroring("x"),
             .builtInModelMissing,
             .builtInModelCorrupt,
+            .builtInModelWithdrawn,
         ]
         for problem in all {
             XCTAssertFalse(problem.title.isEmpty)
@@ -198,6 +199,25 @@ final class AIEngineProblemTests: XCTestCase {
         XCTAssertEqual(problem?.action, .downloadBuiltInModel)
         XCTAssertEqual(problem?.actionTitle, "Re-download Model")
         XCTAssertEqual(problem?.retriesAfterAction, true)
+    }
+
+    /// A download can't fix a model that was withdrawn, so the alert sends the
+    /// user to choose another instead.
+    func testMissingOrDamagedWithdrawnModelOffersSettingsNotADownload() throws {
+        for problem in [AIEngineProblem.builtInModelMissing, .builtInModelCorrupt] {
+            let shown = problem.forModel(.apertus8b_meditronFO)
+            XCTAssertEqual(shown, .builtInModelWithdrawn)
+            XCTAssertEqual(shown.action, .chooseModel)
+            XCTAssertEqual(shown.actionTitle, "Open Settings")
+            XCTAssertFalse(shown.retriesAfterAction)
+            XCTAssertEqual(problem.forModel(.medgemma15_4b), problem)
+        }
+        XCTAssertEqual(AIEngineProblem.erroring("x").forModel(.apertus8b_meditronFO), .erroring("x"))
+
+        let incident = try XCTUnwrap(AIEngineIncident.from(error: LocalLLMEngineError.loadFailed("bad gguf")))
+        let shown = incident.forModel(.apertus8b_meditronFO)
+        XCTAssertEqual(shown.problem, .builtInModelWithdrawn)
+        XCTAssertEqual(shown.technical, incident.technical)
     }
 
     func testBuiltInOutOfMemoryAndGenerationFailuresOfferRetry() {
