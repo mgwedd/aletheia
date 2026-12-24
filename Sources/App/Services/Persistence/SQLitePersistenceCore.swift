@@ -620,6 +620,19 @@ final class SQLitePersistenceCore: PersistenceCore {
         readAuditRows("ORDER BY seq ASC;").rows
     }
 
+    /// A page of the rows that can be read, newest first, without reading the rest.
+    func newestAuditEvents(offset: Int, limit: Int) -> [AuditRow] {
+        readAuditRows("ORDER BY seq DESC LIMIT ? OFFSET ?;", Int64(limit), Int64(offset)).rows
+    }
+
+    /// How many rows there are; 0 when that can't be read.
+    func auditEventCount() -> Int {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM audit_events;", -1, &stmt, nil) == SQLITE_OK else { return 0 }
+        defer { sqlite3_finalize(stmt) }
+        return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
+    }
+
     /// The first `limit` rows numbered above `seq` and no higher than `end`, oldest
     /// first, or an error when SQLite stopped early. Reads a long log in pieces.
     func readAuditEvents(after seq: Int64, through end: Int64, limit: Int) throws -> [AuditRow] {

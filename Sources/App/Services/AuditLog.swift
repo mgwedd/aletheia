@@ -428,6 +428,17 @@ final class AuditLog {
         }
     }
 
+    /// How many entries there are.
+    func entryCount() -> Int {
+        queue.sync { core?.auditEventCount() ?? 0 }
+    }
+
+    /// A page of entries, newest first. Reads those alone: after years of use the
+    /// whole log is too much to hold for a list that shows a page.
+    func newestEntries(offset: Int, limit: Int) -> [AuditEvent] {
+        queue.sync { (core?.newestAuditEvents(offset: offset, limit: limit) ?? []).map(Self.event(from:)) }
+    }
+
     /// How many entries the check below reads at a time.
     private static let verificationBatch = 500
 

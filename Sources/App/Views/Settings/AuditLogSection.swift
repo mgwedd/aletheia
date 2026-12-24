@@ -70,12 +70,14 @@ struct AuditLogSection: View {
     /// Runs an export only after the user re-authenticates.
     let requireAuth: (SensitiveAction, @escaping @MainActor () -> Void) -> Void
 
-    /// Newest first. A snapshot, loaded on appear and after an export.
+    /// The page shown, newest first, and how many entries there are in all.
+    /// Loaded on appear and after an export.
     @State private var entries: [AuditEvent] = []
+    @State private var total = 0
     @State private var page = 0
     @State private var verificationMessage: String?
 
-    private var paging: AuditLogPaging { AuditLogPaging(total: entries.count, page: page) }
+    private var paging: AuditLogPaging { AuditLogPaging(total: total, page: page) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -87,7 +89,7 @@ struct AuditLogSection: View {
                 }
             } else {
                 SettingsRowsCard {
-                    ForEach(Array(entries[paging.range].enumerated()), id: \.offset) { item in
+                    ForEach(Array(entries.enumerated()), id: \.offset) { item in
                         if item.offset > 0 { SettingsHairline() }
                         row(item.element)
                     }
@@ -95,10 +97,10 @@ struct AuditLogSection: View {
                 HStack(spacing: 8) {
                     SettingsCaption(paging.summary)
                     Spacer()
-                    Button("Newer") { page = paging.currentPage - 1 }
+                    Button("Newer") { show(page: paging.currentPage - 1) }
                         .buttonStyle(.themed)
                         .disabled(!paging.hasNewer)
-                    Button("Older") { page = paging.currentPage + 1 }
+                    Button("Older") { show(page: paging.currentPage + 1) }
                         .buttonStyle(.themed)
                         .disabled(!paging.hasOlder)
                 }
@@ -151,10 +153,16 @@ struct AuditLogSection: View {
 
     // MARK: - Loading and export
 
-    /// `entries()` returns oldest first; reverse for a newest-first list.
+    /// Counts the entries again and shows the current page of them.
     private func load() {
-        entries = Array((appModel.audit?.entries() ?? []).reversed())
-        page = min(page, paging.pageCount - 1)
+        show(page: page)
+    }
+
+    private func show(page wanted: Int) {
+        let current = AuditLogPaging(total: appModel.audit?.entryCount() ?? 0, page: wanted)
+        total = current.total
+        page = current.currentPage
+        entries = appModel.audit?.newestEntries(offset: current.range.lowerBound, limit: current.range.count) ?? []
     }
 
     private static func timestamp(_ entry: AuditEvent) -> String {

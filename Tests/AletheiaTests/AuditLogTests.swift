@@ -20,6 +20,25 @@ final class AuditLogTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
+    func testPagesOfEntriesComeNewestFirstAndMatchTheWholeLog() throws {
+        XCTAssertEqual(log.entryCount(), 0)
+        XCTAssertEqual(log.newestEntries(offset: 0, limit: 25), [])
+        for _ in 0..<7 { try log.record(.phiViewed, subjectID: UUID().uuidString) }
+        let newestFirst = Array(log.entries().reversed())
+
+        XCTAssertEqual(log.entryCount(), 7)
+        var paging = AuditLogPaging(pageSize: 3, total: log.entryCount())
+        var shown: [AuditEvent] = []
+        for page in 0..<paging.pageCount {
+            paging.page = page
+            let entries = log.newestEntries(offset: paging.range.lowerBound, limit: paging.range.count)
+            XCTAssertEqual(entries.count, paging.range.count)
+            shown += entries
+        }
+        XCTAssertEqual(shown, newestFirst)
+        XCTAssertEqual(log.newestEntries(offset: 7, limit: 3), [])
+    }
+
     func testUpdateAndDeleteAreRejectedByTrigger() throws {
         try log.record(.appUnlocked, detail: "initial")
         XCTAssertEqual(log.entries().count, 1)
