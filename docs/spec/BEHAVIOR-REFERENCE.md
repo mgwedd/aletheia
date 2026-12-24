@@ -359,7 +359,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/TranscriptFormatter.swift:92-96, Sources/App/Services/TranscriptTimeline.swift` · `qa: TRANSCRIBE-07`
 - **TRN-032** When a line overlaps other-speaker speech for at least 1 second and at least 30 percent of its length, the saved text marks its speaker label "(overlapping)".
   `surface: invariant` · `evidence: Sources/App/Services/TranscriptFormatter.swift:38-70` · `qa: TRANSCRIBE-07`
-- **TRN-033** When a microphone line mostly repeats call-audio words spoken within 5 seconds, it is dropped as speaker leakage, but lines shorter than 5 words are never dropped.
+- **TRN-033** When a microphone line mostly repeats what the call was saying during that line (within half a second), it is dropped as speaker leakage, but lines shorter than 5 words are never dropped.
   `surface: background` · `evidence: Sources/App/Services/SpeakerLeakageFilter.swift` · `qa: TRANSCRIBE-07`
 - **TRN-034** When a transcribed segment consists only of non-speech tags such as [BLANK_AUDIO], (static) or *sigh*, or only of punctuation, it is removed from the transcript.
   `surface: background` · `evidence: Sources/App/Services/TranscriptCleaner.swift:77-98` · `qa: TRANSCRIBE-07`
@@ -481,7 +481,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift:44-60` · `qa: TRANSCRIBE-18`
 - **TRN-093** When a call turn is shown under the patient's first name, the turn lays out like any other: it wraps across the pane's width, whatever the name's length.
   `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift` · `qa: TRANSCRIBE-20`
-- **TRN-094** On speakers the call re-enters the microphone. Before cleaning, a microphone segment that repeats the overlapping call speech is dropped, and in a segment that mixes both, any run of four or more words matching call words spoken within 3 seconds of it (one differing word allowed) is cut, keeping the rest. A short shared phrase, or the same words said well after the client, stays.
+- **TRN-094** On speakers the call re-enters the microphone. Before cleaning, a microphone segment that repeats what the call was saying during it is dropped, and in a segment that mixes both, any run of four or more words matching the call's words at about the same time (one differing word allowed) is cut, keeping the rest. A short shared phrase stays, and so do the same words said by one person after the other has finished, whoever spoke first.
   `surface: background` · `evidence: Sources/App/Services/SpeakerLeakageFilter.swift, Sources/App/Services/WhisperTranscriber.swift` · `qa: TRANSCRIBE-21`
 
 ## Encryption at rest (ENC)
