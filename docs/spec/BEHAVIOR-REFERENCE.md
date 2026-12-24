@@ -823,7 +823,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/Notifications/SessionNotifications.swift` · `qa: NOTIFY-04`
 - **NOT-024** When Regenerate is pressed and the current note was edited by hand, the app first asks "Replace your edited note?" with Regenerate and Cancel; an unedited generated note is replaced without asking.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-10`
-- **NOT-025** Edit opens a formatted editor for the note with a banner "Editing the <format> note. Regenerating asks before replacing your edits.", the format picker is locked and Regenerate is disabled while editing.
+- **NOT-025** Edit opens a formatted editor for the note with a banner "Editing the <format> note. Regenerating asks before replacing your edits.", the format picker is locked (except on My Notes, when a search result opens it over the editor) and Regenerate is disabled while editing.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/RichNoteEditor.swift` · `qa: NOTE-10`
 - **NOT-026** In the note editor, the Save button (⌘S) is enabled only when the edited text is non-blank and differs from what is saved (ignoring line-ending and surrounding whitespace differences); Cancel leaves the saved note untouched.
   `surface: ui` · `evidence: Sources/App/Services/NoteEditing.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-10`
