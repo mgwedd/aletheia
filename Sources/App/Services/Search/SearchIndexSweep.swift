@@ -207,5 +207,9 @@ enum SearchIndexSweep {
             let live = plan.live
             await index.perform { index.drop(sessionsNotIn: live) }
         }
+        while shouldContinue() && isBusy() {
+            try? await Task.sleep(nanoseconds: pollNanoseconds)
+        }
+        if shouldContinue() { await index.perform { index.compactIfNeeded() } }
     }
 }

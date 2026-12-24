@@ -191,6 +191,27 @@ enum OrphanAudioSweep {
         try? FileManager.default.removeItem(at: discardMarker(for: sessionID, stagingRoot: stagingRoot))
     }
 
+    /// Deletes what is staged or set aside for sessions that are being deleted
+    /// with their patient, so a later launch doesn't bring the audio back.
+    /// Returns false when any of it couldn't be removed.
+    static func removeStagedAudio(for sessionIDs: [UUID], stagingRoot: URL = Store.stagingDirectoryURL) -> Bool {
+        let fm = FileManager.default
+        let ids = Set(sessionIDs)
+        // A folder set aside twice is named "<session id>-<random id>".
+        let setAside = directories(in: quarantineDirectory(stagingRoot: stagingRoot)).filter { folder in
+            guard let id = UUID(uuidString: String(folder.lastPathComponent.prefix(36))) else { return false }
+            return ids.contains(id)
+        }
+        let staged = sessionIDs.map { Store.stagingDir(for: $0, in: stagingRoot) }.filter { fm.fileExists(atPath: $0.path) }
+        var removedAll = true
+        for folder in staged + setAside {
+            do { try fm.removeItem(at: folder) } catch { removedAll = false }
+        }
+        for id in sessionIDs { clearDiscardPending(for: id, stagingRoot: stagingRoot) }
+        if !setAside.isEmpty { NotificationCenter.default.post(name: .setAsideRecordingsMayHaveChanged, object: nil) }
+        return removedAll
+    }
+
     static func isDiscardPending(for sessionID: UUID, stagingRoot: URL = Store.stagingDirectoryURL) -> Bool {
         FileManager.default.fileExists(atPath: discardMarker(for: sessionID, stagingRoot: stagingRoot).path)
     }

@@ -154,6 +154,9 @@ struct AletheiaApp: App {
         let recorder = SessionRecorder()
         recorder.licenseRefusal = { [weak license] in license?.newWorkRefusal }
         appModel.newRecordingRefusal = { [weak recorder] in recorder?.newRecordingRefusal }
+        appModel.patientDeletionRefusal = { [weak recorder, weak transcription] patient, sessions in
+            PatientDeletionPolicy.refusal(for: patient, sessions: sessions, recorder: recorder, transcription: transcription)
+        }
         appModel.importsAudio = { [weak license] in
             #if DEBUG
             if FixtureMode.scenario?.testLicense == true { return true }

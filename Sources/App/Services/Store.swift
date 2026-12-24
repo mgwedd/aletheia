@@ -259,7 +259,7 @@ final class Store {
         let entries = try fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)
         var patients: [Patient] = []
         var unreadable: [UnreadableEntry] = []
-        for dir in entries {
+        for dir in entries where !Store.isBeingDeleted(dir) {
             let file = dir.appendingPathComponent("patient.json")
             let data: Data
             do {
@@ -372,41 +372,74 @@ final class Store {
         patientsDir.appendingPathComponent(patient.slug, isDirectory: true)
     }
 
-    /// Deletes a patient and all associated clinical data:
-    /// 1. Takes a safety snapshot of the SQLite database (`pre-delete-patient`) in `.backups/snapshots/`
-    /// 2. Purges all associated SQLite database rows (chat threads, comments, notes, session chats)
-    /// 3. Purges all search index entries for this patient
-    /// 4. Removes the patient directory and all of its session folders/files from disk
-    /// 5. Cleans up any recorded unreadable entries for this patient
-    func deletePatient(_ patient: Patient) throws {
-        var dir = patientDir(for: patient)
-        if !fileManager.fileExists(atPath: dir.path) {
-            if let entries = try? fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil) {
-                for candidate in entries {
-                    let file = candidate.appendingPathComponent("patient.json")
-                    if let data = try? protector.dataIfPresent(at: file),
-                       let decoded = try? JSONDecoder.aletheia.decode(Patient.self, from: data),
-                       decoded.id == patient.id {
-                        dir = candidate
-                        break
-                    }
-                }
+    // MARK: - Deleting a patient
+
+    /// Starts the name a patient's folder has from the moment it is taken out
+    /// of the list until its files are gone: ".deleting-<patient id>".
+    private static let deletingPrefix = ".deleting-"
+    /// One delete, or one finishing of an earlier one, at a time in the process.
+    private static let deletionLock = NSLock()
+    /// Patients deleted since launch: a chat answer still being written for one
+    /// of them must not be saved. Guarded by `deletionLock`.
+    private static var deletedPatients = Set<UUID>()
+
+    private static func isBeingDeleted(_ folder: URL) -> Bool {
+        folder.lastPathComponent.hasPrefix(deletingPrefix)
+    }
+
+    /// Whether the patient was deleted since launch and hasn't been put back.
+    /// Goes by the delete itself, so a folder that is only locked, unreadable
+    /// or on a disk that is away never counts as deleted.
+    private func wasDeleted(_ patient: Patient) -> Bool {
+        Store.deletionLock.lock()
+        defer { Store.deletionLock.unlock() }
+        return Store.deletedPatients.contains(patient.id)
+            && !fileManager.fileExists(atPath: patientDir(for: patient).path)
+    }
+
+    /// Deletes a patient and all associated clinical data. Checks first that
+    /// all of it can go, and then:
+    /// 1. Hides the patient's folder with one rename.
+    /// 2. Takes a safety snapshot of the SQLite database (`pre-delete-patient`) in `.backups/snapshots/`.
+    /// 3. Purges the patient's database rows (chat threads, comments, notes, session chats) in one transaction.
+    ///    This is the point of no return: until it commits, any failure puts the folder back and throws,
+    ///    and a crash is undone at the next launch (`finishInterruptedDeletions`).
+    /// 4. Purges the patient's search index entries and staged audio, then removes the folder.
+    ///
+    /// Returns false when the patient is deleted but some files couldn't be
+    /// removed yet: they stay hidden, and the next launch tries again.
+    @discardableResult
+    func deletePatient(_ patient: Patient, stagingRoot: URL = Store.stagingDirectoryURL) throws -> Bool {
+        Store.deletionLock.lock()
+        defer { Store.deletionLock.unlock() }
+        guard !protector.isLocked else { throw FileProtector.ProtectorError.locked }
+        let dir = try recordedFolder(of: patient)
+        // Without the database the patient's notes, comments and chats would stay in it for good.
+        guard let commentStore else { throw PatientDeletionError.databaseUnavailable }
+        guard canRemoveEverything(in: dir) else { throw PatientDeletionError.filesLocked }
+        // Those rows are found by session id, so every session's id has to be known.
+        let listing = try sessionListing(for: Store.locatedIn(dir, patient))
+        guard listing.unreadable.isEmpty else { throw PatientDeletionError.sessionUnreadable }
+        // Clears a note left by an earlier delete of the same patient, and shows the database takes writes.
+        guard commentStore.forgetPurge(patientID: patient.id) else { throw PatientDeletionError.databaseRefused }
+
+        let sessionIDs = listing.sessions.map(\.id)
+        let hidden = patientsDir.appendingPathComponent(Store.deletingPrefix + patient.id.uuidString, isDirectory: true)
+        try fileManager.moveItem(at: dir, to: hidden)
+        do {
+            guard DatabaseSnapshotManager(root: root).makeSnapshot(of: commentStore, reason: "pre-delete-patient") != nil else {
+                throw PatientDeletionError.snapshotFailed
             }
-        }
-        guard fileManager.fileExists(atPath: dir.path) else {
-            throw StoreError.patientNotFound
-        }
-
-        let sessions = (try? listSessions(for: patient)) ?? []
-        let sessionIDs = sessions.map(\.id)
-
-        // Pre-delete safety snapshot of database
-        if let commentStore {
-            DatabaseSnapshotManager(root: root).makeSnapshot(of: commentStore, reason: "pre-delete-patient")
+            guard commentStore.purgePatientRecords(patientID: patient.id, sessionIDs: sessionIDs) else {
+                throw PatientDeletionError.databaseRefused
+            }
+        } catch {
+            do { try fileManager.moveItem(at: hidden, to: dir) } catch { throw PatientDeletionError.notPutBack }
+            throw error
         }
 
-        // Purge database records
-        commentStore?.purgePatientRecords(patientID: patient.id, sessionIDs: sessionIDs)
+        Store.deletedPatients.insert(patient.id)
+        onAudit?(.phiDeleted, patient.id.uuidString, AuditDetail.patient)
 
         // Purge search index documents and session entries, now and again after
         // any save of this patient's text still queued for the index.
@@ -414,17 +447,108 @@ final class Store {
             let patientKey = patient.id.uuidString
             let sessionKeys = sessionIDs.map(\.uuidString)
             index.purgePatient(patientKey, sessions: sessionKeys)
-            index.async { index.purgePatient(patientKey, sessions: sessionKeys) }
+            index.async {
+                index.purgePatient(patientKey, sessions: sessionKeys)
+                index.compactIfNeeded()
+            }
             index.progress.forget(sessions: sessionKeys)
         }
-
-        // Remove patient directory and all session files from disk
-        try fileManager.removeItem(at: dir)
         TranscriptCompactor.clearCache()
 
         // Remove unreadable records cache entries matching this patient or its folder
         recordUnreadable([], replacing: { $0.patientId == patient.id || $0.folder.path.hasPrefix(dir.path) })
-        onAudit?(.phiDeleted, patient.id.uuidString, AuditDetail.patient)
+
+        guard removeFiles(in: hidden, sessionIDs: sessionIDs, stagingRoot: stagingRoot) else { return false }
+        commentStore.forgetPurge(patientID: patient.id)
+        return true
+    }
+
+    /// Settles deletes that an earlier run of the app didn't get to the end of.
+    /// When the patient's rows were purged, removes the files that are left.
+    /// When they weren't, nothing was deleted: puts the folder back in the
+    /// list. When the database can't say which, leaves everything as it is.
+    /// For the app to call when it opens the folder; other stores built over it
+    /// must not, or they could undo a delete under way.
+    func finishInterruptedDeletions(stagingRoot: URL = Store.stagingDirectoryURL) {
+        switch schemaCompatibility {
+        case .ok, .upgraded: break
+        case .needsNewerApp, .migrationFailed: return
+        }
+        guard let commentStore else { return }
+        Store.deletionLock.lock()
+        defer { Store.deletionLock.unlock() }
+        let folders = (try? fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)) ?? []
+        for hidden in folders where Store.isBeingDeleted(hidden) {
+            guard let id = UUID(uuidString: String(hidden.lastPathComponent.dropFirst(Store.deletingPrefix.count))),
+                  let purged = commentStore.isPurged(patientID: id) else { continue }
+            if purged {
+                if removeFiles(in: hidden, sessionIDs: sessionIDs(in: hidden), stagingRoot: stagingRoot) {
+                    commentStore.forgetPurge(patientID: id)
+                }
+            } else {
+                // Fails, leaving the hidden folder alone, when a folder with that name is there again.
+                try? fileManager.moveItem(at: hidden, to: patientsDir.appendingPathComponent(id.uuidString, isDirectory: true))
+            }
+        }
+    }
+
+    /// The folder whose `patient.json` holds this patient's id: the one they
+    /// were listed in, or another if it was renamed since.
+    private func recordedFolder(of patient: Patient) throws -> URL {
+        let expected = patientDir(for: patient)
+        do {
+            if try recordedPatientID(in: expected) == patient.id { return expected }
+        } catch {
+            throw PatientDeletionError.recordUnreadable
+        }
+        let folders = try fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)
+        for folder in folders where !Store.isBeingDeleted(folder) {
+            if let id = try? recordedPatientID(in: folder), id == patient.id { return folder }
+        }
+        throw StoreError.patientNotFound
+    }
+
+    /// The id in a folder's `patient.json`; nil when it has none.
+    private func recordedPatientID(in folder: URL) throws -> UUID? {
+        guard let data = try protector.dataIfPresent(at: folder.appendingPathComponent("patient.json")) else { return nil }
+        return try JSONDecoder.aletheia.decode(Patient.self, from: data).id
+    }
+
+    /// Whether everything in `folder` looks removable: nothing locked in
+    /// Finder, no folder that can't be read or changed. Asked before a delete
+    /// starts, because removing a folder stops at the first item it can't
+    /// remove, with the ones before it already gone.
+    private func canRemoveEverything(in folder: URL) -> Bool {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isUserImmutableKey, .isSystemImmutableKey]
+        var readAll = true
+        guard let walk = fileManager.enumerator(
+            at: folder, includingPropertiesForKeys: Array(keys), options: [],
+            errorHandler: { _, _ in
+                readAll = false
+                return false
+            }) else { return false }
+        for item in [folder] + walk.compactMap({ $0 as? URL }) {
+            guard let values = try? item.resourceValues(forKeys: keys) else { return false }
+            if values.isUserImmutable == true || values.isSystemImmutable == true { return false }
+            if values.isDirectory == true, !fileManager.isWritableFile(atPath: item.path) { return false }
+        }
+        return readAll
+    }
+
+    /// The ids of the sessions in a deleted patient's folder, as far as they can still be read.
+    private func sessionIDs(in folder: URL) -> [UUID] {
+        let entries = (try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return entries.compactMap { entry in
+            guard let data = try? Data(contentsOf: sessionMetadataURL(for: entry)) else { return nil }
+            return (try? JSONDecoder.aletheia.decode(SessionMetadata.self, from: data))?.id
+        }
+    }
+
+    /// Removes a deleted patient's staged audio and then their folder. The
+    /// folder goes last because it is what says which audio is theirs.
+    private func removeFiles(in folder: URL, sessionIDs: [UUID], stagingRoot: URL) -> Bool {
+        guard OrphanAudioSweep.removeStagedAudio(for: sessionIDs, stagingRoot: stagingRoot) else { return false }
+        return (try? fileManager.removeItem(at: folder)) != nil
     }
 
     // MARK: - Sessions
@@ -838,7 +962,7 @@ final class Store {
         var complete = true
         // A patient record sealed while locked is skipped silently by the listing, so count folders too.
         let folders = ((try? fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)) ?? [])
-            .filter { fileManager.fileExists(atPath: $0.appendingPathComponent("patient.json").path) }
+            .filter { !Store.isBeingDeleted($0) && fileManager.fileExists(atPath: $0.appendingPathComponent("patient.json").path) }
         if folders.count != listing.patients.count || !listing.unreadable.isEmpty { complete = false }
         var targets: [SearchIndexTarget] = []
         var live = Set<String>()
@@ -1404,8 +1528,10 @@ final class Store {
     }
 
     /// Throws `DatabaseWriteError` when the chat could not be written (database
-    /// unavailable, or the write was rejected) instead of dropping it silently.
+    /// unavailable, or the write was rejected) instead of dropping it silently,
+    /// and `StoreError.patientNotFound` when the patient was deleted meanwhile.
     func saveSessionChat(_ messages: [ChatMessage], for patient: Patient, session: SessionRecord) throws {
+        guard !wasDeleted(patient) else { throw StoreError.patientNotFound }
         guard let commentStore else { throw DatabaseWriteError.databaseUnavailable }
         guard commentStore.saveSessionChat(messages, sessionID: session.id) else { throw DatabaseWriteError.writeFailed }
     }
@@ -1477,8 +1603,10 @@ final class Store {
         return commentStore?.chatThreads(patientID: patient.id) ?? []
     }
 
-    /// Throws `DatabaseWriteError` when the thread could not be written.
+    /// Throws `DatabaseWriteError` when the thread could not be written, and
+    /// `StoreError.patientNotFound` when the patient was deleted meanwhile.
     func saveChatThread(_ thread: ChatThread, for patient: Patient) throws {
+        guard !wasDeleted(patient) else { throw StoreError.patientNotFound }
         guard let commentStore else { throw DatabaseWriteError.databaseUnavailable }
         guard commentStore.saveChatThread(thread, patientID: patient.id) else { throw DatabaseWriteError.writeFailed }
     }

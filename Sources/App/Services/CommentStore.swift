@@ -278,18 +278,32 @@ final class CommentStore {
 
     // MARK: - Patient purge
 
+    /// The kind of the record that says a patient's rows were purged. It holds
+    /// the patient's random id and nothing else, and goes once their files have.
+    private static let purgeKind = "patientPurge"
+
     /// Purges every database row associated with a patient (all chat threads
     /// owned by the patient, and all comments, notes, and session chats for the
-    /// patient's sessions).
+    /// patient's sessions) and records that it did (`isPurged`), in one
+    /// transaction. On failure returns false with every row still there.
     @discardableResult
     func purgePatientRecords(patientID: UUID, sessionIDs: [UUID]) -> Bool {
-        var ok = core.removeAll(ownerID: patientID)
-        for sessionID in sessionIDs {
-            if !core.removeAll(itemID: sessionID) {
-                ok = false
-            }
-        }
-        return ok
+        core.removeAll(
+            ownerID: patientID, itemIDs: sessionIDs,
+            recording: PersistedRecord(id: patientID.uuidString, kind: Self.purgeKind, payload: Data()))
+    }
+
+    /// Whether the patient's rows were purged and their files may still be
+    /// waiting to be removed; nil when the database couldn't be read.
+    func isPurged(patientID: UUID) -> Bool? {
+        core.contains(kind: Self.purgeKind, id: patientID.uuidString)
+    }
+
+    /// Drops the note that the patient's rows were purged. Returns false when
+    /// the database refused the write.
+    @discardableResult
+    func forgetPurge(patientID: UUID) -> Bool {
+        core.remove(kind: Self.purgeKind, id: patientID.uuidString)
     }
 
     // MARK: - Snapshot
