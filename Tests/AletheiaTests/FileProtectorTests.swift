@@ -133,6 +133,39 @@ final class FileProtectorTests: XCTestCase {
         XCTAssertTrue(leaked.isEmpty, "partial plaintext copy left behind: \(leaked)")
     }
 
+    /// Decrypting in place works beside the original: nothing goes through the
+    /// scratch folder, and a file that doesn't open leaves everything as it was.
+    func testOpenLargeFileInPlaceStaysInTheFolderAndCleansUpOnFailure() throws {
+        let scratch = url("scratch")
+        let savedRoot = PrivateStaging.root
+        PrivateStaging.root = scratch
+        defer { PrivateStaging.root = savedRoot }
+        let folder = url("session")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let original = Data((0..<9000).map { _ in UInt8.random(in: 0...255) })
+        let plain = url("plain.caf")
+        try original.write(to: plain)
+        let mic = folder.appendingPathComponent("mic.caf")
+        try ChunkedCipher.seal(fileAt: plain, to: mic, using: key, chunkSize: 4096)
+        let protector = FileProtector(key: key)
+
+        let sealed = try Data(contentsOf: mic)
+        var damaged = sealed
+        damaged[damaged.count - 1] ^= 0xFF
+        try damaged.write(to: mic)
+        XCTAssertThrowsError(try protector.verifyLargeFile(at: mic))
+        XCTAssertThrowsError(try protector.openLargeFileInPlace(at: mic))
+        XCTAssertEqual(try Data(contentsOf: mic), damaged)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["mic.caf"])
+
+        try sealed.write(to: mic)
+        XCTAssertNoThrow(try protector.verifyLargeFile(at: mic))
+        try protector.openLargeFileInPlace(at: mic)
+        XCTAssertEqual(try Data(contentsOf: mic), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["mic.caf"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: scratch.path), "no copy goes to the scratch folder")
+    }
+
     func testSuccessfulDecryptedCopyIsStillReturnedAsTemporary() throws {
         let original = Data((0..<3000).map { _ in UInt8.random(in: 0...255) })
         let plain = url("plain.caf")

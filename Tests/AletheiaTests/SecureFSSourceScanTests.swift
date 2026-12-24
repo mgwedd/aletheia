@@ -76,6 +76,14 @@ final class SecureFSSourceScanTests: XCTestCase {
         }
     }
 
+    /// A sealed recording reaches the disk before its caller deletes the original.
+    func testSealedRecordingsAreFlushed() throws {
+        let path = "Sources/App/Services/Crypto/ChunkedCipher.swift"
+        let text = try XCTUnwrap(try appSources().first { $0.path == path }?.text)
+        let seal = try XCTUnwrap(text.components(separatedBy: "static func open(").first)
+        XCTAssertTrue(seal.contains("try output.synchronize()"))
+    }
+
     func testScanFlagsRawCalls() {
         XCTAssertFalse(violations(in: "try data.write(to: url, options: .atomic)").isEmpty)
         XCTAssertFalse(violations(in: "try fm.createDirectory(at: dir, withIntermediateDirectories: true)").isEmpty)

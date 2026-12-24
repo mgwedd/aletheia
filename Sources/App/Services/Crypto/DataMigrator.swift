@@ -176,9 +176,7 @@ enum DataMigrator {
             if to.isEncrypting {
                 try to.sealLargeFileInPlace(at: url) // plaintext → sealed (no-op if already sealed)
             } else {
-                // sealed → plaintext: decrypt with `from`, replace the original.
-                let (readable, isTemp) = try from.decryptedCopyOfLargeFile(at: url)
-                if isTemp { _ = try FileManager.default.replaceItemAt(url, withItemAt: readable) }
+                try from.openLargeFileInPlace(at: url) // sealed → plaintext
             }
             result.converted += 1
         } catch {
