@@ -33,19 +33,58 @@ enum AudioImport {
     private static let chunkFrames: AVAudioFrameCount = 1 << 16
 
     /// Which picked file is which track. A file whose name mentions "call"
-    /// is the call track and the other the microphone; when the names don't
-    /// tell them apart, the first by name is the microphone.
+    /// is the call track and the other the microphone. When that doesn't tell
+    /// them apart ("Zoom call - client", "Zoom call - therapist"), who or what
+    /// the names mention does; failing that, the first by name is the
+    /// microphone.
     static func tracks(for sources: [URL]) throws -> (mic: URL, call: URL?) {
         switch sources.count {
         case 1: return (sources[0], nil)
         case 2:
             let named = sources.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-            let isCall = named.map { $0.deletingPathExtension().lastPathComponent.localizedCaseInsensitiveContains("call") }
-            if isCall[0] && !isCall[1] { return (named[1], named[0]) }
+            let names = named.map { $0.deletingPathExtension().lastPathComponent }
+            if isCallTrack(names[0], beside: names[1]) { return (named[1], named[0]) }
             return (named[0], named[1])
         case 0: throw AudioImportError.unreadable
         default: throw AudioImportError.tooManyFiles
         }
+    }
+
+    /// Whether `name` is the call track of the pair, by the first rule that
+    /// tells the two apart; false when none does.
+    private static func isCallTrack(_ name: String, beside other: String) -> Bool {
+        let isCall = name.localizedCaseInsensitiveContains("call")
+        if isCall != other.localizedCaseInsensitiveContains("call") { return isCall }
+
+        let person = speaker(namedIn: name)
+        let otherPerson = speaker(namedIn: other)
+        if person != otherPerson { return person == .client || otherPerson == .therapist }
+
+        let isMic = mentionsMicrophone(name)
+        if isMic != mentionsMicrophone(other) { return !isMic }
+        return false
+    }
+
+    private enum Speaker { case therapist, client }
+
+    /// The one person a file name mentions, or nil for neither or both.
+    private static func speaker(namedIn name: String) -> Speaker? {
+        let name = name.lowercased()
+        let isTherapist = letterRuns(in: name).contains("me")
+            || ["therapist", "clinician", "counselor", "counsellor"].contains { name.contains($0) }
+        let isClient = ["client", "patient"].contains { name.contains($0) }
+        if isTherapist == isClient { return nil }
+        return isTherapist ? .therapist : .client
+    }
+
+    private static func mentionsMicrophone(_ name: String) -> Bool {
+        let name = name.lowercased()
+        return name.contains("microphone") || letterRuns(in: name).contains("mic")
+    }
+
+    /// The words of `name`, so "me" doesn't match "meeting".
+    private static func letterRuns(in name: String) -> [String] {
+        name.components(separatedBy: CharacterSet.letters.inverted)
     }
 
     /// Converts each `(source, destination)` pair and seals it with `protector`.
