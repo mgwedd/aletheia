@@ -2346,6 +2346,10 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SpokenNotice.swift, Sources/App/Views/RecordingMenuBar.swift, Sources/App/Views/LicenseViews.swift` · `qa: MENUBAR-08`
 - **UX-026** VoiceOver calls the transcript "Transcript" and a drafted note "Progress note"; a comment's text offers a "Show Passage" action that does what clicking its card does; and each button on the license strip is reached by itself.
   `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift, Sources/App/Views/NoteReaderView.swift, Sources/App/Views/CommentsRailView.swift, Sources/App/Views/LicenseViews.swift` · `qa: COMMENT-04`
+- **UX-027** With Reduce Motion on, showing or hiding the sidebar, folding a side of the comments split, letting go of a divider and scrolling to a comment happen at once, without a slide.
+  `surface: ui` · `evidence: Sources/App/Views/LiveTimeline.swift, Sources/App/Views/LeadingPaneSplit.swift, Sources/App/Views/TranscriptSplitView.swift, Sources/App/Views/CommentsRailView.swift` · `qa: PATIENT-14`
+- **UX-028** VoiceOver can move the divider beside the patients sidebar, the session list and the Chats list: each up or down is a 20-pt step within its limits.
+  `surface: ui` · `evidence: Sources/App/Views/PaneDividerGrip.swift, Sources/App/Views/LeadingPaneSplit.swift` · `qa: PATIENT-13`
 
 ## Legal & consent (LEG)
 

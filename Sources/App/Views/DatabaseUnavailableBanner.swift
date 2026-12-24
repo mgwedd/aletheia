@@ -105,7 +105,7 @@ struct DatabaseUnavailableBanner: View {
                             .buttonStyle(.themed)
                     }
                     Button(showSteps ? "Hide Steps" : "Show Steps") {
-                        withAnimation(.easeOut(duration: 0.15)) { showSteps.toggle() }
+                        withAnimation(QuietUI.motion(.easeOut(duration: 0.15))) { showSteps.toggle() }
                     }
                     .buttonStyle(.themed)
                     if showDoctorButton {

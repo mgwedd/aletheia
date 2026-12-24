@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// A live clock for elapsed counters: redraws `content` every `interval`
@@ -32,4 +33,12 @@ enum QuietUI {
 
     /// Reduce Motion as the screen should honour it: always on in a fixture run.
     static func reducesMotion(_ systemSetting: Bool) -> Bool { systemSetting || isOn }
+
+    /// `animation` for something that slides or scrolls, or nil (at once) with
+    /// Reduce Motion. For `withAnimation` in a handler, read as it runs.
+    static func motion(
+        _ animation: Animation, reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    ) -> Animation? {
+        reducesMotion(reduceMotion) ? nil : animation
+    }
 }
