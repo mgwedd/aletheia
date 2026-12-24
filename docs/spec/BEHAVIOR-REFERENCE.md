@@ -879,7 +879,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/ExportButton.swift, Sources/App/Services/ExportFormat.swift` · `qa: EXPORT-10`
 - **NOT-054** A note PDF is US Letter with 54-point margins in a Georgia serif face, black on white, up to 2,000 pages, and is produced in memory with no print panel or temporary file.
   `surface: ui` · `evidence: Sources/App/Services/NotePDF.swift` · `qa: EXPORT-10`
-- **NOT-055** The Word export and the rich copy use the same styled text as the PDF, so headings and lists look the same in all three.
+- **NOT-055** The Word export and the rich copy use the same styled text as the PDF, so headings and lists look the same in all three. Numbered items keep the numbers they were written with, also when bullets, blank lines or a sentence come between them; a list written all in "1." counts up.
   `surface: ui` · `evidence: Sources/App/Services/NotePDF.swift, Sources/App/Services/RichClipboard.swift` · `qa: EXPORT-10`
 - **NOT-056** Exporting a whole session as Markdown produces "# <patient>", "**Date:**", "## Summary" and "## Transcript" sections, or "_No transcript or summary recorded for this session yet._" when both are empty.
   `surface: ui` · `evidence: Sources/App/Services/MarkdownExporter.swift` · `qa: EXPORT-11`

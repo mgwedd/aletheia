@@ -178,10 +178,10 @@ struct MarkdownMessageView: View {
                 }
             }
 
-        case let .numbered(items):
+        case let .numbered(items, start):
             VStack(alignment: .leading, spacing: style.listSpacing) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    listRow(marker: Text("\(index + 1)."), content: item)
+                    listRow(marker: Text(verbatim: "\(start + index)."), content: item)
                 }
             }
 
