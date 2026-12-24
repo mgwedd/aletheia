@@ -1633,7 +1633,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/CommentsRailView.swift` · `qa: COMMENT-03`
 - **CMT-013** When a comment's passage is highlighted in the transcript and the therapist clicks it, the matching card is focused and scrolled into view.
   `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift, Sources/App/Views/CommentsRailView.swift` · `qa: COMMENT-04`
-- **CMT-014** When a card is clicked, its passage in the transcript is scrolled to and flashed, every time, even when that card is already focused, unless the passage can no longer be found.
+- **CMT-014** When a card is clicked, its passage in the transcript is scrolled to and flashed, every time, even when that card is already focused, unless the passage can no longer be found; when the same words appear on several lines of an edited transcript, the one at the comment's time is used.
   `surface: ui` · `evidence: Sources/App/Views/CommentsRailView.swift, Sources/App/Services/TranscriptHighlighter.swift` · `qa: COMMENT-04`
 - **CMT-015** When Edit is pressed on a card, the body becomes an editor, Save (Return) is disabled for blank or unchanged text and trims what it stores, nothing is stored until Save, and Cancel (Esc) discards the draft.
   `surface: ui` · `evidence: Sources/App/Views/CommentsRailView.swift` · `qa: COMMENT-06`
