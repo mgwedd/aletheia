@@ -141,6 +141,7 @@ struct AletheiaApp: App {
         #endif
         _integrations = StateObject(wrappedValue: integrations)
         appModel.folderWillClose = { [weak integrations] in integrations?.chats.closeAll() }
+        integrations.noteReady.watchPatients(of: appModel)
         let license = LicenseState(settings: settings)
         _license = StateObject(wrappedValue: license)
         revocations = RevocationRefresher(settings: settings, license: license)
