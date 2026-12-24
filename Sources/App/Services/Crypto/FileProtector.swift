@@ -43,6 +43,20 @@ final class ProtectionKey: @unchecked Sendable {
 struct FileProtector: Sendable {
     private let keyReference: ProtectionKey?
     private let requiresKey: Bool
+    /// The folder was written by a newer version of Aletheia: records in it are
+    /// read as usual, and every write throws.
+    private(set) var isReadOnly = false
+
+    /// The same key, refusing writes (see `isReadOnly`).
+    var readOnly: FileProtector {
+        var copy = self
+        copy.isReadOnly = true
+        return copy
+    }
+
+    private func requireWritable() throws {
+        if isReadOnly { throw ProtectorError.folderNeedsNewerApp }
+    }
 
     init(key: SymmetricKey?) {
         keyReference = key.map(ProtectionKey.init)
@@ -73,6 +87,8 @@ struct FileProtector: Sendable {
     enum ProtectorError: LocalizedError, Equatable {
         case locked
         case sealFailed
+        /// The data folder was written by a newer version, so this one doesn't change it.
+        case folderNeedsNewerApp
 
         var errorDescription: String? {
             switch self {
@@ -80,6 +96,8 @@ struct FileProtector: Sendable {
                 return "This data is encrypted. Unlock it with your recovery passphrase to open it."
             case .sealFailed:
                 return "This data could not be encrypted, so it was not saved."
+            case .folderNeedsNewerApp:
+                return "This folder's data was created by a newer version of Aletheia. Update Aletheia to change anything in it."
             }
         }
     }
@@ -109,6 +127,7 @@ struct FileProtector: Sendable {
     /// Writes `data`, sealing it first when a key is held. The write is atomic
     /// and the file is owner-only (0600).
     func write(_ data: Data, to url: URL) throws {
+        try requireWritable()
         try SecureFS.write(seal(data), to: url)
     }
 
@@ -152,6 +171,7 @@ struct FileProtector: Sendable {
     /// session audio, where reading the whole recording into memory to use the
     /// one-shot cipher would be wasteful.
     func sealLargeFileInPlace(at url: URL) throws {
+        try requireWritable()
         if requiresKey && key == nil { throw ProtectorError.locked }
         guard let key else { return }
         guard FileManager.default.fileExists(atPath: url.path) else { return }
@@ -163,6 +183,7 @@ struct FileProtector: Sendable {
     /// Decrypts a sealed large file in place, the reverse of `sealLargeFileInPlace`.
     /// A no-op for a file that isn't sealed.
     func openLargeFileInPlace(at url: URL) throws {
+        try requireWritable()
         if requiresKey && key == nil { throw ProtectorError.locked }
         guard let key, ChunkedCipher.isEnvelope(fileAt: url) else { return }
         try replaceLargeFile(at: url) { try ChunkedCipher.open(fileAt: url, to: $0, using: key) }
@@ -197,6 +218,7 @@ struct FileProtector: Sendable {
     /// `src` to `dst`. When encrypted, seals `src` to a temporary file in `dst`'s
     /// directory and replaces or moves to `dst`.
     func sealLargeFile(from src: URL, to dst: URL) throws {
+        try requireWritable()
         if requiresKey && key == nil { throw ProtectorError.locked }
         guard FileManager.default.fileExists(atPath: src.path) else { return }
         let parent = dst.deletingLastPathComponent()

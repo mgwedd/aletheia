@@ -245,7 +245,7 @@ extension When {
     /// The session exported as PDF, Word and Markdown, each read back as text.
     func exportSession(_ visit: PatientSession) throws -> [ConsentInExport] {
         let store = try XCTUnwrap(app.appModel.store)
-        let markdown = store.exportSessionMarkdown(patient: latest(visit.patient), session: visit.session)
+        let markdown = try store.exportSessionMarkdown(patient: latest(visit.patient), session: visit.session)
         return try [ExportFormat.pdf, .word, .markdown].map { format in
             let data = try XCTUnwrap(ExportRenderer.data(for: format, document: ExportDocument(markdown: markdown)), "nothing rendered for \(format.title)")
             let url = app.root.deletingLastPathComponent().appendingPathComponent("consent-\(UUID().uuidString).\(format.fileExtension)")

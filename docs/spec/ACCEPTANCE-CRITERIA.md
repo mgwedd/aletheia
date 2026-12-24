@@ -40,6 +40,7 @@ Before you start: setup finished, a data folder chosen, and the disk encrypted w
 - **PATIENT-13** Drag the line between the patients sidebar and the page (a visible, easy-to-grab strip, as wide as every pane divider) → the sidebar widens or narrows with the drag, stopping between its narrowest and widest usable width; dragged far past its narrowest, it collapses, as **View > Hide Sidebar** does, and dragging from the window's left edge brings it back.
 - **PATIENT-14** Drag the sidebar's edge, or hide it with **View > Hide Sidebar** (⌃⌘S), then quit and reopen Aletheia → the sidebar comes back as it was left: showing the patients list at the width it was dragged to, or hidden until shown again.
 - **PATIENT-15** Delete a patient while one of their sessions is being recorded or transcribed → an "Unable to delete patient" alert asks you to stop the recording, or to wait for or cancel the transcription, and nothing is deleted.
+- **PATIENT-16** Click **Save changes** in the profile editor when the patient's folder can't be written to → "Unable to save changes" says why, and the editor stays open with everything you typed.
 
 ## 3. Start a session (SESSION)
 Before you start: a patient with no sessions.
@@ -244,6 +245,7 @@ Before you start: two patients with transcripts, notes and comments, one session
 - **EXPORT-11** Export a whole session from its header → the file holds the patient's name, date, Summary and Transcript.
 - **EXPORT-12** Pick a folder on a disk that isn't encrypted → a "This disk isn't encrypted" warning appears and nothing has been written to the folder.
 - **EXPORT-13** Click **Export psychotherapy notes…** for a patient with no psychotherapy notes or private comments → "No psychotherapy notes to export" appears before any confirmation or save panel, and nothing is written.
+- **EXPORT-14** Export all records when one saved note can't be read → the export finishes, the toast says 1 item couldn't be read, and the patient's "Read me.txt" names the session and the note, and says what an export never includes.
 
 ## 12. Lock and privacy shield (LOCK)
 Before you start: a Mac that can authenticate with Touch ID or a password.
@@ -285,10 +287,11 @@ Before you start: some patients and sessions in the data folder, and a copy of i
 - **BACKUP-03** Click **Show backups folder in Finder** → the hidden backups folder opens.
 - **BACKUP-04** Delete a patient and open the backups folder → a database snapshot taken just before is there.
 - **BACKUP-05** Open a data folder written by an older version → it opens and upgrades in place with patients and sessions intact.
-- **BACKUP-06** Open a data folder written by a newer version → an "Update Aletheia" alert appears and the files are left untouched.
+- **BACKUP-06** Open a data folder written by a newer version → an "Update Aletheia" alert appears and the files are left untouched; adding a patient or a session shows the alert again and saves nothing.
 - **BACKUP-07** Corrupt one patient.json in a data folder copy and open it → the sidebar says one record couldn't be read, everything else opens and the damaged file is unchanged.
 - **BACKUP-08** In a dev build with encryption on, click **Back up now** and pick another folder → an archive is written there and no session text is readable in it.
 - **BACKUP-09** Restore a backup archive on this Mac → it unlocks with Touch ID or your passphrase; on a new Mac, your recovery key unlocks it.
+- **BACKUP-10** Open a session while its database can't be opened, type in **My Notes** and ask a question, then fix the cause and click **Try again** → the private note and the conversation on file come back, with what you typed and asked after them, and nothing is replaced.
 
 ## 15. Settings (SETTINGS)
 Before you start: setup finished.

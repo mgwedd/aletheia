@@ -164,9 +164,14 @@ final class Store {
     init(root: URL, protector: FileProtector = .passthrough, commentStore: CommentStore? = nil, openDatabaseIfMissing: Bool = true, searchIndex: SearchIndex? = nil) {
         self.root = root
         self.searchIndex = searchIndex
-        self.protector = protector
         self.commentStore = commentStore ?? (openDatabaseIfMissing ? CommentStore(root: root, protector: protector) : nil)
-        self.schemaCompatibility = Store.reconcileSchema(at: root, protector: protector)
+        let compatibility = Store.reconcileSchema(at: root, protector: protector)
+        self.schemaCompatibility = compatibility
+        if case .needsNewerApp = compatibility {
+            self.protector = protector.readOnly
+        } else {
+            self.protector = protector
+        }
         self.commentStore?.onRecordDecodeFailure = { [weak self] in
             guard let self else { return }
             self.recordStoredDamage(folder: root, file: "Aletheia.sqlite", reason: .undecodable)
@@ -241,6 +246,18 @@ final class Store {
         if let data = try? encoder.encode(meta) {
             try? SecureFS.write(data, to: url)
         }
+    }
+
+    /// Whether a newer version of Aletheia wrote this folder. This one shows what is
+    /// in it and changes nothing: `protector` refuses every write, and what doesn't
+    /// go through it calls `requireNotFromNewerApp`.
+    private var isFromNewerApp: Bool {
+        if case .needsNewerApp = schemaCompatibility { return true }
+        return false
+    }
+
+    private func requireNotFromNewerApp() throws {
+        if isFromNewerApp { throw FileProtector.ProtectorError.folderNeedsNewerApp }
     }
 
     private var patientsDir: URL { root.appendingPathComponent("Patients", isDirectory: true) }
@@ -337,6 +354,7 @@ final class Store {
     }
 
     func createPatient(name: String) throws -> Patient {
+        try requireNotFromNewerApp()
         guard schemaCompatibility != .migrationFailed else { throw StoreError.patientFolderMigrationIncomplete }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw StoreError.blankPatientName }
         try SecureFS.createDirectory(at: patientsDir)
@@ -352,6 +370,7 @@ final class Store {
     }
 
     func save(_ patient: Patient) throws {
+        try requireNotFromNewerApp()
         guard schemaCompatibility != .migrationFailed else { throw StoreError.patientFolderMigrationIncomplete }
         let data = try JSONEncoder.aletheia.encode(patient)
         try SecureFS.createDirectory(at: patientDir(for: patient))
@@ -434,6 +453,7 @@ final class Store {
         Store.deletionLock.lock()
         defer { Store.deletionLock.unlock() }
         guard !protector.isLocked else { throw FileProtector.ProtectorError.locked }
+        try requireNotFromNewerApp()
         let dir = try recordedFolder(of: patient)
         // Without the database the patient's notes, comments and chats would stay in it for good.
         guard let commentStore else { throw PatientDeletionError.databaseUnavailable }
@@ -737,6 +757,7 @@ final class Store {
     }
 
     func createSession(for patient: Patient, on date: Date = Date()) throws -> SessionRecord {
+        try requireNotFromNewerApp()
         let dir = patientDir(for: patient)
         let dayString = dateFolderFormatter.string(from: date)
         // Build the folder, identity file included, under a hidden name and then
@@ -820,6 +841,7 @@ final class Store {
     }
 
     private func writeSessionMetadata(_ meta: SessionMetadata, to url: URL) throws {
+        try requireNotFromNewerApp()
         let data = try JSONEncoder.aletheia.encode(meta)
         try SecureFS.write(data, to: url)
     }
@@ -900,6 +922,7 @@ final class Store {
     /// Clearing up after a transcription passes `includingStaged: false`: audio
     /// still in the staging folder hasn't been in any transcript.
     func deleteRecordings(for patient: Patient, session: SessionRecord, includingStaged: Bool = true) throws {
+        try requireNotFromNewerApp()
         var failed = false
         var removed = false
         for url in [micRecordingURL(for: patient, session: session), callRecordingURL(for: patient, session: session)] {
@@ -1208,8 +1231,18 @@ final class Store {
     }
 
     func summary(for patient: Patient, session: SessionRecord) -> String? {
+        (try? readSummary(for: patient, session: session)) ?? nil
+    }
+
+    /// Like `summary(for:session:)`, but one that exists and can't be read throws
+    /// instead of reading as "no summary".
+    func readSummary(for patient: Patient, session: SessionRecord) throws -> String? {
         let url = sessionDir(for: patient, session: session).appendingPathComponent("summary.txt")
-        return (try? protector.stringIfPresent(at: url)) ?? nil
+        do { return try protector.stringIfPresent(at: url) } catch FileProtector.ProtectorError.locked {
+            throw FileProtector.ProtectorError.locked
+        } catch {
+            throw StoreError.noteUnreadable
+        }
     }
 
     func saveSummary(_ text: String, for patient: Patient, session: SessionRecord) throws {
@@ -1311,8 +1344,18 @@ final class Store {
     ///
     /// Read-only: never writes, so opening a session leaves its folder untouched.
     func note(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) -> String? {
+        (try? readNote(for: patient, session: session, format: format)) ?? nil
+    }
+
+    /// Like `note(for:session:format:)`, but a note that exists and can't be read
+    /// throws instead of reading as "no note".
+    func readNote(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws -> String? {
         let url = sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: format))
-        return (try? protector.stringIfPresent(at: url)) ?? nil
+        do { return try protector.stringIfPresent(at: url) } catch FileProtector.ProtectorError.locked {
+            throw FileProtector.ProtectorError.locked
+        } catch {
+            throw StoreError.noteUnreadable
+        }
     }
 
     /// Saves `text` as the session's note in `format`, and mirrors it to
@@ -1644,6 +1687,7 @@ final class Store {
     /// The note text at that moment is kept as the previous version first, then
     /// the signature record is removed, and the activity log records it.
     func reopenSignedNote(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws {
+        try requireNotFromNewerApp()
         guard try signatureRecord(for: patient, session: session, format: format) != nil else { return }
         let url = sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: format))
         let current: String?
@@ -1738,20 +1782,33 @@ final class Store {
         return commentStore?.sessionChat(sessionID: session.id) ?? []
     }
 
+    /// Like `loadSessionChat`, but throws when the conversation can't be read, so
+    /// empty means there is none.
+    func readSessionChat(for patient: Patient, session: SessionRecord) throws -> [ChatMessage] {
+        guard let commentStore else { throw DatabaseReadError.databaseUnavailable }
+        migrateLegacySessionChat(for: patient, session: session)
+        return try commentStore.readSessionChat(sessionID: session.id)
+    }
+
     /// Throws `DatabaseWriteError` when the chat could not be written (database
     /// unavailable, or the write was rejected) instead of dropping it silently,
     /// and `StoreError.patientNotFound` when the patient was deleted meanwhile.
-    func saveSessionChat(_ messages: [ChatMessage], for patient: Patient, session: SessionRecord) throws {
+    /// `previous` is the conversation the caller last read or saved: a stored one
+    /// that differs from it is kept, and the write is rejected.
+    func saveSessionChat(
+        _ messages: [ChatMessage], for patient: Patient, session: SessionRecord, replacing previous: [ChatMessage]? = nil
+    ) throws {
         guard !wasDeleted(patient) else { throw StoreError.patientNotFound }
         guard let commentStore else { throw DatabaseWriteError.databaseUnavailable }
-        guard commentStore.saveSessionChat(messages, sessionID: session.id) else { throw DatabaseWriteError.writeFailed }
+        guard commentStore.saveSessionChat(messages, sessionID: session.id, replacing: previous) else {
+            throw DatabaseWriteError.writeFailed
+        }
     }
 
     /// Empties a session's Ask conversation. Nothing happens (and nothing is
-    /// logged) when it has none. Throws `DatabaseWriteError` when it could not
-    /// be removed.
+    /// logged) when it has none. Throws when it could not be read or removed.
     func clearSessionChat(for patient: Patient, session: SessionRecord) throws {
-        guard !loadSessionChat(for: patient, session: session).isEmpty else { return }
+        guard try !readSessionChat(for: patient, session: session).isEmpty else { return }
         guard let commentStore else { throw DatabaseWriteError.databaseUnavailable }
         guard commentStore.saveSessionChat([], sessionID: session.id) else { throw DatabaseWriteError.writeFailed }
         onAudit?(.phiDeleted, session.id.uuidString, AuditDetail.sessionChat)
@@ -1761,9 +1818,11 @@ final class Store {
     /// file. Idempotent: once `chat.json` is gone there's nothing to import. The
     /// file is deleted only after its content is safely written to the DB, so an
     /// interrupted run re-imports rather than losing anything (the upsert is keyed
-    /// by session key). An empty `chat.json` is just retired.
+    /// by session key). Never replaces a conversation already in the database: the
+    /// file goes only once that one holds all of its messages. An empty `chat.json`
+    /// is just retired.
     private func migrateLegacySessionChat(for patient: Patient, session: SessionRecord) {
-        guard let commentStore else { return }
+        guard let commentStore, !isFromNewerApp else { return }
         let legacyFile = sessionDir(for: patient, session: session).appendingPathComponent("chat.json")
         guard fileManager.fileExists(atPath: legacyFile.path) else { return }
         guard let legacy = loadChat(at: legacyFile) else { return }
@@ -1771,7 +1830,12 @@ final class Store {
             try? fileManager.removeItem(at: legacyFile)
             return
         }
-        guard commentStore.saveSessionChat(legacy, sessionID: session.id) else { return }
+        guard let stored = try? commentStore.readSessionChat(sessionID: session.id) else { return }
+        if stored.isEmpty {
+            guard commentStore.saveSessionChat(legacy, sessionID: session.id, replacing: []) else { return }
+        } else if !Set(legacy.map(\.id)).isSubset(of: stored.map(\.id)) {
+            return
+        }
         try? fileManager.removeItem(at: legacyFile)
     }
 
@@ -1850,11 +1914,13 @@ final class Store {
 
     /// One-time move of a patient's file-based chat into SQLite, then removes the
     /// files so the data folder de-clutters. Idempotent: once the files are gone
-    /// there's nothing left to import. Source files are deleted only after their
-    /// content is safely written to the DB, so an interrupted run re-imports
-    /// rather than losing anything (the DB upsert is keyed by thread id).
+    /// there's nothing left to import. Each source file is deleted once its content
+    /// is safely in the DB, so an interrupted run re-imports rather than losing
+    /// anything. A thread the DB already has is never written over: it is this
+    /// file's, with whatever was added since. A file that can't be read is
+    /// reported and left in place.
     private func migrateLegacyChatThreads(for patient: Patient) {
-        guard let commentStore else { return }
+        guard let commentStore, !isFromNewerApp else { return }
         let threadsDir = chatThreadsDir(for: patient)
         let legacyChatFile = patientDir(for: patient).appendingPathComponent("patient_chat.json")
         let hasThreadFiles = fileManager.fileExists(atPath: threadsDir.path)
@@ -1866,10 +1932,10 @@ final class Store {
             let entries = (try? fileManager.contentsOfDirectory(at: threadsDir, includingPropertiesForKeys: nil)) ?? []
             var allImported = true
             for url in entries where url.pathExtension == "json" {
-                guard
-                    let data = (try? protector.dataIfPresent(at: url)) ?? nil,
-                    let thread = try? JSONDecoder.aletheia.decode(ChatThread.self, from: data),
-                    commentStore.saveChatThread(thread, patientID: patient.id)
+                guard let thread = legacyThread(at: url),
+                      let isStored = try? commentStore.hasChatThread(id: thread.id),
+                      isStored || commentStore.saveChatThread(thread, patientID: patient.id),
+                      (try? fileManager.removeItem(at: url)) != nil
                 else { allImported = false; continue }
             }
             if allImported { try? fileManager.removeItem(at: threadsDir) }
@@ -1890,6 +1956,21 @@ final class Store {
         // Retire the legacy single-thread file once its content is in the DB (or
         // it was already superseded by thread files).
         if hasLegacyChat { try? fileManager.removeItem(at: legacyChatFile) }
+    }
+
+    /// The thread in a legacy file; nil when it can't be read or decoded (it is
+    /// reported, and left in place).
+    private func legacyThread(at url: URL) -> ChatThread? {
+        do {
+            guard let data = try protector.dataIfPresent(at: url) else { return nil }
+            return try JSONDecoder.aletheia.decode(ChatThread.self, from: data)
+        } catch FileProtector.ProtectorError.locked {
+            return nil
+        } catch {
+            recordStoredDamage(folder: url.deletingLastPathComponent(), file: url.lastPathComponent,
+                               reason: error is DecodingError ? .undecodable : .notReadable)
+            return nil
+        }
     }
 
     private func saveChat(_ messages: [ChatMessage], at url: URL) throws {
@@ -2141,15 +2222,29 @@ final class Store {
         commentStore?.note(sessionID: session.id) ?? ""
     }
 
-    func exportSessionMarkdown(patient: Patient, session: SessionRecord) -> String {
-        var summary = summary(for: patient, session: session)
+    /// The two above for an export: they throw when the database isn't open, the
+    /// read fails or a record can't be opened, instead of reading as none.
+    func readComments(for session: SessionRecord) throws -> [SessionComment] {
+        guard let commentStore else { throw DatabaseReadError.databaseUnavailable }
+        return try commentStore.readComments(sessionID: session.id)
+    }
+
+    func readPsychotherapyNote(for session: SessionRecord) throws -> String {
+        guard let commentStore else { throw DatabaseReadError.databaseUnavailable }
+        return try commentStore.readNote(sessionID: session.id)
+    }
+
+    /// Throws when the transcript or the note exists but can't be read, so the file
+    /// never says a session has none when it does.
+    func exportSessionMarkdown(patient: Patient, session: SessionRecord) throws -> String {
+        var summary = try readSummary(for: patient, session: session)
         if let text = summary, !NoteEditing.normalized(text).isEmpty {
             summary = NoteLifecycle.stamped(text, status: signedStatus(ofText: text, patient: patient, session: session))
         }
         return MarkdownExporter.session(
             date: session.date,
             patientName: patient.name,
-            transcript: transcript(for: patient, session: session),
+            transcript: try readTranscript(for: patient, session: session),
             summary: summary,
             consent: consentExportLines(for: patient, session: session)
         )

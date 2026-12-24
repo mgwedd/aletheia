@@ -157,10 +157,7 @@ struct SessionDetailView: View {
         get { material.transcriptText }
         nonmutating set { material.transcriptText = newValue }
     }
-    private var sessionNote: String {
-        get { material.myNotes }
-        nonmutating set { material.myNotes = newValue }
-    }
+    private var sessionNote: String { material.myNotes }
     /// Every comment on the session: the transcript's, and those on each
     /// format's note.
     private var allComments: [SessionComment] {
@@ -210,10 +207,6 @@ struct SessionDetailView: View {
     /// Marks this view as the one attached to `editGuard`.
     @State private var guardOwner = UUID()
     @State private var editingInstructions = false
-    /// The note text as last read from / written to the store. `load()` assigns
-    /// `sessionNote` programmatically, which fires `onChange`; comparing against
-    /// this keeps that echo (and any no-op change) from being saved back.
-    @State private var persistedSessionNote: String = ""
     /// The passage currently selected in the transcript view (empty = just a
     /// caret), driving the floating comment button.
     @State private var transcriptSelection = ""
@@ -328,6 +321,9 @@ struct SessionDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+                .onChange(of: appModel.databaseState) { _, state in
+                    if state == .available { reloadFromDatabase() }
+                }
             actionBar
             UnderlineTabBar(tabs: Self.tabs, selection: $selectedTab)
                 .padding(.horizontal, 20)
@@ -864,7 +860,14 @@ struct SessionDetailView: View {
 
     private func saveSession(as format: ExportFormat) {
         guard let store = appModel.store else { return }
-        let document = ExportDocument(markdown: store.exportSessionMarkdown(patient: patient, session: session))
+        let document: ExportDocument
+        do {
+            document = ExportDocument(markdown: try store.exportSessionMarkdown(patient: patient, session: session))
+        } catch {
+            appModel.recordAudit(.exportFailed, subjectID: session.id.uuidString, detail: .exportedSession(format))
+            exportResult = .failed("This session's transcript or note couldn't be read, so nothing was exported.")
+            return
+        }
         let base = FileSaver.exportFileName(forPatientNamed: patient.name, String(session.folderName.prefix(10)))
         let outcome = ExportRenderer.save(document, as: format, baseName: base)
         if case .saved = outcome {
@@ -1381,11 +1384,7 @@ struct SessionDetailView: View {
                 label: NoteKind.psychotherapy.title
             )
             .padding([.horizontal, .bottom], 20)
-            .onChange(of: sessionNote) { _, newValue in
-                guard newValue != persistedSessionNote else { return }
-                persistedSessionNote = newValue
-                appModel.saveNote(sessionID: session.id, text: newValue)
-            }
+            .onChange(of: sessionNote) { _, _ in material.saveNotes(sessionID: session.id, in: appModel) }
         }
     }
 
@@ -2155,12 +2154,14 @@ struct SessionDetailView: View {
         }
         note.showSaved(for: shownFormat)
         chat.load()
-        if let commentStore = appModel.commentStore {
-            let storedNote = commentStore.note(sessionID: session.id)
-            persistedSessionNote = storedNote
-            sessionNote = storedNote
-            allComments = commentStore.comments(sessionID: session.id)
-        }
+        material.loadAnnotations(sessionID: session.id, from: appModel)
+    }
+
+    /// The database couldn't be opened when this screen loaded, and now it is open:
+    /// brings in the private note, the comments and the Ask conversation it holds.
+    private func reloadFromDatabase() {
+        material.loadAnnotations(sessionID: session.id, from: appModel)
+        chat.reload()
     }
 }
 

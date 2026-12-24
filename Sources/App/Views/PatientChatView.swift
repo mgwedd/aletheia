@@ -80,6 +80,10 @@ struct PatientChatView: View {
             .padding(.vertical, 14)
             .background(Theme.window.color)
             .themeDivider(.bottom)
+            // A database that couldn't be opened is open now: list the chats it holds.
+            .onChange(of: appModel.databaseState) { _, state in
+                if state == .available { chat.databaseOpened() }
+            }
 
             AIEngineBanner()
 

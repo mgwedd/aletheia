@@ -18,6 +18,9 @@ final class SessionChatModel: ObservableObject {
 
     var alert: (AIAlert) -> Void = { _ in }
 
+    /// The conversation as last read from, or saved to, the database. Every save says
+    /// it replaces this one, so a stored conversation this screen never read is kept.
+    private var stored: [ChatMessage] = []
     /// The answer the last run wrote, so a notice about it shows only under it.
     private var lastAnswerID: UUID?
     /// The conversation as it is saved if the run under way has to end before
@@ -51,17 +54,46 @@ final class SessionChatModel: ObservableObject {
     }
 
     /// Loads the saved conversation. One with a question under way is ahead of
-    /// what is saved, so it stays as it is.
+    /// what is saved, so it stays as it is, and so does one that can't be read.
     func load() {
-        guard !isSending, let store = appModel.store else { return }
-        messages = store.loadSessionChat(for: patient, session: session)
+        guard !isSending, let saved = try? appModel.store?.readSessionChat(for: patient, session: session) else { return }
+        stored = saved
+        messages = saved
     }
 
-    /// Saves the conversation as it now stands.
+    /// Reads the conversation again after a database that couldn't be opened opened
+    /// after all, keeping anything asked meanwhile. While an answer is being written
+    /// this waits for its save, which does the same.
+    func reload() {
+        guard !isSending, appModel != nil, let store = appModel.store,
+              let saved = try? store.readSessionChat(for: patient, session: session) else { return }
+        take(saved: saved)
+        if messages.map(\.id) != stored.map(\.id) { save() }
+    }
+
+    /// Puts the conversation the database holds before the messages it has never had.
+    private func take(saved: [ChatMessage]) {
+        let known = Set(stored.map(\.id)).union(saved.map(\.id))
+        messages = saved + messages.filter { !known.contains($0.id) }
+        stored = saved
+    }
+
+    /// Saves the conversation on screen. If the stored one turns out not to be the
+    /// one read here, it is brought in and both are saved.
     private func save() {
+        let patient = patient!
+        let session = session!
         appModel.attemptSave("chat") {
             guard let store = appModel.store else { throw DatabaseWriteError.databaseUnavailable }
-            try store.saveSessionChat(messages, for: patient, session: session)
+            do {
+                try store.saveSessionChat(messages, for: patient, session: session, replacing: stored)
+            } catch DatabaseWriteError.writeFailed {
+                let saved = try store.readSessionChat(for: patient, session: session)
+                guard saved.map(\.id) != stored.map(\.id) else { throw DatabaseWriteError.writeFailed }
+                take(saved: saved)
+                try store.saveSessionChat(messages, for: patient, session: session, replacing: stored)
+            }
+            stored = messages
         }
     }
 
@@ -105,8 +137,7 @@ final class SessionChatModel: ObservableObject {
         if let reply = MyNotesLookup.answer(question: question, notes: material.myNotes) {
             messages.append(userMessage)
             messages.append(ChatMessage(role: .assistant, text: reply, fromMyNotes: true))
-            let saved = messages
-            appModel.attemptSave("chat") { try store.saveSessionChat(saved, for: self.patient, session: self.session) }
+            save()
             return
         }
         // Past ChatMemory's budget, compact first so the answer still has the

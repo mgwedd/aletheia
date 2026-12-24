@@ -281,14 +281,19 @@ struct PatientDetailView: View {
         .disabled(sessions.isEmpty || exports.isRunning)
         .help(exports.isRunning
             ? "An export is already running"
-            : "Save every transcript and progress note as a zip of text files. Psychotherapy notes are not included. It's prepared in the background and you'll be told when it's ready.")
+            : "Save every transcript and progress note as a zip of text files. Clinical history, medications, AI conversations, private comments and psychotherapy notes are not included. It's prepared in the background and you'll be told when it's ready.")
     }
 
     private var psychotherapyExportButton: some View {
         Button {
             guard let store = appModel.store, !exports.isRunning else { return }
-            guard PsychotherapyExport.hasAnythingToExport(store: store, sessions: sessions) else {
-                showNothingToExport = true
+            do {
+                guard try PsychotherapyExport.hasAnythingToExport(store: store, sessions: sessions) else {
+                    showNothingToExport = true
+                    return
+                }
+            } catch {
+                errorMessage = error.localizedDescription
                 return
             }
             pendingExport = ExportConfirmation(
@@ -469,7 +474,7 @@ struct PatientDetailView: View {
             try PsychotherapyExport.write(
                 patientName: patient.name,
                 sessionCount: sessions.count,
-                loadEntry: { PsychotherapyExport.load(store: store, session: sessions[$0]) },
+                loadEntry: { try PsychotherapyExport.load(store: store, session: sessions[$0]) },
                 to: destination,
                 authorized: true,
                 progress: progress,
@@ -493,11 +498,13 @@ struct PatientDetailView: View {
         ) else { return }
         let patient = patient
         let sessions = sessions
+        let unreadableSessions = damagedSessions.count
         let model = appModel
         exports.start(
             patientName: patient.name,
             background: patient.notes,
             sessionCount: sessions.count,
+            unreadableSessions: unreadableSessions,
             load: { try ArchiveLoader.load(store: store, patient: patient, session: sessions[$0]) },
             destination: destination
         ) { outcome in

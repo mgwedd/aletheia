@@ -715,7 +715,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 
 - **DAT-001** When the data folder was written by an older version, opening it upgrades it in place and records the new version.
   `surface: background` · `evidence: Sources/App/Services/DataSchema.swift, Sources/App/Services/Persistence/SchemaMigrator.swift, Sources/App/Services/Store.swift` · `qa: BACKUP-05`
-- **DAT-002** When the data folder or database was written by a newer version, this version does not change it and an "Update Aletheia" alert tells the user to update before adding or changing anything.
+- **DAT-002** When the data folder or database was written by a newer version, this version does not change it and an "Update Aletheia" alert tells the user to update before adding or changing anything. The records can be read; saving, adding and deleting them, and turning encryption on or off, are refused, and adding a patient or a session shows the alert again. The activity log is still written.
   `surface: ui` · `evidence: Sources/App/Services/Store.swift, Sources/App/Views/RootView.swift, Sources/App/Services/DataSchema.swift` · `qa: BACKUP-06`
 - **DAT-003** When an upgrade changes patient folder names, patients and sessions keep their identity and a copy of the original patient and session information files is retained.
   `surface: background` · `evidence: Sources/App/Services/PatientFolderMigration.swift, Sources/App/Services/BackupLayout.swift` · `qa: BACKUP-05`
@@ -737,6 +737,12 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/PatientFolderMigration.swift` · `qa: BACKUP-05`
 - **DAT-012** When a patient is about to be deleted, a snapshot of the database is saved and only the newest 5 snapshots are kept.
   `surface: background` · `evidence: Sources/App/Services/Crypto/DatabaseSnapshotManager.swift, Sources/App/Services/Store.swift` · `qa: BACKUP-04`
+- **DAT-013** When a database that couldn't be opened opens after "Try again", an open session shows its private note, comments and Ask conversation again, and what was typed or asked meanwhile is saved after them. An open patient chat window with nothing on screen lists its chats.
+  `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/SessionAI/SessionInputs.swift, Sources/App/Services/SessionAI/SessionChatModel.swift` · `qa: BACKUP-10`
+- **DAT-014** When the stored private note or Ask conversation isn't the one a screen last read (the read failed, or it was changed in another window), saving from that screen never replaces it: the stored text is brought in and both are kept. A note or conversation that can't be read is never written over.
+  `surface: invariant` · `evidence: Sources/App/Services/Repositories/AnnotationRepository.swift, Sources/App/Services/Repositories/ChatRepository.swift` · `qa: BACKUP-10`
+- **DAT-015** When chats from the first versions are still in files, each is moved into the database once and its file removed. A chat the database already has is never replaced by its old file, and a file that can't be read is reported and left in place.
+  `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: BACKUP-05`
 
 ## Doctor and security posture (DOC)
 
@@ -1426,6 +1432,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: PATIENT-08`
 - **PAT-053** When a recording stops and its session's folder is gone (for example deleted in Finder), no new folder is made: the audio stays in private staging, the user is told, and the next launch adds it to the session if it is back or sets it aside.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/Services/OrphanAudioSweep.swift` · `qa: RECORD-11`
+- **PAT-054** When the profile editor's changes can't be saved, an "Unable to save changes" alert gives the reason and the editor stays open with what was typed.
+  `surface: ui` · `evidence: Sources/App/Views/PatientProfileEditor.swift, Sources/App/Services/AppModel.swift` · `qa: PATIENT-16`
 - **PAT-024** When a patient is stored on disk, their folder is named by the patient's UUID rather than the patient's name, with the details in patient.json inside it (sealed when encryption is on).
   `surface: invariant` · `evidence: Sources/App/Services/Store.swift, README.md, docs/DATA-SAFETY.md` · `qa: BACKUP-05`
 - **PAT-025** When an older install has patient folders named after the patient, they are migrated to UUID names after a JSON-only pre-image backup is kept; folders with an unreadable patient.json are skipped, a failed migration is rolled back, and a migration that cannot yet read sealed files waits and retries on the next open.
@@ -1450,7 +1458,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Services/Store.swift, Sources/App/Models/Patient.swift` · `qa: PATIENT-03`
 - **PAT-035** When a patient has no profile details, the profile card reads "Nothing recorded yet. Edit to add clinical history or notes; both are available to the AI." with an Edit button.
   `surface: ui` · `evidence: Sources/App/Views/PatientProfileCard.swift` · `qa: PATIENT-06`
-- **PAT-036** When the records export is built, clinical history and medications are not included; only the patient notes are.
+- **PAT-036** When the records export is built, clinical history and medications are not included; only the patient notes are. The Read me, the button's help and the caption in Settings say so.
   `surface: background` · `evidence: Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-06`
 - **PAT-037** When a patient is deleted, an audit entry of kind "recordDeleted" (detail "patient") is written, and the patient list and Spotlight index are refreshed.
   `surface: background` · `evidence: Sources/App/Services/AppModel.swift` · `qa: SECURITY-04`
@@ -1748,11 +1756,11 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 
 - **EXP-001** When the user chooses Export All Records and picks a destination, a folder named "Aletheia records YYYY-MM-DD" (with " (2)" and so on added if that name is already taken, ignoring letter case) appears there, holding one "<Patient> records" folder per patient.
   `surface: ui` · `evidence: Sources/App/Services/AllRecordsExport.swift, Sources/App/Views/SettingsView.swift` · `qa: EXPORT-01`
-- **EXP-002** When an all-records export is in progress, the folder is built under a hidden temporary name beside its final location and only takes its final name when every file is written, so the user never sees a half-finished "Aletheia records" folder.
+- **EXP-002** When an all-records export is in progress, the folder is built beside its final location under a visible name that says it is not done ("Aletheia records YYYY-MM-DD (incomplete) <id>"), and only takes its final name when every file is written.
   `surface: invariant` · `evidence: Sources/App/Services/AllRecordsExport.swift` · `qa: EXPORT-01`
-- **EXP-003** When the user cancels an all-records export, or it fails partway, the hidden temporary folder is removed and nothing is left behind in the chosen destination.
+- **EXP-003** When the user cancels an all-records export, or it fails partway, the "(incomplete)" folder is removed and nothing is left behind in the chosen destination.
   `surface: ui` · `evidence: Sources/App/Services/AllRecordsExport.swift, Sources/App/Services/ExportJobCenter.swift` · `qa: EXPORT-02`
-- **EXP-004** When an all-records export finishes, the top of the export folder holds a "Read me.txt" with the date, "Patients: N", "Sessions: N" and "Recordings: N", a line for unreadable patient records and a line for unreadable session records (each only when there are any), and a statement that the files are not encrypted by Aletheia.
+- **EXP-004** When an all-records export finishes, the top of the export folder holds a "Read me.txt" with the date, "Patients: N", "Sessions: N" and "Recordings: N", a line for unreadable patient records and a line for unreadable session records (each only when there are any), a line counting notes that couldn't be read, a line saying what is never included (clinical history, medications, AI conversations, private comments and psychotherapy notes), and a statement that the files are not encrypted by Aletheia.
   `surface: invariant` · `evidence: Sources/App/Services/AllRecordsExport.swift, PRIVACY.md` · `qa: EXPORT-06`
 - **EXP-005** When a patient has background information, their export folder contains "Patient notes.txt"; when the background is empty or only whitespace, that file is absent.
   `surface: invariant` · `evidence: Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-06`
@@ -1792,9 +1800,9 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/ExportResultAlert.swift, Sources/App/Services/FileSaver.swift` · `qa: EXPORT-10`
 - **EXP-023** When the store is locked, an all-records export refuses to start and the failure reads "This data is encrypted. Unlock it with your recovery passphrase to open it." instead of writing unreadable files.
   `surface: ui` · `evidence: Sources/App/Services/AllRecordsExport.swift, Sources/App/Services/ExportJobCenter.swift` · `qa: EXPORT-01`
-- **EXP-024** When the user quits during an export, the export is cancelled ("Cancelling") and the app waits up to 2.5 seconds for it to stop, leaving no destination file or folder; if it hasn't stopped by then, quit proceeds and a hidden ".partial-" staging folder may remain.
+- **EXP-024** When the user quits during an export, the export is cancelled ("Cancelling") and the app waits up to 2.5 seconds for it to stop, leaving no destination file or folder; if it hasn't stopped by then, quit proceeds and the "(incomplete)" folder may remain.
   `surface: background` · `evidence: Sources/App/Services/ExportJobCenter.swift` · `qa: EXPORT-02`
-- **EXP-025** Settings → Backups offers an "Export All Records…" button with a caption saying it copies every patient's notes, transcripts, kept recordings into ordinary files (private comments and psychotherapy notes are not included) that open without Aletheia and never need a license key.
+- **EXP-025** Settings → Backups offers an "Export All Records…" button with a caption saying it copies every patient's notes, transcripts, kept recordings into ordinary files (clinical history, medications, AI conversations, private comments and psychotherapy notes are not included) that open without Aletheia and never need a license key.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift, PRIVACY.md, SECURITY.md, README.md` · `qa: BACKUP-03`
 - **EXP-026** When a session has saved notes, its exported folder contains one "Note - <format name>.txt" per note, as plain text with Markdown formatting removed.
   `surface: invariant` · `evidence: Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-07`
@@ -1818,7 +1826,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Services/ZipArchive.swift, Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-09`
 - **EXP-036** When the one-patient zip is written, it is saved atomically, so cancelling leaves no zip file at the chosen location.
   `surface: invariant` · `evidence: Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-09`
-- **EXP-037** When a session's transcript exists but cannot be read, the export fails rather than silently leaving that transcript out.
+- **EXP-037** When a session's transcript exists but cannot be read, the export fails rather than silently leaving that transcript out. A single session's export also fails when its note can't be read.
   `surface: invariant` · `evidence: Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-09`
 - **EXP-038** When a single-file export cannot be saved, an "Export failed" alert shows "<file> couldn't be saved." with the reason and an OK button, and when the file cannot be built it reads "The <format> file couldn't be made."
   `surface: ui` · `evidence: Sources/App/Views/ExportResultAlert.swift, Sources/App/Services/FileSaver.swift, Sources/App/Services/ExportFormat.swift` · `qa: EXPORT-11`
@@ -1842,8 +1850,12 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: EXPORT-10`
 - **EXP-048** When an all-records export starts while another is running, the second request is ignored and the first continues.
   `surface: invariant` · `evidence: Sources/App/Services/ExportJobCenter.swift` · `qa: EXPORT-02`
-- **EXP-049** When the user clicks "Export psychotherapy notes…" and none of the patient's sessions has a psychotherapy note or private comment, an alert titled "No psychotherapy notes to export" says so before the authorization confirmation or save panel, and nothing is written or logged as a failed export. If the export fails for this reason anyway, the toast explains it in plain words.
+- **EXP-049** When the user clicks "Export psychotherapy notes…" and none of the patient's sessions has a psychotherapy note or private comment, an alert titled "No psychotherapy notes to export" says so before the authorization confirmation or save panel, and nothing is written or logged as a failed export. When the database isn't open or can't be read, it says that instead. If the export fails for this reason anyway, the toast explains it in plain words.
   `surface: ui` · `evidence: Sources/App/Views/PatientDetailView.swift, Sources/App/Services/PsychotherapyExport.swift` · `qa: EXPORT-13`
+- **EXP-050** When a saved note, or a psychotherapy note or private comment in its own export, can't be read, the rest is exported, the "Read me.txt" lists it under "Couldn't be read, so not included:" with its session, and the toast adds "N items couldn't be read and aren't included. See Read me.txt." One patient's zip also counts session records that couldn't be read.
+  `surface: ui` · `evidence: Sources/App/Services/PatientArchive.swift, Sources/App/Services/PsychotherapyExport.swift, Sources/App/Views/ExportStatusToast.swift` · `qa: EXPORT-14`
+- **EXP-051** When an all-records export starts, it removes from the chosen folder what an interrupted one left there: only folders with the app's own "Aletheia records YYYY-MM-DD (incomplete) <id>" name, or the hidden ".partial-<id>" name earlier versions used.
+  `surface: background` · `evidence: Sources/App/Services/AllRecordsExport.swift` · `qa: EXPORT-02`
 
 ## Network, privacy invariants & helper (NET)
 

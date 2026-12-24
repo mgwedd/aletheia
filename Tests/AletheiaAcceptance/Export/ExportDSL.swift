@@ -234,6 +234,15 @@ extension Given {
         try file.write(from: buffer)
     }
 
+    /// Makes the session's note in `format` impossible to read.
+    func noteCannotBeRead(_ name: String, of session: SessionToExport) throws {
+        let store = try XCTUnwrap(app.appModel.store)
+        let format = try XCTUnwrap(ProgressNoteFormat.allCases.first { $0.shortName == name }, "no note format \(name)")
+        let file = store.sessionDir(for: session.patient, session: session.record)
+            .appendingPathComponent(Store.noteFileName(for: format))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
+    }
+
     /// A destination folder name inside a fresh parent folder that this test owns.
     func newExportDestination(named name: String = "Aletheia records 2026-09-20") throws -> URL {
         let parent = app.root.deletingLastPathComponent()
@@ -322,7 +331,7 @@ extension When {
         let store = try XCTUnwrap(app.appModel.store)
         let sessions = try store.listSessions(for: patient)
         let before = app.probe.files().count
-        let goesOn = PsychotherapyExport.hasAnythingToExport(store: store, sessions: sessions)
+        let goesOn = try PsychotherapyExport.hasAnythingToExport(store: store, sessions: sessions)
         return PsychotherapyExportAsk(
             alertTitle: goesOn ? nil : PsychotherapyExport.nothingToExportTitle,
             goesOnToConfirmation: goesOn,
@@ -401,8 +410,8 @@ extension When {
         let store = try XCTUnwrap(app.appModel.store)
         let format = type.format
         let base = FileSaver.fileName(session.patient.name, session.day)
-        let data = try XCTUnwrap(ExportRenderer.data(
-            for: format, document: ExportDocument(markdown: store.exportSessionMarkdown(patient: session.patient, session: session.record))))
+        let markdown = try store.exportSessionMarkdown(patient: session.patient, session: session.record)
+        let data = try XCTUnwrap(ExportRenderer.data(for: format, document: ExportDocument(markdown: markdown)))
         let url = app.root.deletingLastPathComponent().appendingPathComponent("session-\(UUID().uuidString)-\(format.fileName(base))")
         try data.write(to: url)
         return SavedNoteFile(format: format, suggestedName: format.fileName(base), url: url, readBackText: Self.readBack(url, format: format))
@@ -451,6 +460,11 @@ extension Then where Subject == ExportRun {
 
 @MainActor
 extension Then where Subject == ExportToast {
+    func saysSomethingCouldntBeRead() {
+        expect(subject.summary?.contains(Copy.exportUnreadableItem) == true,
+               "expected the toast to say \(Copy.exportUnreadableItem), found \(subject.summary ?? "no summary")")
+    }
+
     func readsCounts(patients: Int, sessions: Int) {
         guard let summary = subject.summary else { return fail("expected a finished export, state is \(subject.state)") }
         let p = patients == 1 ? "1 patient" : "\(patients) patients"
@@ -518,6 +532,15 @@ extension Then where Subject == ExportedFolder {
 
     func hasPatientFolder(_ name: String) {
         expect(subject.children.contains(name), "expected a folder \"\(name)\", found \(subject.children)")
+    }
+}
+
+extension Then where Subject == ExportedFolder {
+    /// The folder's Read me names what couldn't be read, and what is left out on purpose.
+    func readMeNames(unreadable item: String) {
+        let text = subject.file(Copy.exportReadMe) ?? ""
+        expect(text.contains(Copy.exportUnreadableHeading) && text.contains(item), "expected the Read me to name \(item), it reads:\n\(text)")
+        expect(text.contains(Copy.exportLeftOutOnPurpose), "expected the Read me to say what is never included, it reads:\n\(text)")
     }
 }
 
