@@ -42,7 +42,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 
 - **REC-001** When the user presses Record Session on a session that has no transcript and no recording, recording starts and the session screen shows a Recording chip, a red dot and an elapsed timer.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift:384, Sources/App/Views/SessionDetailView.swift:448, Sources/App/Services/SessionRecorder.swift:233` · `qa: RECORD-01`
-- **REC-002** When the user chooses a patient in the menu bar panel and presses Start recording, a new session is created for that patient, recording begins, and the main window comes forward showing that patient.
+- **REC-002** When the user chooses a patient in the menu bar panel and presses Start recording, a new session is created for that patient, recording begins, and the main window comes forward showing that patient with the new session open.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:268-288, Sources/App/Services/AppModel.swift:548` · `qa: MENUBAR-03`
 - **REC-003** When a recording of this session is running, the main window's action bar shows a Stop Recording button, a Pause button and a timer with a red dot.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift:428` · `qa: RECORD-01`
@@ -184,7 +184,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:160` · `qa: MENUBAR-06`
 - **REC-072** When the menu bar panel is open and the app is unlocked, it offers Open Aletheia and Quit Aletheia and shows the AI engine status line; while locked it shows only "Aletheia is locked" and Unlock.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:76` · `qa: MENUBAR-02`
-- **REC-073** When a recording is running, the menu bar panel offers Show this session, which brings the main window forward on that patient.
+- **REC-073** When a recording is running, the menu bar panel offers Show this session, which brings the main window forward on that patient with the session open.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:68` · `qa: MENUBAR-04`
 - **REC-074** When a transcription is running, the menu bar panel shows its status line with a spinner.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:84` · `qa: MENUBAR-06`
@@ -647,6 +647,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/AppSettings.swift, Sources/App/Views/SettingsView.swift` · `qa: LOCK-13`
 - **LCK-029** When deleting a recording leaves any audio behind, including in the temporary audio folder, the app reports that it wasn't deleted instead of reporting success.
   `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: LOCK-14`
+- **LCK-030** When an encrypted folder locks with a patient's page open, unlocking comes back to that patient and the session that was open. Only their ids are held meanwhile, in memory.
+  `surface: ui` · `evidence: Sources/App/Services/PatientSelection.swift, Sources/App/Views/RootView.swift` · `qa: LOCK-15`
 
 ## Audit log (AUD)
 
@@ -887,7 +889,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Services/Integrations/Integrations.swift, README.md` · `qa: BUILD-07`
 - **NOT-059** The note progress status for long sessions advances through "Processing transcript · Reading section N of M", "Combining sections", "Writing summary", "Reading passages", "Writing the note", "Checking" and "Writing corrections", with elapsed time.
   `surface: ui` · `evidence: Sources/App/Models/NoteProgress.swift, Sources/App/Views/AIProgressView.swift` · `qa: NOTE-14`
-- **NOT-060** When the therapist picks a format in the Notes tab, that choice is remembered as the app-wide "Default progress note format" shown in Settings.
+- **NOT-060** When the therapist picks a format in the Notes tab, that choice is remembered as the app-wide "Default progress note format" shown in Settings. A search result or **Open Note** shows its own format for that session only and leaves the default alone.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/AppSettings.swift` · `qa: NOTE-01`
 - **NOT-061** When the session has no transcript, or while a note is being edited, Regenerate on an existing note is disabled.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-02`
@@ -921,7 +923,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift` · `qa: NOTE-20`
 - **NOT-082** While a note streams, its reader keeps the newest text in view; scrolling more than about two lines up from the end stops this until the reader is back within that distance, and each new note starts following again. When the note finishes, the open reader scrolls to its end.
   `surface: ui` · `evidence: Sources/App/Views/NoteFollow.swift, Sources/App/Views/NoteReaderView.swift` · `qa: NOTE-21`
-- **NOT-083** When a note finishes, the main window shows a "<format> note ready" notice in its lower-right corner with the patient and session date, **Dismiss** and **Open Note**, which selects the patient and opens the session's Notes tab on that format. The notice stays until dismissed, opened or replaced by the next note; VoiceOver hears its title only. The "Summary ready" notification is still posted as before.
+- **NOT-083** When a note finishes, the main window shows a "<format> note ready" notice in its lower-right corner with the patient and session date, **Dismiss** and **Open Note**, which selects the patient, opens the session's Notes tab on that format and clears a search that is showing. The notice stays until dismissed, opened or replaced by the next note; VoiceOver hears its title only. The "Summary ready" notification is still posted as before.
   `surface: ui` · `evidence: Sources/App/Services/SessionAI/NoteReadyCenter.swift, Sources/App/Views/NoteReadyToast.swift, Sources/App/Views/RootView.swift` · `qa: NOTE-22`
 - **NOT-084** With "Write the summary after recording" on, once a recording's transcript is saved the session's note is written in the chosen format at the note effort, after the session's summary if it needs one and before other sessions' summaries, saved as an unsigned AI draft, and "Summary ready" is posted through `PatientLabel` (no name or initials unless names are opted in and the app is unlocked). A session that already has a note in that format, or a signed note, is skipped.
   `surface: background` · `evidence: Sources/App/Services/SessionAI/AutoNoteDrafter.swift, Sources/App/Services/Digest/DigestScheduler.swift, Sources/App/Services/TranscriptionCoordinator.swift` · `qa: NOTE-23`
@@ -1386,7 +1388,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-06`
 - **PAT-037** When a patient is deleted, an audit entry of kind "recordDeleted" (detail "patient") is written, and the patient list and Spotlight index are refreshed.
   `surface: background` · `evidence: Sources/App/Services/AppModel.swift` · `qa: SECURITY-04`
-- **PAT-038** When the selected patient disappears (for example after deletion), the first remaining patient is selected, or the search home is shown when none is left.
+- **PAT-038** When the selected patient disappears (for example after deletion), the first remaining patient is selected, or the search home is shown when none is left. An encrypted folder locking is not a disappearance (LCK-030).
   `surface: ui` · `evidence: Sources/App/Views/RootView.swift` · `qa: PATIENT-08`
 - **PAT-039** When the patient folder upgrade has failed, adding or saving patients is refused with "The patient folder upgrade must finish before records can be changed. Reopen Aletheia after resolving the folder issue."
   `surface: invariant` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/PatientFolderMigration.swift` · `qa: BACKUP-06`
@@ -1441,9 +1443,9 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/AppNavigator.swift, Sources/App/Views/PatientDetailView.swift, Sources/App/Views/RootView.swift` · `qa: SEARCH-06`
 - **SES-018** When a session is opened from a link by folder name or by id, whichever the link carries is matched against the patient's sessions, and nothing happens if the session is not found.
   `surface: background` · `evidence: Sources/App/Services/AppNavigator.swift, Sources/App/Views/PatientDetailView.swift` · `qa: SEARCH-06`
-- **SES-019** When a search result opens a session, only that session opens at the match, and a session picked from the list afterwards does not.
+- **SES-019** When a search result opens a session, or **Open Note** opens one, only that session opens there (tab, note format, My Notes, comment or match), and a session picked from the list afterwards opens on its Transcript tab.
   `surface: invariant` · `evidence: Sources/App/Views/PatientDetailView.swift` · `qa: SEARCH-06`
-- **SES-020** When the menu-bar "Open Aletheia", "Show this session" (which opens the recording's patient), Unlock or start-recording actions are used, or Doctor's update check runs, the main window is unhidden, activated and reopened or raised; a successful unlock otherwise only hands focus to a visible window.
+- **SES-020** When the menu-bar "Open Aletheia", "Show this session" (which opens the recording's patient and session), Unlock or start-recording actions are used, or Doctor's update check runs, the main window is unhidden, activated and reopened or raised; a successful unlock otherwise only hands focus to a visible window.
   `surface: background` · `evidence: Sources/App/Services/MainWindow.swift, Sources/App/Services/AppLock.swift` · `qa: MENUBAR-03`
 - **SES-021** When the set-aside recordings warning strip's Review in Settings… is chosen, Settings opens on the Set-aside recordings page.
   `surface: ui` · `evidence: Sources/App/Views/RootView.swift:223, Sources/App/Services/AppNavigator.swift:111, Sources/App/Views/SettingsView.swift:176` · `qa: SESSION-04`
@@ -1901,7 +1903,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 
 ## OS integrations (OSI)
 
-- **OSI-001** When the app is unlocked and the user presses "Start recording" in the menu-bar item with a patient selected, a new session starts for that patient and the main window opens on that patient.
+- **OSI-001** When the app is unlocked and the user presses "Start recording" in the menu-bar item with a patient selected, a new session starts for that patient and the main window opens on that patient with the new session open.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift, Sources/App/Services/MenuBarContentPolicy.swift` · `qa: MENUBAR-03`
 - **OSI-002** When a recording is running, the menu-bar icon changes to a record symbol, to a pause symbol when paused, and is a waveform when idle.
   `surface: ui` · `evidence: Sources/App/AletheiaApp.swift` · `qa: MENUBAR-01`

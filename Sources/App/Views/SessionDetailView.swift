@@ -168,8 +168,11 @@ struct SessionDetailView: View {
     private var comments: [SessionComment] { allComments.filter { $0.format == nil } }
     /// The comments on the note shown for the chosen format.
     private var noteComments: [SessionComment] {
-        allComments.filter { $0.format == settings.progressNoteFormat }
+        allComments.filter { $0.format == shownFormat }
     }
+    /// The format the Notes tab shows: the one this session was opened at, else
+    /// the app-wide choice.
+    private var shownFormat: ProgressNoteFormat { note.openedFormat ?? settings.progressNoteFormat }
     private var summaryText: String {
         get { note.summaryText }
         nonmutating set { note.summaryText = newValue }
@@ -360,7 +363,7 @@ struct SessionDetailView: View {
                 showingMyNotes = true
             } else if let initialNoteFormat {
                 showingMyNotes = false
-                settings.progressNoteFormat = initialNoteFormat
+                note.openedFormat = initialNoteFormat
             }
             selectedTab = initialTab
 
@@ -403,7 +406,7 @@ struct SessionDetailView: View {
         // Each format keeps its own note, so the pane follows the picker. Here
         // rather than on the Notes pane so a change made while another tab (or
         // My Notes) is showing still swaps the note.
-        .onChange(of: settings.progressNoteFormat) { _, newFormat in
+        .onChange(of: shownFormat) { _, newFormat in
             note.showSaved(for: newFormat)
             // Note comments belong to one format.
             reloadNoteComments()
@@ -868,7 +871,7 @@ struct SessionDetailView: View {
     }
 
     private func saveNote(as format: ExportFormat) {
-        let noteFormat = settings.progressNoteFormat.shortName
+        let noteFormat = shownFormat.shortName
         let dateStr = String(session.folderName.prefix(10))
         let document = ExportDocument(
             title: patient.name,
@@ -878,9 +881,9 @@ struct SessionDetailView: View {
         let base = FileSaver.exportFileName(forPatientNamed: patient.name, dateStr, noteFormat)
         let outcome = ExportRenderer.save(document, as: format, baseName: base)
         if case .saved = outcome {
-            appModel.recordAudit(.recordExported, subjectID: session.id.uuidString, detail: .exportedNote(settings.progressNoteFormat, format))
+            appModel.recordAudit(.recordExported, subjectID: session.id.uuidString, detail: .exportedNote(shownFormat, format))
         } else if case .failed = outcome {
-            appModel.recordAudit(.exportFailed, subjectID: session.id.uuidString, detail: .exportedNote(settings.progressNoteFormat, format))
+            appModel.recordAudit(.exportFailed, subjectID: session.id.uuidString, detail: .exportedNote(shownFormat, format))
         }
         exportResult = outcome.shown
     }
@@ -1249,7 +1252,7 @@ struct SessionDetailView: View {
             showingMyNotes = true
         } else if let initialNoteFormat {
             showingMyNotes = false
-            settings.progressNoteFormat = initialNoteFormat
+            note.openedFormat = initialNoteFormat
             note.showSaved(for: initialNoteFormat)
             reloadNoteComments()
         }
@@ -1366,13 +1369,14 @@ struct SessionDetailView: View {
 
     private var notesPaneBinding: Binding<NotesPane> {
         Binding(
-            get: { showingMyNotes ? .mine : .format(settings.progressNoteFormat) },
+            get: { showingMyNotes ? .mine : .format(shownFormat) },
             set: { pane in
                 switch pane {
                 case .mine:
                     showingMyNotes = true
                 case .format(let format):
                     showingMyNotes = false
+                    note.openedFormat = nil
                     settings.progressNoteFormat = format
                     reloadNoteComments()
                 }
@@ -1479,7 +1483,7 @@ struct SessionDetailView: View {
                 noteWorkingRow
             } else if isEditingNote {
                 HStack(spacing: 8) {
-                    Label("Editing the \(settings.progressNoteFormat.shortName) note. Regenerating asks before replacing your edits.", systemImage: "pencil")
+                    Label("Editing the \(shownFormat.shortName) note. Regenerating asks before replacing your edits.", systemImage: "pencil")
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.muted.color)
                     Spacer()
@@ -1545,7 +1549,7 @@ struct SessionDetailView: View {
             }
         }
         .sheet(isPresented: $editingInstructions) {
-            let format = settings.progressNoteFormat
+            let format = shownFormat
             NoteInstructionsSheet(
                 format: format,
                 current: settings.noteInstructions[format.rawValue] ?? Prompts.defaultInstructions(for: format),
@@ -1560,7 +1564,7 @@ struct SessionDetailView: View {
             Button("Regenerate", role: .destructive) { note.generate() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("You edited this \(settings.progressNoteFormat.shortName) note. Regenerating replaces it; your edited version is kept and can be brought back with Restore Previous.")
+            Text("You edited this \(shownFormat.shortName) note. Regenerating replaces it; your edited version is kept and can be brought back with Restore Previous.")
         }
         .onChange(of: summaryText) { _, _ in showNoteComposer = false }
         .onChange(of: isEditingNote) { _, editing in if editing { showNoteComposer = false } }
@@ -1596,7 +1600,7 @@ struct SessionDetailView: View {
         let quote = notePendingQuote
         let body = noteInlineCommentBody.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !quote.isEmpty, !body.isEmpty else { return }
-        let format = settings.progressNoteFormat
+        let format = shownFormat
         let created = appModel.addComment(
             sessionID: session.id,
             quotedText: quote,
@@ -1684,7 +1688,7 @@ struct SessionDetailView: View {
     /// Depth for every format, effort for long sessions, and the per-format
     /// prompt. Changing depth or effort takes effect on the next Regenerate.
     private var noteDepthMenu: some View {
-        let format = settings.progressNoteFormat
+        let format = shownFormat
         let customized = settings.noteInstructions[format.rawValue] != nil
         return Menu {
             Picker(NoteWords.depthTitle, selection: $settings.noteDepth) {
@@ -1730,13 +1734,13 @@ struct SessionDetailView: View {
 
     /// No note in this format yet: say why, and offer the one action.
     private var emptyNoteCard: some View {
-        let format = settings.progressNoteFormat.shortName
+        let format = shownFormat.shortName
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
         return VStack(spacing: 12) {
             Image(systemName: "doc.text")
                 .font(.system(size: 22))
                 .foregroundStyle(Theme.muted.color)
-            Text(NoteWords.emptyTitle(format: settings.progressNoteFormat))
+            Text(NoteWords.emptyTitle(format: shownFormat))
                 .font(Theme.Typography.headline)
                 .foregroundStyle(Theme.text.color)
             Text(transcriptText.isEmpty
@@ -1750,7 +1754,7 @@ struct SessionDetailView: View {
                 note.requestGenerate()
             } label: {
                 HStack(spacing: 8) {
-                    Label(NoteWords.generateButton(format: settings.progressNoteFormat), systemImage: "sparkles")
+                    Label(NoteWords.generateButton(format: shownFormat), systemImage: "sparkles")
                     ShortcutHint(AppHotkey.generateNote, onAccent: true)
                 }
             }
@@ -2051,7 +2055,7 @@ struct SessionDetailView: View {
             appModel: appModel, integrations: integrations, settings: settings,
             patient: patient, session: session, material: material)
         chat.alert = showAlert
-        note.showSaved(for: settings.progressNoteFormat)
+        note.showSaved(for: shownFormat)
         chat.load()
         if let commentStore = appModel.commentStore {
             let storedNote = commentStore.note(sessionID: session.id)

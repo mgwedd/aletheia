@@ -248,6 +248,7 @@ Before you start: a Mac that can authenticate with Touch ID or a password.
 - **LOCK-12** Quit and reopen with the key kept, then unlock with Touch ID → patients appear with no passphrase asked, and none showed before.
 - **LOCK-13** On a fresh install, open **Settings** > **Security** → "Lock when Aletheia is hidden" is on; an install that turned it off keeps it off.
 - **LOCK-14** Delete a session's recording whose temporary audio folder can't be removed → the app says the recording wasn't deleted.
+- **LOCK-15** With an encrypted folder and a session open, let Aletheia lock, then unlock → the same patient and session are open again.
 
 ## 13. Encryption at rest (ENCRYPT)
 Before you start: a developer build, or a data folder that is already encrypted; Privacy & Security shows the encryption controls only then.

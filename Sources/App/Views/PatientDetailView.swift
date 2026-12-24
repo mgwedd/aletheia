@@ -35,13 +35,9 @@ struct PatientDetailView: View {
     /// Save / Discard / Cancel prompt is up.
     @State private var pendingSelection: SessionSelection?
     @State private var showUnsavedPrompt = false
-    @State private var sessionInitialTab: SessionTab = .transcript
-    @State private var sessionInitialNoteFormat: ProgressNoteFormat?
-    @State private var sessionInitialShowingMyNotes = false
-    @State private var sessionInitialFocusedCommentID: String?
-    /// The search match to flash, and the session it is in: only that session
-    /// is opened at it, not one picked from the list afterwards.
-    @State private var sessionInitialSearchFocus: (sessionID: UUID, focus: SearchMatchFocus)?
+    /// Where a search hit or a note-ready notice asked a session to open: only
+    /// that session opens there, not one picked from the list afterwards.
+    @State private var sessionTarget: SessionTarget?
     @State private var sessionNavigationToken = 0
     @Environment(\.openWindow) private var openWindow
     @EnvironmentObject private var exports: ExportJobCenter
@@ -99,6 +95,9 @@ struct PatientDetailView: View {
         // A transcription finishing changes which sessions have a transcript or
         // recording, even when it isn't the session currently on screen.
         .onChange(of: transcription.outcomes) { _, _ in refresh() }
+        .modifier(PatientPageUpdates(
+            recording: recorder.active, openSessionID: selectedSessionID,
+            onRecordingChanged: refresh, onOpenSessionChanged: noteOpenPage))
         .exportConfirmation($pendingExport, settings: settings)
         .dismissOnLock { pendingExport = nil }
         .alert(PsychotherapyExport.nothingToExportTitle, isPresented: $showNothingToExport) {
@@ -190,16 +189,17 @@ struct PatientDetailView: View {
     private var sessionPane: some View {
         Group {
             if let selectedSession {
+                let target = SessionTarget.request(sessionTarget, for: selectedSession.id)
                 SessionDetailView(
                     patient: patient,
                     session: selectedSession,
                     onSessionUpdated: refresh,
                     editGuard: editGuard,
-                    initialTab: sessionInitialTab,
-                    initialFocusedCommentID: sessionInitialFocusedCommentID,
-                    initialSearchFocus: sessionInitialSearchFocus?.sessionID == selectedSession.id ? sessionInitialSearchFocus?.focus : nil,
-                    initialNoteFormat: sessionInitialNoteFormat,
-                    initialShowingMyNotes: sessionInitialShowingMyNotes,
+                    initialTab: target?.initialTab ?? .transcript,
+                    initialFocusedCommentID: target?.initialFocusedCommentID,
+                    initialSearchFocus: target?.initialSearchFocus,
+                    initialNoteFormat: target?.initialNoteFormat,
+                    initialShowingMyNotes: target?.initialShowingMyNotes ?? false,
                     navigationToken: sessionNavigationToken,
                     onClose: { requestSelection(nil) }
                 )
@@ -227,6 +227,7 @@ struct PatientDetailView: View {
             get: { selectedSessionID },
             set: { newValue in
                 guard let newValue else { return }
+                sessionTarget = nil
                 requestSelection(newValue)
             }
         )
@@ -389,6 +390,13 @@ struct PatientDetailView: View {
         PatientSessionText.summary(count: sessions.count)
     }
 
+    /// Remembers which session is open, for coming back after a lock. Not while
+    /// the folder is locked, when the list only looks empty.
+    private func noteOpenPage() {
+        guard !appModel.isEncryptionEnabled || appModel.isEncryptionUnlocked else { return }
+        navigator.openPage = AppNavigator.OpenPage(patientID: patient.id, sessionID: selectedSessionID)
+    }
+
     private func refresh() {
         guard let store = appModel.store else { return }
         do {
@@ -410,20 +418,16 @@ struct PatientDetailView: View {
     private func openPendingSession() {
         guard let pending = navigator.pendingSession, pending.patientID == patient.id else { return }
         navigator.pendingSession = nil
-        let target = sessions.first { session in
-            if let id = pending.sessionID, session.id == id { return true }
-            if let folder = pending.sessionFolderName, session.folderName == folder { return true }
-            return false
-        }
-        guard let target else { return }
-        sessionInitialTab = pending.initialTab ?? .transcript
-        sessionInitialNoteFormat = pending.initialNoteFormat
-        sessionInitialShowingMyNotes = pending.initialShowingMyNotes
-        sessionInitialFocusedCommentID = pending.initialFocusedCommentID
-        sessionInitialSearchFocus = pending.initialSearchFocus.map { (sessionID: target.id, focus: $0) }
-        sessionNavigationToken += 1
-        if selectedSessionID != target.id {
-            requestSelection(target.id)
+        // One started from the menu bar may not be in the list yet.
+        if pending.target(in: sessions) == nil { refresh() }
+        guard let session = pending.target(in: sessions) else { return }
+        sessionTarget = SessionTarget(sessionID: session.id, request: pending)
+        // The open session moves to the target; any other reads it as it opens,
+        // so the one on screen stays put behind the unsaved-edits prompt.
+        if selectedSessionID == session.id {
+            sessionNavigationToken += 1
+        } else {
+            requestSelection(session.id)
         }
     }
 
@@ -500,6 +504,22 @@ struct PatientDetailView: View {
         } onFailed: {
             model.recordAudit(.exportFailed, subjectID: patient.id.uuidString, detail: "Patient records, zip")
         }
+    }
+}
+
+/// Changes from outside the patient page that it follows: a recording starting
+/// or ending (it may be in a session made from the menu bar), and which of its
+/// sessions is open.
+private struct PatientPageUpdates: ViewModifier {
+    let recording: SessionRecorder.ActiveRecording?
+    let openSessionID: UUID?
+    let onRecordingChanged: () -> Void
+    let onOpenSessionChanged: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: recording) { _, _ in onRecordingChanged() }
+            .onChange(of: openSessionID, initial: true) { _, _ in onOpenSessionChanged() }
     }
 }
 
