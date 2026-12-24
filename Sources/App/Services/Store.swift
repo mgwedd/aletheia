@@ -1349,6 +1349,40 @@ final class Store {
         return digest
     }
 
+    // MARK: - Notes finished after a lock
+
+    /// Fingerprint of the session's saved note in `format`, nil when it has none.
+    func noteTextFingerprint(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) -> String? {
+        guard let text = note(for: patient, session: session, format: format),
+              !NoteEditing.normalized(text).isEmpty else { return nil }
+        return NoteFreshness.fingerprint(of: text)
+    }
+
+    /// Saves a note that finished after its folder locked (`LockedNoteKeeper`).
+    /// Its session is found again by id, and the note is saved only if the one it
+    /// was to replace is still as it was when the run began: a note edited,
+    /// replaced or signed since is left alone. Throws when that can't be told.
+    func saveFinishedNote(_ note: FinishedNote) throws -> FinishedNote.Outcome {
+        let patient: Patient
+        let session: SessionRecord
+        switch lookUpSession(id: note.sessionID) {
+        case let .found(foundPatient, foundSession):
+            patient = foundPatient
+            session = foundSession
+        case .absent: return .sessionGone
+        case .unsure: throw StoreError.sessionNotFound
+        }
+        let format = note.format
+        if try signatureRecord(for: patient, session: session, format: format) != nil { return .noteChanged }
+        if noteEditState(for: patient, session: session, format: format) == .unreadable { throw StoreError.noteUnreadable }
+        guard noteTextFingerprint(for: patient, session: session, format: format) == note.replacing else { return .noteChanged }
+        try saveGeneratedNote(note.text, for: patient, session: session, format: format, coverage: note.coverage)
+        try protector.write(
+            try NoteFreshness.encode(fingerprint: note.transcriptFingerprint),
+            to: sessionDir(for: patient, session: session).appendingPathComponent(Store.noteMetaFileName(for: format)))
+        return .saved(patient, session)
+    }
+
     // MARK: - Editing generated notes
 
     private func noteSidecarURL(_ kind: NoteSidecar, patient: Patient, session: SessionRecord, format: ProgressNoteFormat) -> URL {

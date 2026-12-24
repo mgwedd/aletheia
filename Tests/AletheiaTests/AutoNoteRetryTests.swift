@@ -184,6 +184,26 @@ final class AutoNoteRetryTests: XCTestCase {
         XCTAssertEqual(scheduler.interruptedWork(), [], "nothing is owed once the setting is off")
     }
 
+    /// A note that ends just as its folder locks is written again after the
+    /// unlock, and that isn't a failed try.
+    func testANoteThatEndsAsTheFolderLocksIsWrittenAgain() async throws {
+        try encryption.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+        engine.add(.init(marker: nil, answer: .writesThenHolds("Client reports"), once: true))
+        scheduler.noteWanted(patient: patient, session: session)
+        try await wait("the note to be under way") { self.engine.heldCount == 1 }
+
+        encryption.lock()
+        engine.release()
+        try await wait("the run to end") { self.engine.finishedCount == 1 }
+        try await lookAgain()
+        XCTAssertEqual(scheduler.interruptedWork().map(\.tries), [0], "still owed, with no try counted")
+        XCTAssertEqual(integrations.lockedNotes.count, 0, "nothing of it is kept")
+
+        try encryption.unlock(passphrase: "test-passphrase-1")
+        try await wait("the note") { self.scheduler.evaluate(); return self.note != nil }
+        XCTAssertEqual(note?.contains("better week"), true)
+    }
+
     /// An encrypted folder that is locked says nothing about whether the note is
     /// still wanted, so it stays owed.
     func testALockedFolderKeepsTheNoteOwed() async throws {
