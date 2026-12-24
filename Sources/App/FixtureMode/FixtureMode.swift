@@ -313,7 +313,7 @@ struct FixtureSlowTranscriber: Transcribing {
 
     func transcribeSession(
         micURL: URL?, callURL: URL?, onProgress: @escaping (TranscriptionProgress) -> Void
-    ) async throws -> String {
+    ) async throws -> SessionTranscription {
         onProgress(TranscriptionProgress(stage: .transcribingMic, fraction: 0.1))
         while true {
             try await Task.sleep(nanoseconds: 500_000_000)
@@ -329,10 +329,15 @@ struct FixtureHeardTranscriber: Transcribing {
 
     func transcribeSession(
         micURL: URL?, callURL: URL?, onProgress: @escaping (TranscriptionProgress) -> Void
-    ) async throws -> String {
-        WhisperTranscriber.assemble(segments.map {
-            TranscribedLine(source: $0.speaker, startTime: $0.from, endTime: $0.to, text: $0.text)
-        })
+    ) async throws -> SessionTranscription {
+        let heard: (String) -> TrackResult = { speaker in
+            segments.contains { $0.speaker == speaker } ? .speech : .missing
+        }
+        return SessionTranscription(
+            text: WhisperTranscriber.assemble(segments.map {
+                TranscribedLine(source: $0.speaker, startTime: $0.from, endTime: $0.to, text: $0.text)
+            }),
+            mic: heard("You"), call: heard("Call audio"))
     }
 }
 

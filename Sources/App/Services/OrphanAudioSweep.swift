@@ -114,8 +114,11 @@ enum OrphanAudioSweep {
                 // A set-aside take never replaces a recording the session has since gained.
                 if recover(item, into: patient, session: session, store: store, protector: protector, overwrites: !isQuarantined) {
                     result.stagedSessionsRecovered += 1
+                    // What was just added hasn't been transcribed, so an earlier discard no longer applies.
+                    clearDiscardPending(for: session.id, stagingRoot: stagingRoot)
                     _ = try? audit?.record(.recordingRecovered, subjectID: session.id.uuidString, detail: "staged")
-                    if let ledger, queuesTranscription, !session.hasTranscript {
+                    // Not while part of the recording is still staged: the transcript would miss it.
+                    if let ledger, queuesTranscription, !session.hasTranscript, stagedAudio(in: item).isEmpty {
                         ledger.record([InterruptedWork(kind: .transcription, patientID: patient.id, sessionFolder: session.folderName)])
                     }
                 }
@@ -207,7 +210,7 @@ enum OrphanAudioSweep {
             }
             guard let (patient, session) = store.locateSession(id: id), session.hasTranscript else { continue }
             do {
-                try store.deleteRecordings(for: patient, session: session)
+                try store.deleteRecordings(for: patient, session: session, includingStaged: false)
                 try? FileManager.default.removeItem(at: marker)
                 count += 1
             } catch {
@@ -254,6 +257,38 @@ enum OrphanAudioSweep {
         }
         if !kept { try? fm.removeItem(at: item) }
         return recovered
+    }
+
+    private static func stagedAudio(in item: URL) -> [String] {
+        ["mic.caf", "call.caf"].filter {
+            FileManager.default.fileExists(atPath: item.appendingPathComponent($0).path)
+        }
+    }
+
+    /// Before a transcription: puts any part of `session`'s recording that is
+    /// still staged into its folder, so the transcript is made from all of it.
+    /// Returns false when some of it is still staged afterwards. Nothing is
+    /// moved when the session already has the same track, since that would
+    /// replace one take or mix two; the next launch sorts that out.
+    static func placeStagedAudio(
+        for patient: Patient,
+        session: SessionRecord,
+        store: Store,
+        protector: FileProtector,
+        audit: AuditLog? = nil,
+        stagingRoot: URL = Store.stagingDirectoryURL
+    ) -> Bool {
+        let item = Store.stagingDir(for: session.id, in: stagingRoot)
+        let staged = stagedAudio(in: item)
+        guard !staged.isEmpty else { return true }
+        let sessionDir = store.sessionDir(for: patient, session: session)
+        guard !staged.contains(where: {
+            FileManager.default.fileExists(atPath: sessionDir.appendingPathComponent($0).path)
+        }) else { return false }
+        if recover(item, into: patient, session: session, store: store, protector: protector, overwrites: false) {
+            _ = try? audit?.record(.recordingRecovered, subjectID: session.id.uuidString, detail: "staged")
+        }
+        return stagedAudio(in: item).isEmpty
     }
 
     /// Tries the set-aside recordings again (after switching data folder, or

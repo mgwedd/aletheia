@@ -13,9 +13,10 @@ import Foundation
 /// encryption is later turned off, the opt-in stops taking effect and audio is
 /// discarded on the next transcription rather than being left in the clear.
 ///
-/// One exception overrides all of the above: a **blank transcript** (empty or
-/// whitespace-only — e.g. Whisper returned nothing) keeps the audio, since the
-/// recording may be the only copy of the session. See `decision(...)`.
+/// Two exceptions override all of the above, since the recording may then be the
+/// only copy of what was said: a **blank transcript** (empty or whitespace-only
+/// — e.g. Whisper returned nothing), and a **call recording with sound but no
+/// speech found in it**. Both keep the audio. See `decision(...)`.
 ///
 /// Pure and free of any I/O so the decision is unit-testable without a store,
 /// a filesystem, or an `EncryptionManager`.
@@ -44,6 +45,9 @@ enum AudioRetentionDecision: Equatable {
     /// The transcript came back blank, so the recording may be the only copy of
     /// what was said: keep it regardless of the opt-in.
     case keepBecauseTranscriptBlank
+    /// The call recording has audible sound but gave no lines, so the client's
+    /// side may exist only there: keep it regardless of the opt-in.
+    case keepBecauseCallNotTranscribed
 }
 
 extension AudioRetentionPolicy {
@@ -57,10 +61,15 @@ extension AudioRetentionPolicy {
     /// The full post-transcription decision. A blank transcript always keeps the
     /// audio (even when the user hasn't opted in and even when encryption is
     /// off — plaintext audio may then remain on disk, the deliberate trade-off
-    /// against silently destroying the only copy). Otherwise the existing
-    /// opt-in + encryption rule applies unchanged.
-    static func decision(optedIn: Bool, encryptionEnabled: Bool, transcript: String) -> AudioRetentionDecision {
+    /// against silently destroying the only copy). So does a call recording
+    /// whose sound yielded no speech. A missing or silent call recording has
+    /// nothing more to give, so then, as otherwise, the existing opt-in +
+    /// encryption rule applies unchanged.
+    static func decision(
+        optedIn: Bool, encryptionEnabled: Bool, transcript: String, call: TrackResult = .speech
+    ) -> AudioRetentionDecision {
         if isBlankTranscript(transcript) { return .keepBecauseTranscriptBlank }
+        if call == .noSpeech { return .keepBecauseCallNotTranscribed }
         return keepsAudio(optedIn: optedIn, encryptionEnabled: encryptionEnabled) ? .keep : .discard
     }
 
@@ -70,9 +79,25 @@ extension AudioRetentionPolicy {
     static func blankTranscriptNotice(encryptionEnabled: Bool) -> String {
         var message = "No speech was detected, so the recording was kept. "
             + "Tap Transcribe to try again, or delete the recording files (mic.caf / call.caf in this session's folder) if you don't need them."
-        if !encryptionEnabled {
-            message += " At-rest encryption is off, so the kept recording is not encrypted."
-        }
+        message += keptInTheClearCaveat(encryptionEnabled: encryptionEnabled)
         return message
+    }
+
+    /// The dismissible notice for a transcript made from the microphone alone,
+    /// or nil when the call was transcribed too (or was the only side heard).
+    /// Not an alert: a session held in person has no call side by design.
+    static func oneSidedNotice(for heard: SessionTranscription, encryptionEnabled: Bool) -> String? {
+        guard heard.hasOnlyTheMicrophone else { return nil }
+        guard heard.call == .noSpeech else {
+            return "Only your microphone was recorded, so every line is labeled You. "
+                + "If this was a call, the other person's words may be missing or under You."
+        }
+        return "No speech was found in the call audio, so every line is labeled You. The recording was kept. "
+            + "Tap Transcribe to try again, or delete the recording files (mic.caf / call.caf in this session's folder) if you don't need them."
+            + keptInTheClearCaveat(encryptionEnabled: encryptionEnabled)
+    }
+
+    private static func keptInTheClearCaveat(encryptionEnabled: Bool) -> String {
+        encryptionEnabled ? "" : " At-rest encryption is off, so the kept recording is not encrypted."
     }
 }

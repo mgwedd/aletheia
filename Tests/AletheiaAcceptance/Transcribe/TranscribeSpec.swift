@@ -286,4 +286,50 @@ final class TranscribeSpec: AcceptanceCase {
         then(reading).says("So you keep waking up at three", once: "You")
         then(reading).neverHas(work, from: "You")
     }
+
+    func test_TRANSCRIBE_22() async throws {
+        let desk = try given.transcriptionDesk(speechModel: .ready)
+        let session = try desk.recordSession(of: try await given.patient(named: "Jane Doe"))
+        desk.modelWillHearOnlyTheMicrophone([(5, "How have you been sleeping?")], callRecording: .silent)
+
+        let result = try await desk.transcribe(session)
+
+        then(result).finishedOneSided(saying: Copy.onlyYourMicrophone, Copy.everyLineIsYou)
+        then(result).savedATranscript()
+        then(result).sentNotification(titled: Copy.onlyMicrophoneTranscribed)
+        then(result).sentNoNotification(titled: Copy.transcriptReady)
+    }
+
+    func test_TRANSCRIBE_23() async throws {
+        let desk = try given.transcriptionDesk(speechModel: .ready)
+        let session = try desk.recordSession(of: try await given.patient(named: "Jane Doe"))
+        desk.modelWillHearOnlyTheMicrophone([(5, "How have you been sleeping?")], callRecording: .soundWithoutSpeech)
+
+        let result = try await desk.transcribe(session)
+
+        then(result).finishedOneSided(
+            saying: Copy.noSpeechInCallAudio, Copy.theRecordingWasKept, Copy.encryptionIsOffNotice)
+        then(result).savedATranscript()
+        then(result).keptTheRecording()
+    }
+
+    func test_TRANSCRIBE_24() async throws {
+        let desk = try given.transcriptionDesk(speechModel: .ready)
+        let session = try desk.recordSession(of: try await given.patient(named: "Jane Doe"))
+        try desk.onlyTheMicrophoneWasSaved(for: session)
+
+        let refused = try await desk.transcribeWhileTheSessionFolderIsReadOnly(session)
+
+        then(refused).failedWith(reasonContaining: Copy.partNotSaved)
+        then(refused).leftNoTranscript()
+        then(refused).keptTheRecording()
+        then(desk).callRecordingStillWaits(for: session)
+
+        desk.modelWillHear(intake)
+        let result = try await desk.transcribe(session)
+
+        then(result).finishedNormally()
+        then(result).savedATranscript()
+        then(desk).callRecordingNoLongerWaits(for: session)
+    }
 }

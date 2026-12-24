@@ -5,6 +5,8 @@ extension Copy {
     static let transcriptTab = "Transcript"
     static let importAudio = "Import Audio…"
     static let callAudio = "Call audio"
+    static let onlyYourMicrophone = "Only your microphone was recorded"
+    static let dismissNotice = "Dismiss"
 }
 
 /// The transcript tab on screen.

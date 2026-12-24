@@ -41,6 +41,23 @@ final class AudioResamplerTests: XCTestCase {
         XCTAssertThrowsError(try AudioResampler.loadWhisperSamples(from: fakeURL))
     }
 
+    /// A recording too long to hold in memory must not read as an empty one.
+    func testARecordingThatCannotBeHeldInMemoryThrows() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("test-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1600))
+        buffer.frameLength = 1600
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            try file.write(from: buffer)
+        }
+
+        XCTAssertThrowsError(try AudioResampler.loadWhisperSamples(from: url, makeBuffer: { _, _ in nil })) {
+            XCTAssertTrue($0 is AudioResamplerError, "got \($0)")
+        }
+    }
+
     // MARK: - Windowed silence
 
     private func sine(seconds: Double, amplitude: Float, rate: Double = 16000) -> [Float] {

@@ -83,6 +83,49 @@ final class AudioRetentionPolicyTests: XCTestCase {
         }
     }
 
+    // MARK: One-sided transcripts
+
+    func testCallSoundWithoutSpeechAlwaysKeepsTheAudio() {
+        for optedIn in [true, false] {
+            for encrypted in [true, false] {
+                XCTAssertEqual(
+                    AudioRetentionPolicy.decision(
+                        optedIn: optedIn, encryptionEnabled: encrypted, transcript: "[00:00] You: hi", call: .noSpeech),
+                    .keepBecauseCallNotTranscribed,
+                    "optedIn=\(optedIn) encrypted=\(encrypted)")
+            }
+        }
+    }
+
+    func testAMissingOrSilentCallKeepsTheUsualRule() {
+        for call in [TrackResult.missing, .silent, .speech] {
+            XCTAssertEqual(
+                AudioRetentionPolicy.decision(optedIn: false, encryptionEnabled: false, transcript: "words", call: call),
+                .discard)
+            XCTAssertEqual(
+                AudioRetentionPolicy.decision(optedIn: true, encryptionEnabled: true, transcript: "words", call: call),
+                .keep)
+        }
+    }
+
+    func testOneSidedNoticeOnlyWhenTheMicrophoneSpokeAlone() throws {
+        func notice(_ mic: TrackResult, _ call: TrackResult, encrypted: Bool = true) -> String? {
+            AudioRetentionPolicy.oneSidedNotice(
+                for: SessionTranscription(text: "words", mic: mic, call: call), encryptionEnabled: encrypted)
+        }
+        XCTAssertNil(notice(.speech, .speech))
+        XCTAssertNil(notice(.silent, .speech))
+        for call in [TrackResult.missing, .silent] {
+            let text = try XCTUnwrap(notice(.speech, call, encrypted: false))
+            XCTAssertTrue(text.contains("Only your microphone was recorded"), text)
+            XCTAssertFalse(text.contains("kept"), "that recording is not kept: \(text)")
+        }
+        let kept = try XCTUnwrap(notice(.speech, .noSpeech))
+        XCTAssertTrue(kept.contains("The recording was kept"), kept)
+        XCTAssertFalse(kept.contains("not encrypted"), kept)
+        XCTAssertTrue(try XCTUnwrap(notice(.speech, .noSpeech, encrypted: false)).contains("not encrypted"))
+    }
+
     func testBlankTranscriptNoticeExplainsAndSuggestsNextSteps() {
         let encrypted = AudioRetentionPolicy.blankTranscriptNotice(encryptionEnabled: true)
         XCTAssertTrue(encrypted.contains("No speech was detected, so the recording was kept"))
