@@ -43,6 +43,14 @@ final class TranscribeUITests: AcceptanceCase {
         then(transcript).says("Take your time, there's no rush", once: "You")
         then(transcript).says("So you keep waking up at three", once: "You")
     }
+
+    func test_TRANSCRIBE_25_transcribingAgainAsksBeforeReplacingTheTranscript() {
+        given.aTranscribedSessionWithItsRecording()
+
+        let transcript = when.pressTranscribe()
+
+        then(transcript).asksBeforeReplacing()
+    }
 }
 
 extension Then where Subject == String {

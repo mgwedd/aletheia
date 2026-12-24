@@ -286,4 +286,14 @@ final class TranscribeSpec: AcceptanceCase {
         then(reading).says("So you keep waking up at three", once: "You")
         then(reading).neverHas(work, from: "You")
     }
+
+    func test_TRANSCRIBE_25() async throws {
+        let desk = try given.transcriptionDesk(speechModel: .ready)
+        let session = try desk.recordSession(of: try await given.patient(named: "Jane Doe"))
+        then(try desk.asksBeforeTranscribing(session)).startsWithoutAsking()
+
+        try desk.alreadyTranscribed(session, as: "[00:05] You: Corrected by hand")
+
+        then(try desk.asksBeforeTranscribing(session)).asksToReplaceTheTranscript()
+    }
 }

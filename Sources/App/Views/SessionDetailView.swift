@@ -200,6 +200,7 @@ struct SessionDetailView: View {
     /// changed" sync below replace it.
     @State private var restoredDraft = false
     @State private var showDiscardConfirm = false
+    @State private var confirmingReplaceTranscript = false
     @State private var editingInstructions = false
     /// The note text as last read from / written to the store. `load()` assigns
     /// `sessionNote` programmatically, which fires `onChange`; comparing against
@@ -587,6 +588,12 @@ struct SessionDetailView: View {
         .background(Theme.panel.color)
         .themeDivider(.top)
         .themeDivider(.bottom)
+        .confirmationDialog(SessionActionPolicy.replaceTranscriptTitle, isPresented: $confirmingReplaceTranscript, titleVisibility: .visible) {
+            Button("Transcribe Again", role: .destructive) { startTranscribing() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(SessionActionPolicy.replaceTranscriptMessage)
+        }
     }
 
     private var actionControls: some View {
@@ -653,8 +660,7 @@ struct SessionDetailView: View {
             // (the progress itself is the band under the tab bar).
             if offersTranscribe {
                 Button {
-                    noSpeechNotice = nil
-                    transcription.start(patient: patient, session: session)
+                    requestTranscribe()
                 } label: {
                     Label("Transcribe", systemImage: "waveform")
                 }
@@ -994,7 +1000,7 @@ struct SessionDetailView: View {
                 ) {
                     TranscriptTextView(
                         text: $transcriptDraft,
-                        isEditable: transcriptReadError == nil && !note.sessionHasSigned,
+                        isEditable: transcriptReadError == nil && !note.sessionHasSigned && !isTranscribing && !isQueued,
                         comments: activeAnchors,
                         selection: $transcriptSelection,
                         selectionRange: $transcriptSelectionRange,
@@ -1925,6 +1931,22 @@ struct SessionDetailView: View {
         transcription.isWaiting(session.id)
     }
 
+    /// Transcribes, asking first when that would replace a transcript.
+    private func requestTranscribe() {
+        if SessionActionPolicy.asksBeforeTranscribing(
+            transcript: transcriptText, hasUnsavedEdits: transcriptIsDirty, isUnreadable: transcriptReadError != nil
+        ) {
+            confirmingReplaceTranscript = true
+        } else {
+            startTranscribing()
+        }
+    }
+
+    private func startTranscribing() {
+        noSpeechNotice = nil
+        transcription.start(patient: patient, session: session)
+    }
+
     private var offersRecord: Bool {
         SessionActionPolicy.offersRecord(
             hasTranscript: !transcriptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -1966,9 +1988,9 @@ struct SessionDetailView: View {
         case .completed:
             noSpeechNotice = nil
             reloadTranscript()
-            // Re-transcribing was the user's choice: the new text wins over any
-            // unsaved edits to the old one, so a later Save can't put the old
-            // text back.
+            // Re-transcribing was the user's choice (`requestTranscribe` asked):
+            // the new text wins over any unsaved edits to the old one, so a
+            // later Save can't put the old text back.
             transcriptDraft = transcriptText
             onSessionUpdated()
         case .blank(let notice):

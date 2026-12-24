@@ -235,6 +235,12 @@ final class TranscriptionDesk {
         coordinator.start(patient: recorded.patient, session: try current(recorded.session, of: recorded.patient))
     }
 
+    /// Whether clicking Transcribe on the session asks before going ahead.
+    func asksBeforeTranscribing(_ recorded: RecordedSession) throws -> Bool {
+        SessionActionPolicy.asksBeforeTranscribing(
+            transcript: try onDisk(recorded).transcript ?? "", hasUnsavedEdits: false, isUnreadable: false)
+    }
+
     func pressCancel(_ recorded: RecordedSession) { coordinator.cancel(sessionID: recorded.session.id) }
 
     /// The model reports being at `fraction` of `stage`.
@@ -438,6 +444,11 @@ extension Then where Subject == TranscriptReading {
     func neverNamesSpeaker(_ speaker: String) {
         expect(!subject.text.contains("\(speaker):"), "the transcript still names \"\(speaker)\"")
     }
+}
+
+extension Then where Subject == Bool {
+    func asksToReplaceTheTranscript() { expect(subject, "Transcribe would replace the transcript without asking") }
+    func startsWithoutAsking() { expect(!subject, "Transcribe asked with no transcript to replace") }
 }
 
 extension Then where Subject == SessionOnDisk {

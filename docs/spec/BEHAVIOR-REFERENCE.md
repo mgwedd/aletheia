@@ -383,7 +383,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/PatientDetailView.swift:171-185, 206-215, Sources/App/Views/UnsavedTranscriptGuard.swift` · `qa: TRANSCRIBE-11`
 - **TRN-044** When the transcript view goes away by a route that cannot ask, the unsaved edits are held in memory and restored, still unsaved, when the session is opened again.
   `surface: ui` · `evidence: Sources/App/Views/UnsavedTranscriptGuard.swift, Sources/App/Views/SessionDetailView.swift` · `qa: TRANSCRIBE-11`
-- **TRN-045** When a transcription completes for a session with unsaved edits, the new transcript replaces the edits.
+- **TRN-045** When a transcription completes for a session with unsaved edits, the new transcript replaces the edits (Transcribe asked first, TRN-056).
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift:1588-1612` · `qa: TRANSCRIBE-11`
 - **TRN-046** When the saved transcript cannot be read, editing is turned off and a message explains it, so the file is not overwritten.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift:738, 1615-1626` · `qa: TRANSCRIBE-10`
@@ -405,8 +405,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/TranscriptSplitView.swift:59, Sources/App/Services/TranscriptSplit.swift:43-49` · `qa: COMMENT-05`
 - **TRN-055** When a saved transcript has any time stamp after 0:00, the session header shows the session length taken from the last time stamp next to the start time.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift:404-409, Sources/App/Services/TranscriptTimeline.swift` · `qa: TRANSCRIBE-07`
-- **TRN-056** When Transcribe is pressed on a session whose recording was kept and that already has a transcript, the old transcript is replaced without asking for confirmation.
-  `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift:476-480, docs/DESIGN-DECISIONS.md:140` · `qa: TRANSCRIBE-08`
+- **TRN-056** When Transcribe is pressed on a session whose recording was kept and that already has a transcript, saved, edited or unreadable, "Replace this transcript?" asks first, with Transcribe Again and Cancel. An empty transcript is replaced without asking.
+  `surface: ui` · `evidence: Sources/App/Services/TranscriptionProgress.swift, Sources/App/Views/SessionDetailView.swift` · `qa: TRANSCRIBE-25`
 - **TRN-057** When this session is recording, the Transcribe button is disabled with the tooltip "Stop the recording first".
   `surface: ui` · `evidence: Sources/App/Services/TranscriptionProgress.swift:150-166, Sources/App/Views/SessionDetailView.swift:476-486` · `qa: TRANSCRIBE-03`
 - **TRN-058** When the transcript is read aloud by VoiceOver, the call speaker is announced by the patient's first name and overlap marks are not read.
@@ -483,6 +483,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift` · `qa: TRANSCRIBE-20`
 - **TRN-094** On speakers the call re-enters the microphone. Before cleaning, a microphone segment that repeats the overlapping call speech is dropped, and in a segment that mixes both, any run of four or more words matching call words spoken within 3 seconds of it (one differing word allowed) is cut, keeping the rest. A short shared phrase, or the same words said well after the client, stays.
   `surface: background` · `evidence: Sources/App/Services/SpeakerLeakageFilter.swift, Sources/App/Services/WhisperTranscriber.swift` · `qa: TRANSCRIBE-21`
+- **TRN-100** While a session is being transcribed or is waiting to be, its transcript cannot be edited.
+  `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: TRANSCRIBE-25`
 
 ## Encryption at rest (ENC)
 

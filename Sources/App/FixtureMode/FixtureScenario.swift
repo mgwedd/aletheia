@@ -23,6 +23,8 @@ struct FixtureScenario: Codable, Equatable {
         var myNotes: String?
         /// The conversation already held on the first session's Ask tab.
         var chat: [ChatSeed]?
+        /// The first session still has its recording, as it does when raw audio is kept.
+        var recording: Bool?
         /// The patient's record file overwritten with bytes that aren't JSON,
         /// as a damaged disk or a bad copy leaves it.
         var damaged: Bool?

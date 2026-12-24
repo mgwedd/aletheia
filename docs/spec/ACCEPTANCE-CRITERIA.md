@@ -106,6 +106,7 @@ Before you start: a session that has a recording and no transcript.
 - **TRANSCRIBE-19** Watch the progress band while a session transcribes → its title reads just "Transcribing…", with no date or model name.
 - **TRANSCRIBE-20** Open the transcript of a call where the client spoke at length → each of their turns starts with the client's first name and wraps across the pane like your own.
 - **TRANSCRIBE-21** Transcribe a call taken on speakers, where the client's voice reached your microphone while you also spoke → the client's words appear once, under their first name, and your own words stay under "You", including when you repeat the client back after they finish.
+- **TRANSCRIBE-25** Click **Transcribe** on a session that already has a transcript → "Replace this transcript?" asks before the new transcript replaces it.
 
 ## 6. Comment on the transcript (COMMENT)
 Before you start: a session with a saved transcript and no comments.

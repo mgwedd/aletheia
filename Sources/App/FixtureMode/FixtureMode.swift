@@ -147,6 +147,7 @@ enum FixtureMode {
         for seed in scenario?.patients ?? [] {
             guard let patient = try? store.createPatient(name: seed.name) else { continue }
             let hasContent = seed.transcript != nil || seed.myNotes != nil || seed.chat != nil || seed.consentRecorded == true
+                || seed.recording == true
             var first: SessionRecord?
             for offset in 0..<max(seed.sessions ?? 0, hasContent ? 1 : 0) {
                 let made = try? store.createSession(for: patient, on: Date().addingTimeInterval(Double(offset) * 86_400))
@@ -162,6 +163,7 @@ enum FixtureMode {
         }
         for (seed, patient, session) in firstSessions {
             if let transcript = seed.transcript { try? store.saveTranscript(transcript, for: patient, session: session) }
+            if seed.recording == true { try? writeTone(to: store.micRecordingURL(for: patient, session: session)) }
             if let notes = seed.myNotes { model.saveNote(sessionID: session.id, text: notes) }
             if let chat = seed.chat {
                 let messages = chat.map { ChatMessage(role: ChatRole(rawValue: $0.role) ?? .user, text: $0.text) }

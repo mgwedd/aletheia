@@ -144,6 +144,27 @@ final class SessionActionOfferTests: XCTestCase {
         XCTAssertFalse(SessionActionPolicy.offersTranscribe(hasRecording: false, isTranscribing: false, isQueued: false))
     }
 
+    func testTranscribingAsksOnlyWhenThereIsATranscriptToReplace() {
+        func asks(_ transcript: String, unsaved: Bool = false, unreadable: Bool = false) -> Bool {
+            SessionActionPolicy.asksBeforeTranscribing(
+                transcript: transcript, hasUnsavedEdits: unsaved, isUnreadable: unreadable)
+        }
+        XCTAssertFalse(asks(""))
+        XCTAssertFalse(asks(" \n"))
+        XCTAssertTrue(asks("[00:05] You: Hello"))
+        XCTAssertTrue(asks("", unsaved: true))
+        XCTAssertTrue(asks("", unreadable: true))
+    }
+
+    func testTheTranscriptIsReadOnlyWhileItIsBeingTranscribed() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/App/Views/SessionDetailView.swift")
+        let source = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(source.contains("!note.sessionHasSigned && !isTranscribing && !isQueued"))
+        XCTAssertTrue(source.contains("requestTranscribe()\n                } label: {"))
+    }
+
     func testSessionBarGatesEachActionOnThePolicy() throws {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
