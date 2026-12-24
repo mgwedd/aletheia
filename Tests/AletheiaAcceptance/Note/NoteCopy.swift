@@ -38,4 +38,5 @@ extension Copy {
 
 extension Copy {
     static let summaryReadyTitle = "Summary ready"
+    static let summaryNotWrittenTitle = "Summary not written"
 }

@@ -57,6 +57,9 @@ enum DigestSchedulePolicy {
     static let promptOverhead = 6_000
     /// How long to wait after a failed build before trying again on its own.
     static let failureBackoff: TimeInterval = 600
+    /// How many times the note "Write the summary after recording" asks for is
+    /// tried, `failureBackoff` apart, before the therapist is told it wasn't written.
+    static let noteTries = 3
     /// How long to wait before looking for new work after everything was ready.
     static let rescanInterval: TimeInterval = 900
 

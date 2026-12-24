@@ -6,7 +6,7 @@ private let log = Logger(subsystem: "com.aletheia", category: "Shutdown")
 /// Work that a quit cut short and that the next launch picks up again. Holds
 /// identifiers only (the patient's id and the session's folder name, which is
 /// already a plain folder name on disk), never transcript text or names.
-struct InterruptedWork: Codable, Hashable, Sendable {
+struct InterruptedWork: Hashable, Sendable {
     enum Kind: String, Codable, Sendable {
         /// Speech-to-text for a session: interrupted mid-run, waiting in the
         /// queue, or due to start automatically after a recording quit stopped.
@@ -14,11 +14,50 @@ struct InterruptedWork: Codable, Hashable, Sendable {
         /// A background session summary. Finished sections are already on disk,
         /// so the build resumes where it stopped.
         case digest
+        /// The note "Write the summary after recording" asked for, not written yet.
+        case note
     }
 
     let kind: Kind
     let patientID: UUID
     let sessionFolder: String
+    /// For a note: how many tries at it have failed.
+    var tries = 0
+
+    /// Whether `other` is the same piece of work, however often it was tried.
+    func isSameWork(as other: InterruptedWork) -> Bool {
+        kind == other.kind && patientID == other.patientID && sessionFolder == other.sessionFolder
+    }
+}
+
+/// A note is listed as a `digest` with `noteTries` beside it. An app version
+/// from before notes were listed can't read a list with a kind it doesn't know,
+/// and would lose every entry in it; this way it sees one more summary to look
+/// at, and ignores the rest.
+extension InterruptedWork: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case kind, patientID, sessionFolder, noteTries
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let stored = try values.decode(Kind.self, forKey: .kind)
+        let noteTries = try values.decodeIfPresent(Int.self, forKey: .noteTries)
+        self.init(
+            kind: noteTries == nil ? stored : .note,
+            patientID: try values.decode(UUID.self, forKey: .patientID),
+            sessionFolder: try values.decode(String.self, forKey: .sessionFolder),
+            tries: noteTries ?? 0)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        let stored: Kind = kind == .note ? .digest : kind
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(stored, forKey: .kind)
+        try values.encode(patientID, forKey: .patientID)
+        try values.encode(sessionFolder, forKey: .sessionFolder)
+        if kind == .note { try values.encode(tries, forKey: .noteTries) }
+    }
 }
 
 /// The interrupted-work list, kept in the data folder as
@@ -62,12 +101,19 @@ struct InterruptedWorkLedger {
     }
 
     /// Adds `items` to what is already listed (an earlier launch may not have
-    /// been able to resume everything yet), without duplicates.
+    /// been able to resume everything yet), without duplicates: work already
+    /// listed is replaced by its newer entry.
     func record(_ items: [InterruptedWork]) {
         guard !items.isEmpty else { return }
         setAsideIfUnreadable()
         var merged = load()
-        for item in items where !merged.contains(item) { merged.append(item) }
+        for item in items {
+            if let index = merged.firstIndex(where: { $0.isSameWork(as: item) }) {
+                merged[index] = item
+            } else {
+                merged.append(item)
+            }
+        }
         save(merged)
     }
 
@@ -212,7 +258,8 @@ enum InterruptedWorkResumer {
         patients: [Patient],
         sessions: (Patient) -> [SessionRecord]?,
         transcribe: (Target) -> Void,
-        summarize: (Target) -> Void
+        summarize: (Target) -> Void,
+        writeNote: (_ target: Target, _ tries: Int) -> Void = { _, _ in }
     ) -> [InterruptedWork] {
         var unresolved: [InterruptedWork] = []
         for item in items {
@@ -233,6 +280,8 @@ enum InterruptedWorkResumer {
                 if session.hasRecording { transcribe(target) }
             case .digest:
                 summarize(target)
+            case .note:
+                writeNote(target, item.tries)
             }
         }
         return unresolved
