@@ -32,7 +32,7 @@ struct SetupSheetOnScreen {
 /// The notice that the data folder can't be reached.
 struct FolderNoticeOnScreen {
     let driver: AppDriver
-    var title: XCUIElement { driver.text(containing: Copy.folderUnreachable) }
+    var title: XCUIElement { driver.element(id: "data-folder-unavailable") }
     var tryAgain: XCUIElement { driver.button(Copy.folderTryAgain) }
 }
 
@@ -51,7 +51,8 @@ extension When {
     func openWithTheDataFolderMissing() -> FolderNoticeOnScreen {
         app.ensureLaunched()
         let notice = FolderNoticeOnScreen(driver: app)
-        XCTAssertTrue(app.exists(notice.title), "nothing says the data folder can't be reached; on screen: \(app.wordsOnScreen)")
+        XCTAssertTrue(app.exists(notice.title),
+                      "no data folder notice (there a moment later: \(notice.title.exists)); on screen: \(app.wordsOnScreen)")
         return notice
     }
 
@@ -79,12 +80,13 @@ extension When {
 
 extension Then where Subject == FolderNoticeOnScreen {
     func takesThePlaceOfSetup() {
+        expect(subject.driver.exists(subject.driver.anything(containing: Copy.folderUnreachable)), "no \"\(Copy.folderUnreachable)\"")
         expect(!SetupSheetOnScreen(driver: subject.driver).title.exists, "the setup sheet is up as on a first launch")
         expect(subject.driver.exists(subject.driver.button(Copy.setupChooseAnotherFolder)), "no \(Copy.setupChooseAnotherFolder) button")
     }
 
     func saysItIsStillMissing() {
-        expect(subject.driver.exists(subject.driver.text(containing: Copy.folderStillUnreachable)), "Try Again says nothing")
+        expect(subject.driver.exists(subject.driver.anything(containing: Copy.folderStillUnreachable)), "Try Again says nothing")
         expect(subject.title.exists, "the notice closed with the folder still missing")
     }
 }

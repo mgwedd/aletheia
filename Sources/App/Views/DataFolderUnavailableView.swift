@@ -14,6 +14,7 @@ struct DataFolderUnavailableView: View {
                 .font(Theme.Typography.headline)
                 .foregroundStyle(Theme.text.color)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("data-folder-unavailable")
             Text(DataFolderUnavailable.detail)
                 .fixedSize(horizontal: false, vertical: true)
             Text(DataFolderUnavailable.moved)
