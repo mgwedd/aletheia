@@ -349,7 +349,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift:68-75` · `qa: TRANSCRIBE-09`
 - **TRN-027** When a track is silent throughout, it is skipped rather than transcribed, to avoid invented text.
   `surface: background` · `evidence: Sources/App/Services/WhisperTranscriber.swift:110, Sources/App/Services/AudioResampler.swift:106` · `qa: TRANSCRIBE-09`
-- **TRN-028** When transcribing, the microphone track is labeled "You" and the call track "Call audio" in the saved text, and lines from both are merged in time order.
+- **TRN-028** When transcribing, a track with several channels is mixed to one, leaving out channels far quieter than the loudest, so two people on a microphone each are both heard; the microphone track is labeled "You" and the call track "Call audio" in the saved text, and lines from both are merged in time order.
   `surface: background` · `evidence: Sources/App/Services/WhisperTranscriber.swift:62-68, Sources/App/Services/TranscriptFormatter.swift` · `qa: TRANSCRIBE-07`
 - **TRN-029** When the transcript is shown, "Call audio" is displayed as the patient's first name, and stays "Call audio" if the patient's name is empty.
   `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift:401, Sources/App/Services/TranscriptStyler.swift:92, Sources/App/Services/Prompts.swift:78` · `qa: TRANSCRIBE-07`
