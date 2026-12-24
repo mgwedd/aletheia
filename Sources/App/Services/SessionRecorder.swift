@@ -486,6 +486,13 @@ final class SessionRecorder: ObservableObject {
 
             for pair in pairs {
                 guard FileManager.default.fileExists(atPath: pair.stage.path) else { continue }
+                // The session's folder is gone: keep the take staged, where the next launch finds it, rather
+                // than put it in a new folder that isn't a session and that nothing lists.
+                guard FileManager.default.fileExists(atPath: pair.dest.deletingLastPathComponent().path) else {
+                    kept = true
+                    sealErrorMessage = "The recording was kept, but its session's folder couldn't be found. If it's still missing the next time Aletheia opens, the recording is listed in Settings under Set-aside recordings."
+                    continue
+                }
                 do {
                     try protector.sealLargeFile(from: pair.stage, to: pair.dest)
                     try? FileManager.default.removeItem(at: pair.stage)

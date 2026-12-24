@@ -186,6 +186,7 @@ final class AppModel: ObservableObject {
         let newStore = Store(
             root: root, protector: protector, commentStore: newCommentStore, openDatabaseIfMissing: false, searchIndex: index)
         newStore.onAudit = auditSink
+        newStore.finishInterruptedDeletions()
         store = newStore
         startSearchSync()
         if case let .needsNewerApp(dataVersion, appVersion) = newStore.schemaCompatibility {
@@ -243,6 +244,9 @@ final class AppModel: ObservableObject {
             try work()
             if saveFailureSubject == subject { saveFailureSubject = nil }
             return true
+        } catch StoreError.patientNotFound {
+            // The patient was deleted meanwhile: there is nothing left to save it with.
+            return false
         } catch {
             reportSaveFailure(subject)
             return false
@@ -678,14 +682,25 @@ final class AppModel: ObservableObject {
         for id in ids { updatePatient(id: id) { $0.recordingConsentPolicy = policy } }
     }
 
+    /// Why a patient, given the ids of their sessions, may not be deleted right
+    /// now (`PatientDeletionPolicy`), or nil. The app points this at the
+    /// recorder and the transcriptions; unset (nil) allows it.
+    var patientDeletionRefusal: ((Patient, [UUID]) -> String?)?
+
     /// Deletes a patient and all of their associated records from disk and the
     /// database, writes an audit log entry (HIPAA §164.312(b)), refreshes the
-    /// patient list, and reindexes Spotlight.
+    /// patient list, and reindexes Spotlight. Throws, with nothing deleted,
+    /// while one of their sessions is being recorded or transcribed.
     func deletePatient(_ patient: Patient) throws {
         guard let store else { throw StoreError.noDataRoot }
-        try store.deletePatient(patient)
-        refreshPatients()
-        reindexSpotlight()
+        let sessionIDs = try store.listSessions(for: patient).map(\.id)
+        if let reason = patientDeletionRefusal?(patient, sessionIDs) { throw PatientDeletionError.inUse(reason) }
+        // Also after a failure, so the list always shows what is there.
+        defer {
+            refreshPatients()
+            reindexSpotlight()
+        }
+        if try !store.deletePatient(patient) { errorMessage = PatientDeletionPolicy.filesLeft }
     }
 
     /// Supplies the key that signs the activity log's entries. Defaults to the

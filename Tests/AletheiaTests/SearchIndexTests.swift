@@ -73,6 +73,47 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertNil(index.stamp(session: session.id.uuidString))
     }
 
+    private func fileContains(_ text: String) throws -> Bool {
+        try Data(contentsOf: root.appendingPathComponent("search.sqlite")).range(of: Data(text.utf8)) != nil
+    }
+
+    /// Two patients' transcripts, indexed; "zebraquokka" is only in the first one's.
+    private func indexTwoPatients() throws -> (Store, first: Patient, session: SessionRecord) {
+        let (store, patient, session) = try makeStore()
+        let other = try store.createPatient(name: "Other Person")
+        let theirs = try store.createSession(for: other)
+        try store.saveTranscript("[00:01] A: The zebraquokka in the garden.", for: patient, session: session)
+        try store.saveTranscript("[00:01] A: The garden by the lake.", for: other, session: theirs)
+        index.flush()
+        XCTAssertTrue(try fileContains("braquokk"))
+        return (store, patient, session)
+    }
+
+    func testTheWordsOfADeletedPatientLeaveTheFile() throws {
+        let (store, patient, _) = try indexTwoPatients()
+        try store.deletePatient(patient)
+        index.flush()
+        index.close()
+        XCTAssertFalse(try fileContains("braquokk"))
+
+        index.reopen()
+        XCTAssertEqual(index.counts().docs, 1)
+        XCTAssertEqual(store.globalSearch(query: "garden").section(.transcript)?.total, 1, "other patients stay searchable")
+        XCTAssertEqual(store.globalSearch(query: "lake").section(.transcript)?.total, 1)
+    }
+
+    func testWordsLeftByAnEarlierDeleteLeaveTheFileAtTheNextSweep() async throws {
+        let (store, patient, session) = try indexTwoPatients()
+        // Rows removed and nothing more, as before the file was rewritten after a delete.
+        index.purgePatient(patient.id.uuidString, sessions: [session.id.uuidString])
+        try FileManager.default.removeItem(at: store.patientDir(for: patient))
+        XCTAssertTrue(try fileContains("braquokk"))
+
+        await SearchIndexSweep.run(store: store, index: index, isBusy: { false }, shouldContinue: { true })
+        index.close()
+        XCTAssertFalse(try fileContains("braquokk"))
+    }
+
     func testSweepIndexesChangedSessionsOnceAndDropsOrphans() throws {
         let (store, patient, session) = try makeStore()
         let other = try store.createSession(for: patient, on: Date(timeIntervalSince1970: 86_400 * 400))

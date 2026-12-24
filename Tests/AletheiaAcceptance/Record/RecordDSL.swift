@@ -39,6 +39,9 @@ final class RecordingBench {
             try Self.callBytes.write(to: call)
         }
         recorder.onStopped = { [weak self] in self?.stopped.append($0) }
+        app.appModel.patientDeletionRefusal = { [weak recorder = self.recorder] patient, sessions in
+            PatientDeletionPolicy.refusal(for: patient, sessions: sessions, recorder: recorder, transcription: nil)
+        }
     }
 
     func cleanUp() {

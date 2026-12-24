@@ -184,8 +184,12 @@ final class TranscriptionDesk {
             transcriber = WhisperTranscriber(modelPath: file, expectedBytes: 1_000_000)
         }
         let integrations = Integrations(settings: app.settings, transcriber: transcriber, notifier: notifier)
-        return TranscriptionCoordinator(
+        let coordinator = TranscriptionCoordinator(
             appModel: app.appModel, integrations: integrations, settings: app.settings)
+        app.appModel.patientDeletionRefusal = { [weak coordinator] patient, sessions in
+            PatientDeletionPolicy.refusal(for: patient, sessions: sessions, recorder: nil, transcription: coordinator)
+        }
+        return coordinator
     }
 
     // MARK: Scene

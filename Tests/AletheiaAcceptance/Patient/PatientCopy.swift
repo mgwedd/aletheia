@@ -7,4 +7,6 @@ extension Copy {
     static let deleteNoticeBackupsFolder = ".backups"
     static let deleteNoticeTimeMachine = "Time Machine"
     static let deleteNoticeExports = "exports"
+    static let stopTheRecording = "Stop the recording"
+    static let sessionBeingTranscribed = "is being transcribed"
 }

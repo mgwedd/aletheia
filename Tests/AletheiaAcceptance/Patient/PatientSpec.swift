@@ -170,4 +170,34 @@ final class PatientSpec: AcceptanceCase {
         then(when.dragSidebarEdgeAndReopen(by: 70)).reopensShowing(widenedBy: 70)
         then(when.hideSidebarAndReopen()).reopensHidden()
     }
+
+    func test_PATIENT_15() async throws {
+        let bench = try given.recordingBench()
+        defer { bench.cleanUp() }
+        let visit = try await given.aPatientWithASession(named: "Jane Doe")
+        let janesFolder = try given.folder(of: visit.patient)
+        _ = await when.pressRecord(on: bench, visit)
+
+        then(try when.deletePatientAnyway(visit.patient)).wasRefused(because: Copy.stopTheRecording)
+        then(janesFolder).exists()
+
+        await when.stop(on: bench)
+        then(bench).savedBothFiles(when.files(of: visit, bench: bench))
+        then(try when.deletePatientAnyway(visit.patient)).wentThrough()
+        then(janesFolder).isGone()
+
+        let john = try await given.patient(named: "John Roe")
+        let desk = try given.transcriptionDesk(speechModel: .ready)
+        let recorded = try desk.recordSession(of: john)
+        let johnsFolder = try given.folder(of: john)
+        try desk.pressTranscribe(recorded)
+
+        then(try when.deletePatientAnyway(john)).wasRefused(because: Copy.sessionBeingTranscribed)
+        then(johnsFolder).exists()
+
+        desk.pressCancel(recorded)
+        _ = try await desk.waitForResult(of: recorded)
+        then(try when.deletePatientAnyway(john)).wentThrough()
+        then(johnsFolder).isGone()
+    }
 }

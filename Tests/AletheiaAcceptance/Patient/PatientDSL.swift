@@ -101,6 +101,11 @@ struct PatientDeletion {
     }
 }
 
+/// The result of confirming the delete of a patient: the alert's message, or nil when it went through.
+struct DeleteAttempt {
+    let refusal: String?
+}
+
 /// A place on disk, for "is it gone".
 struct DataLocation {
     let url: URL
@@ -191,6 +196,17 @@ extension When {
         let notice = DeletePatientConfirmation(patientName: patient.name, sessionDates: sessionDates).paragraphs
         return PatientDeletion(
             app: app, patient: patient, folder: store.patientDir(for: patient), typedName: typed, notice: notice)
+    }
+
+    /// Types the patient's name and clicks Delete Patient.
+    func deletePatientAnyway(_ patient: Patient) throws -> DeleteAttempt {
+        let confirmation = try askToDeletePatient(patient, typing: patient.name)
+        do {
+            try confirmation.confirm()
+            return DeleteAttempt(refusal: nil)
+        } catch {
+            return DeleteAttempt(refusal: error.localizedDescription)
+        }
     }
 
     /// The patient as stored on disk, read back fresh.
@@ -313,6 +329,15 @@ extension Then where Subject == PatientDeletion {
             expect(text.contains(phrase), "expected the confirmation to mention \"\(phrase)\", it says: \(text)")
         }
     }
+}
+
+extension Then where Subject == DeleteAttempt {
+    func wasRefused(because words: String) {
+        expect(subject.refusal?.contains(words) == true,
+               "expected the delete to be refused with \"\(words)\", found \(subject.refusal ?? "no refusal")")
+    }
+
+    func wentThrough() { expect(subject.refusal == nil, "the delete was refused: \(subject.refusal ?? "")") }
 }
 
 extension Then where Subject == DataLocation {

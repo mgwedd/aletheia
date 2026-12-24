@@ -333,6 +333,32 @@ final class SQLitePersistenceCore: PersistenceCore {
         return sqlite3_step(stmt) == SQLITE_DONE
     }
 
+    /// Removes every record owned by `ownerID` or hanging off one of `itemIDs`
+    /// and stores `marker`, all or nothing: on any failure (returns false) every
+    /// record is still there and there is no marker.
+    func removeAll(ownerID: UUID, itemIDs: [UUID], recording marker: PersistedRecord) -> Bool {
+        guard exec("BEGIN IMMEDIATE;") else { return false }
+        let removed = removeAll(ownerID: ownerID) && itemIDs.allSatisfy { removeAll(itemID: $0) } && put(marker)
+        if removed, exec("COMMIT;") { return true }
+        _ = exec("ROLLBACK;")
+        return false
+    }
+
+    /// Whether the record `(kind, id)` is stored; nil when the database couldn't
+    /// say, which `record(kind:id:)` can't tell from "no".
+    func contains(kind: String, id: String) -> Bool? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT 1 FROM records WHERE kind = ? AND id = ?;", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, kind)
+        bindText(stmt, 2, id)
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return true
+        case SQLITE_DONE: return false
+        default: return nil
+        }
+    }
+
     // MARK: - Snapshot
 
     /// Writes a consistent, compact copy of the store to `destination` using
