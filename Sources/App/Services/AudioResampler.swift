@@ -9,13 +9,18 @@ enum AudioResamplerError: LocalizedError {
 }
 
 enum AudioResampler {
+    /// Frames read from the file at a time, about 20 seconds at 48 kHz.
+    private static let chunkFrames: AVAudioFrameCount = 1 << 20
+
     /// Reads an audio file and returns 16kHz mono Float32 samples — the
     /// format whisper.cpp expects. Multi-channel files are
-    /// mixed to one channel first (see `monoBuffer`): the converter's default
+    /// mixed to one channel first (see `channelGains`): the converter's default
     /// "downmix" remaps channels rather than mixing, so a file whose speech
     /// sits on a later channel would otherwise come out silent.
     ///
-    /// `makeBuffer` is a test seam for a recording too long to hold in memory.
+    /// The file is read a piece at a time, so a long recording takes only the
+    /// memory of its 16 kHz samples. `makeBuffer` is a test seam for a Mac
+    /// without room even for one piece.
     static func loadWhisperSamples(
         from url: URL,
         makeBuffer: (AVAudioFormat, AVAudioFrameCount) -> AVAudioPCMBuffer? = {
@@ -27,42 +32,74 @@ enum AudioResampler {
         guard let outputFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false) else {
             throw AudioResamplerError.conversionFailed
         }
-
-        let frameCount = AVAudioFrameCount(file.length)
-        guard frameCount > 0 else { return [] }
+        guard file.length > 0 else { return [] }
         // Not the same as an empty recording: the audio is there but wasn't read.
-        guard let inputBuffer = makeBuffer(inputFormat, frameCount) else {
-            throw AudioResamplerError.conversionFailed
-        }
-        try file.read(into: inputBuffer)
-        let sourceBuffer = monoBuffer(from: inputBuffer) ?? inputBuffer
-        let sourceFormat = sourceBuffer.format
-        guard let converter = AVAudioConverter(from: sourceFormat, to: outputFormat) else {
+        guard let piece = makeBuffer(inputFormat, chunkFrames) else {
             throw AudioResamplerError.conversionFailed
         }
 
-        let outputCapacity = AVAudioFrameCount(Double(frameCount) * (16000.0 / inputFormat.sampleRate)) + 1024
-        guard let outputBuffer = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: outputCapacity) else {
-            throw AudioResamplerError.conversionFailed
-        }
-
-        var conversionError: NSError?
-        var suppliedInput = false
-        let status = converter.convert(to: outputBuffer, error: &conversionError) { _, outStatus in
-            if suppliedInput {
-                outStatus.pointee = .endOfStream
-                return nil
+        let gains = try channelGains(of: file, using: piece)
+        var mono: AVAudioPCMBuffer?
+        if gains != nil {
+            guard let monoFormat = AVAudioFormat(
+                commonFormat: .pcmFormatFloat32, sampleRate: inputFormat.sampleRate, channels: 1, interleaved: false
+            ), let buffer = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: chunkFrames) else {
+                throw AudioResamplerError.conversionFailed
             }
-            suppliedInput = true
-            outStatus.pointee = .haveData
-            return sourceBuffer
+            mono = buffer
         }
-        if status == .error {
-            throw conversionError ?? AudioResamplerError.conversionFailed
-        }
+        let source = mono ?? piece
+        guard let converter = AVAudioConverter(from: source.format, to: outputFormat),
+              let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: chunkFrames)
+        else { throw AudioResamplerError.conversionFailed }
 
-        guard let channelData = outputBuffer.floatChannelData else { return [] }
-        return Array(UnsafeBufferPointer(start: channelData[0], count: Int(outputBuffer.frameLength)))
+        var samples: [Float] = []
+        samples.reserveCapacity(Int(Double(file.length) * (16000.0 / inputFormat.sampleRate)) + 1024)
+        file.framePosition = 0
+        var readError: Error?
+        while true {
+            var conversionError: NSError?
+            let status = converter.convert(to: output, error: &conversionError) { _, outStatus in
+                do {
+                    guard try readPiece(of: file, into: piece) else {
+                        outStatus.pointee = .endOfStream
+                        return nil
+                    }
+                } catch {
+                    readError = error
+                    outStatus.pointee = .endOfStream
+                    return nil
+                }
+                if let gains, let mono { mix(piece, gains: gains, into: mono) }
+                outStatus.pointee = .haveData
+                return source
+            }
+            if let readError { throw readError }
+            if status == .error { throw conversionError ?? AudioResamplerError.conversionFailed }
+            if let data = output.floatChannelData {
+                samples.append(contentsOf: UnsafeBufferPointer(start: data[0], count: Int(output.frameLength)))
+            }
+            if status == .endOfStream || output.frameLength == 0 { return samples }
+        }
+    }
+
+    /// Reads the next piece of `file`; false at its end.
+    private static func readPiece(of file: AVAudioFile, into piece: AVAudioPCMBuffer) throws -> Bool {
+        guard file.framePosition < file.length else { return false }
+        try file.read(into: piece)
+        return piece.frameLength > 0
+    }
+
+    /// Calls `body` with each piece of `file`, from its start.
+    private static func forEachPiece(
+        of file: AVAudioFile, using piece: AVAudioPCMBuffer,
+        _ body: (_ channels: UnsafePointer<UnsafeMutablePointer<Float>>, _ frames: Int) -> Void
+    ) throws {
+        file.framePosition = 0
+        while try readPiece(of: file, into: piece) {
+            guard let channels = piece.floatChannelData else { return }
+            body(channels, Int(piece.frameLength))
+        }
     }
 
     /// Index of the channel with the highest level; ties go to the earliest.
@@ -83,64 +120,82 @@ enum AudioResampler {
         return loudestSeconds.indices.filter { loudestSeconds[$0] > 0 && loudestSeconds[$0] >= floor }
     }
 
-    /// A mono mix of `buffer`'s channels that carry signal, as loud as its
-    /// loudest channel, or nil when the buffer is already mono (or isn't float
-    /// data). With one microphone per person, each person is on a channel of
-    /// their own, so picking a single channel would lose the other.
-    static func monoBuffer(from buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
-        let channelCount = Int(buffer.format.channelCount)
-        guard channelCount > 1, let channels = buffer.floatChannelData else { return nil }
-        let frames = Int(buffer.frameLength)
-        let second = max(1, Int(buffer.format.sampleRate))
+    /// How much of each of the file's channels goes into the mono mix, or nil
+    /// when it is already mono (or isn't float data). Channels that carry
+    /// signal are mixed, as loud as the loudest of them: with one microphone
+    /// per person, each person is on a channel of their own, so picking a
+    /// single channel would lose the other. Reads the file through `piece`.
+    private static func channelGains(of file: AVAudioFile, using piece: AVAudioPCMBuffer) throws -> [Float]? {
+        let channelCount = Int(piece.format.channelCount)
+        guard channelCount > 1, piece.floatChannelData != nil else { return nil }
+        let second = max(1, Int(piece.format.sampleRate))
         var energy = [Double](repeating: 0, count: channelCount)
         var loudestSeconds = energy
-        for channel in 0..<channelCount {
+        var currentSecond = energy
+        var framesInSecond = 0
+        func endSecond() {
+            for channel in 0..<channelCount {
+                energy[channel] += currentSecond[channel]
+                loudestSeconds[channel] = max(loudestSeconds[channel], currentSecond[channel])
+                currentSecond[channel] = 0
+            }
+            framesInSecond = 0
+        }
+        try forEachPiece(of: file, using: piece) { channels, frames in
             var start = 0
             while start < frames {
-                let end = min(start + second, frames)
-                var sum = 0.0
-                for frame in start..<end {
-                    let sample = Double(channels[channel][frame])
-                    sum += sample * sample
+                let end = min(start + second - framesInSecond, frames)
+                for channel in 0..<channelCount {
+                    var sum = 0.0
+                    for frame in start..<end {
+                        let sample = Double(channels[channel][frame])
+                        sum += sample * sample
+                    }
+                    currentSecond[channel] += sum
                 }
-                energy[channel] += sum
-                loudestSeconds[channel] = max(loudestSeconds[channel], sum)
+                framesInSecond += end - start
                 start = end
+                if framesInSecond == second { endSecond() }
             }
         }
-        let pick = loudestChannelIndex(levels: energy)
-        guard let monoFormat = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: buffer.format.sampleRate,
-            channels: 1,
-            interleaved: false
-        ), let mono = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: buffer.frameLength),
-              let destination = mono.floatChannelData else { return nil }
-        let mix = destination[0]
-        mix.update(from: channels[pick], count: frames)
-        mono.frameLength = buffer.frameLength
+        endSecond()
 
+        let pick = loudestChannelIndex(levels: energy)
+        var gains = [Float](repeating: 0, count: channelCount)
+        gains[pick] = 1
         let others = channelsWithSignal(loudestSeconds: loudestSeconds).filter { $0 != pick }
-        guard !others.isEmpty else { return mono }
-        for channel in others {
-            for frame in 0..<frames { mix[frame] += channels[channel][frame] }
-        }
+        guard !others.isEmpty else { return gains }
+
+        let mixed = [pick] + others
         var mixedEnergy = 0.0
         var peak: Float = 0
-        for frame in 0..<frames {
-            mixedEnergy += Double(mix[frame]) * Double(mix[frame])
-            peak = max(peak, abs(mix[frame]))
+        try forEachPiece(of: file, using: piece) { channels, frames in
+            for frame in 0..<frames {
+                var sample: Float = 0
+                for channel in mixed { sample += channels[channel][frame] }
+                mixedEnergy += Double(sample) * Double(sample)
+                peak = max(peak, abs(sample))
+            }
         }
         // Channels that cancel each other out (one wired in opposite phase)
         // are better not mixed.
-        guard mixedEnergy >= energy[pick] / 2 else {
-            mix.update(from: channels[pick], count: frames)
-            return mono
-        }
+        guard mixedEnergy >= energy[pick] / 2 else { return gains }
         // The same sound on every channel comes out exactly as loud as it was.
         let gain = min(1, Float((energy[pick] / mixedEnergy).squareRoot()), 1 / max(peak, 1))
-        for frame in 0..<frames { mix[frame] *= gain }
-        return mono
+        for channel in mixed { gains[channel] = gain }
+        return gains
+    }
+
+    /// Mixes `piece` down into `mono`, which holds at least as many frames.
+    private static func mix(_ piece: AVAudioPCMBuffer, gains: [Float], into mono: AVAudioPCMBuffer) {
+        guard let channels = piece.floatChannelData, let destination = mono.floatChannelData else { return }
+        let frames = Int(piece.frameLength)
+        let mix = destination[0]
+        mix.update(repeating: 0, count: frames)
+        for (channel, gain) in gains.enumerated() where gain > 0 {
+            for frame in 0..<frames { mix[frame] += channels[channel][frame] * gain }
+        }
+        mono.frameLength = piece.frameLength
     }
 
     /// Length of the window `isEssentiallySilent` judges, in 16 kHz samples (1 s).
