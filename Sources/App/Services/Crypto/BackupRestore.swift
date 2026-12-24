@@ -4,9 +4,11 @@ import Foundation
 /// Restores an encrypted folder backup into a fresh or empty folder.
 ///
 /// The key comes from the user's passphrase (or emergency recovery key), which
-/// opens a keystore, whose key opens the archive. The keystores tried are the
-/// archive's own key file, the one kept once per backup folder by earlier versions,
-/// and the one in the current data folder. A wrong passphrase, a wrong key wrapper, a
+/// opens a keystore, whose key opens the archive. The keystores tried are a key file
+/// the user chose, the archive's own, the one kept once per backup folder by earlier
+/// versions, and the one in the current data folder. The two beside the archive can be
+/// read only when the app has access to that folder: choosing the archive in a panel
+/// gives access to that one file (`findsKeyFile`). A wrong passphrase, a wrong key wrapper, a
 /// damaged or altered archive, or a folder that already holds files all end in
 /// an error with nothing written. Existing data is never overwritten.
 enum BackupRestore {
@@ -18,7 +20,7 @@ enum BackupRestore {
         var errorDescription: String? {
             switch self {
             case .keyFileMissing:
-                return "The key file for this backup wasn't found beside it. Keep the .keystore.json file next to the backup."
+                return "The key file for this backup couldn't be opened. Click \(BackupRestore.chooseKeyFileButton) and choose the file saved beside the backup whose name ends in keystore.json."
             case .wrongPassphrase:
                 return "That passphrase or recovery key doesn't open this backup."
             case .folderNotAllowed(let reason):
@@ -27,9 +29,19 @@ enum BackupRestore {
         }
     }
 
+    static let chooseKeyFileButton = "Choose Key File…"
+    static let keyFileNeeded = "Also choose this backup's key file. It was saved beside the backup, and its name ends in keystore.json."
+    static let notAKeyFile = "That isn't a backup's key file. Its name ends in keystore.json, and it was saved beside the backup."
+
+    /// Whether a key file beside `archive` can be read, so the user needn't choose it.
+    static func findsKeyFile(for archive: URL) -> Bool {
+        !keystores(for: archive, keyFile: nil, fallbackKeystoreRoot: nil).isEmpty
+    }
+
     /// The keystores that may hold the key to `archive`, likeliest first.
-    private static func keystores(for archive: URL, fallbackKeystoreRoot: URL?) -> [Keystore] {
+    private static func keystores(for archive: URL, keyFile: URL?, fallbackKeystoreRoot: URL?) -> [Keystore] {
         let found = [
+            keyFile.flatMap { Keystore.load(file: $0) },
             Keystore.load(file: LocalEncryptedBackupService.keyFile(for: archive)),
             Keystore.load(from: archive.deletingLastPathComponent()),
             fallbackKeystoreRoot.flatMap { Keystore.load(from: $0) },
@@ -50,10 +62,12 @@ enum BackupRestore {
         }
     }
 
-    /// Restores `archive` into `destination` (missing or empty). `verdict` judges
-    /// the destination (synced and network folders are refused).
+    /// Restores `archive` into `destination` (missing or empty). `keyFile` is the key
+    /// file the user chose, if any. `verdict` judges the destination (synced and
+    /// network folders are refused).
     static func restore(
         archive: URL,
+        keyFile: URL? = nil,
         passphrase: String,
         into destination: URL,
         fallbackKeystoreRoot: URL?,
@@ -62,7 +76,7 @@ enum BackupRestore {
         let judged = verdict(destination)
         guard judged == .ok else { throw Failure.folderNotAllowed(judged.explanation) }
         try FolderBackupArchive.requireEmpty(destination)
-        let candidates = keystores(for: archive, fallbackKeystoreRoot: fallbackKeystoreRoot)
+        let candidates = keystores(for: archive, keyFile: keyFile, fallbackKeystoreRoot: fallbackKeystoreRoot)
         guard !candidates.isEmpty else { throw Failure.keyFileMissing }
         // The first keystore is the one meant for this archive, so its error is the
         // one to report when none of them opens it.

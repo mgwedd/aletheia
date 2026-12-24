@@ -28,6 +28,13 @@ final class MenuBarPanelTests: XCTestCase {
         XCTAssertFalse(content.showsSessionDetail)
     }
 
+    func testAFolderThatIsNotOpenIsNotAnEmptyOne() {
+        XCTAssertEqual(MenuBarPanel.Strings.nobodyListed(folderIsOpen: true), "Add a patient in the main window first.")
+        XCTAssertEqual(
+            MenuBarPanel.Strings.nobodyListed(folderIsOpen: false),
+            "Your data folder isn't open. Open it in the main window first.")
+    }
+
     func testNoPatientsOffersNoControls() {
         XCTAssertEqual(MenuBarPanel.content(.idle, hasPatients: false).controls, [])
     }

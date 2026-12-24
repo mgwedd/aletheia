@@ -4,6 +4,9 @@ import Foundation
 /// record, never a name or any text.
 enum StoreError: LocalizedError {
     case noDataRoot
+    /// The data folder itself is gone while it is open, most often because its
+    /// disk was disconnected: a missing record says nothing about what exists.
+    case dataFolderUnreachable
     case patientNotFound
     case patientFolderMigrationIncomplete
     case sessionNotFound
@@ -44,6 +47,7 @@ enum StoreError: LocalizedError {
         case .noteChanged:
             return "This note changed since it was opened, so nothing was signed or saved."
         case .noDataRoot: return "No data folder has been chosen yet. Open Settings to pick one."
+        case .dataFolderUnreachable: return DataFolderUnavailable.whileOpen
         case .patientNotFound: return "That patient couldn't be found on disk."
         case .patientFolderMigrationIncomplete: return "The patient folder upgrade must finish before records can be changed. Reopen Aletheia after resolving the folder issue."
         case .sessionNotFound: return "That session couldn't be found on disk."
@@ -260,6 +264,11 @@ final class Store {
         if isFromNewerApp { throw FileProtector.ProtectorError.folderNeedsNewerApp }
     }
 
+    /// Asked before a folder that isn't there is taken for a patient or list that is empty.
+    private func requireDataFolder() throws {
+        if !fileManager.fileExists(atPath: root.path) { throw StoreError.dataFolderUnreachable }
+    }
+
     private var patientsDir: URL { root.appendingPathComponent("Patients", isDirectory: true) }
 
     // MARK: - Patients
@@ -275,8 +284,9 @@ final class Store {
     /// Patients that read cleanly plus the records that didn't. Never deletes or
     /// rewrites an unreadable `patient.json`. A file sealed while the folder is
     /// locked isn't damage (the app's lock screen covers that), so it's skipped
-    /// without being reported.
+    /// without being reported. Throws when the data folder isn't there.
     func patientListing() throws -> PatientListing {
+        try requireDataFolder()
         try SecureFS.createDirectory(at: patientsDir)
         let entries = try fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)
         var patients: [Patient] = []
@@ -677,10 +687,12 @@ final class Store {
 
     /// Sessions that read cleanly plus the folders whose identity file didn't.
     /// A damaged one is never given a new id and its file is never rewritten.
+    /// Throws when the data folder isn't there, rather than list no sessions.
     func sessionListing(for patient: Patient) throws -> SessionListing {
         let dir = patientDir(for: patient)
         let ownsEntry: (UnreadableEntry) -> Bool = { $0.kind == .sessionRecord && $0.patientId == patient.id }
         guard fileManager.fileExists(atPath: dir.path) else {
+            try requireDataFolder()
             recordUnreadable([], replacing: ownsEntry)
             return SessionListing(sessions: [], unreadable: [])
         }
@@ -2387,7 +2399,8 @@ final class Store {
         var datedDigests: [PatientDigestMerger.DatedDigest] = []
         var sessionDigests: [ZoomSessionMaterial] = []
         var notesDates = Set<Date>()
-        var unreadable = 0
+        var unreadableDates: [Date] = []
+        var unfinishedSummaries: [String: Date] = [:]
         var index = 1
         for session in sessions {
             let parts = sessionMaterialParts(for: patient, session: session)
@@ -2408,7 +2421,7 @@ final class Store {
             do {
                 transcript = try readTranscript(for: patient, session: session)
             } catch {
-                unreadable += 1
+                unreadableDates.append(session.date)
                 material.insert(Store.unreadableTranscriptMarker, at: 0)
             }
             let transcriptText = transcript ?? ""
@@ -2435,6 +2448,7 @@ final class Store {
                         folderName: session.folderName,
                         digest: storedDigest.sessionDigest
                     ))
+                    if storedDigest.incomplete == true { unfinishedSummaries[tag] = session.date }
                 }
                 sessionDigests.append(ZoomSessionMaterial(
                     id: session.id, tag: tag, date: session.date, transcript: transcriptText, digest: storedDigest))
@@ -2464,6 +2478,7 @@ final class Store {
         // unreadable is not counted as read.
         let transcriptDates = Set(documents.map { $0.date }.filter { search.dateRange?.contains($0) ?? true })
         let notesCoverage = (sessions: notesDates.count, cut: notesCut)
+        let unreadable = unreadableDates.count
         guard selection.whole else {
             // Too long to send whole: read it by zoom level instead.
             return zoomedPatientContext(
@@ -2471,7 +2486,7 @@ final class Store {
                     background: background, room: remainingAfterExtras, search: search, documents: documents,
                     labels: labels, dates: dates, firstFolder: firstFolder, extras: extras,
                     digests: filteredDigests, sessionDigests: sessionDigests, transcriptDates: transcriptDates,
-                    notes: notesCoverage, unreadable: unreadable
+                    notes: notesCoverage, unreadableDates: unreadableDates, unfinishedSummaries: unfinishedSummaries
                 )
             )
         }
@@ -2514,6 +2529,7 @@ final class Store {
             notesCutSessions: notesCut,
             passageTags: passageTags
         )
+        coverage.unreadableDates = unreadableDates
         coverage.noteSearch(search)
         return PatientContext(
             text: text, sources: sources, unreadableSessions: unreadable, coverage: coverage, sessionTags: labels)
@@ -2539,7 +2555,9 @@ final class Store {
         /// Dates in range with a readable transcript.
         let transcriptDates: Set<Date>
         let notes: (sessions: Int, cut: Int)
-        let unreadable: Int
+        let unreadableDates: [Date]
+        /// Sessions, by tag, whose digest is marked incomplete.
+        let unfinishedSummaries: [String: Date]
     }
 
     struct ZoomSessionMaterial {
@@ -2670,17 +2688,17 @@ final class Store {
         var digestTags = Set(digestPlan.individualByDate.keys.compactMap { input.labels[$0] })
         for month in digestPlan.monthBlocks { digestTags.formUnion(month.tags) }
         let digestDates = Set(input.digests.map(\.date))
-        var searchOnly = 0
+        var searchOnly: [Date] = []
         var noSummary = 0
         for date in input.transcriptDates {
             guard let tag = input.labels[date], !digestTags.contains(tag), !openingDates.contains(date) else { continue }
-            searchOnly += 1
+            searchOnly.append(date)
             if !digestDates.contains(date) { noSummary += 1 }
         }
 
         let searchBlock = Prompts.searchBlock(
             search, shown: hitsShown, whole: false, layered: true, openings: openingDates.count,
-            unreadableSessions: input.unreadable
+            unreadableSessions: input.unreadableDates.count
         )
         let text = [input.background, searchBlock, areasBlock?.text ?? "", blocks.joined(separator: "\n\n")]
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -2689,7 +2707,7 @@ final class Store {
             transcriptSessions: input.transcriptDates.count,
             sessionsWithPassages: passageDates.count,
             notesSessions: input.notes.sessions,
-            unreadableSessions: input.unreadable,
+            unreadableSessions: input.unreadableDates.count,
             mentions: search.totalMentions - search.similarMentions,
             similarMentions: search.similarMentions,
             searched: !search.terms.isEmpty && !search.unavailable,
@@ -2702,12 +2720,17 @@ final class Store {
         coverage.layered = true
         coverage.areas = listed.count
         coverage.summarySections = sectionAreas.count
-        coverage.searchOnlySessions = searchOnly
+        coverage.summarySectionTags = Set(sectionAreas.map(\.tag))
+        coverage.searchOnlySessions = searchOnly.count
+        coverage.searchOnlyDates = searchOnly
         coverage.noSummarySessions = noSummary
         coverage.openingSessions = openingDates.count
+        coverage.openingDates = Array(openingDates)
+        coverage.unreadableDates = input.unreadableDates
+        coverage.unfinishedSummaries = input.unfinishedSummaries
         coverage.noteSearch(search)
         return PatientContext(
-            text: text, sources: sources, unreadableSessions: input.unreadable, coverage: coverage,
+            text: text, sources: sources, unreadableSessions: input.unreadableDates.count, coverage: coverage,
             sessionTags: input.labels)
     }
 

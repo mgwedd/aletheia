@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// What has been typed in the open session and not saved.
@@ -144,6 +145,77 @@ enum UnsavedNoteDrafts {
 
     #if DEBUG
     /// Forgets every draft, so one test's drafts never reach the next.
+    static func forgetAll() { drafts = [:] }
+    #endif
+}
+
+/// The same for a comment being typed: on the transcript (`format` nil), or on
+/// the note in one format. It comes back only over the text it was begun on,
+/// since its passage is found by position.
+@MainActor
+enum UnsavedCommentDrafts {
+    private struct Key: Hashable {
+        let sessionID: UUID
+        let format: ProgressNoteFormat?
+    }
+
+    struct Draft: Equatable {
+        let quote: String
+        /// Where the passage starts in the text, when that is known.
+        let start: Int?
+        let body: String
+    }
+
+    /// `textDigest` stands for the transcript or note the comment was begun on,
+    /// which isn't kept in memory just for this.
+    private static var drafts: [Key: (draft: Draft, textDigest: Data)] = [:]
+
+    private static func digest(of text: String) -> Data { Data(SHA256.hash(data: Data(text.utf8))) }
+
+    /// Remembers a comment begun on `text`.
+    static func stash(_ draft: Draft, for sessionID: UUID, format: ProgressNoteFormat?, on text: String) {
+        drafts[Key(sessionID: sessionID, format: format)] = (draft, digest(of: text))
+    }
+
+    /// The remembered comment if `text` is still what it was begun on, removing it.
+    static func take(for sessionID: UUID, format: ProgressNoteFormat?, on text: String) -> Draft? {
+        let key = Key(sessionID: sessionID, format: format)
+        guard let kept = drafts[key], kept.textDigest == digest(of: text) else { return nil }
+        drafts[key] = nil
+        return kept.draft
+    }
+
+    /// Another format with a remembered comment for the session, when `format` has none.
+    static func otherFormat(than format: ProgressNoteFormat, for sessionID: UUID) -> ProgressNoteFormat? {
+        guard drafts[Key(sessionID: sessionID, format: format)] == nil else { return nil }
+        return ProgressNoteFormat.allCases.first { drafts[Key(sessionID: sessionID, format: $0)] != nil }
+    }
+
+    #if DEBUG
+    /// Forgets every comment, so one test's never reach the next.
+    static func forgetAll() { drafts = [:] }
+    #endif
+}
+
+/// A question typed in Ask and not sent, kept in memory only when its box goes
+/// off screen (another tab, session or patient, the app lock), by the session
+/// or patient it is about.
+@MainActor
+enum UnsentQuestions {
+    private static var drafts: [UUID: String] = [:]
+
+    /// Remembers `draft`, or forgets it if it is blank.
+    static func stash(_ draft: String, for id: UUID) {
+        drafts[id] = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : draft
+    }
+
+    /// The remembered question, removing it.
+    static func take(for id: UUID) -> String? {
+        drafts.removeValue(forKey: id)
+    }
+
+    #if DEBUG
+    /// Forgets every question, so one test's never reach the next.
     static func forgetAll() { drafts = [:] }
     #endif
 }

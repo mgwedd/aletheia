@@ -12,8 +12,8 @@ final class PatientChatModel: ObservableObject {
     @Published private(set) var selectedThreadID: UUID?
     /// Working copy of the selected thread's messages, written back when a turn finishes.
     @Published var messages: [ChatMessage] = []
-    /// A question held for a compaction that failed or was stopped; the
-    /// composer takes it back so nothing typed is lost.
+    /// A question held for a compaction that failed or was stopped, or one there
+    /// was no room to ask; the composer takes it back so nothing typed is lost.
     @Published var returnedQuestion: String? { didSet { holdWhileBusy() } }
     @Published private(set) var isSending = false { didSet { holdWhileBusy() } }
     /// Shown while the sessions are being decrypted and searched, before the model starts.
@@ -212,6 +212,8 @@ final class PatientChatModel: ObservableObject {
         guard characterBudget >= Self.minimumContextCharacters else {
             messages.removeAll { $0.id == userMessage.id }
             isSending = false
+            // Back into the box: it was never asked, and the alert says to ask again.
+            returnedQuestion = question
             alert(.message(PatientContextBudgetError().localizedDescription))
             return
         }
@@ -331,6 +333,13 @@ final class PatientChatModel: ObservableObject {
                 persist(threadID: threadID)
             },
             onFinish: { [self] finalText in
+                // Stopped before its first word: no empty answer is saved either.
+                guard !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    messages.removeAll { $0.id == assistantID }
+                    isSending = false
+                    persist(threadID: threadID)
+                    return
+                }
                 // Builds without the SourceCitationsFeatureModule show the raw
                 // answer, without the sources footer.
                 let decorated = Citations.display(

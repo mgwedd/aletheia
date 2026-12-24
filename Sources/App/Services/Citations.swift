@@ -113,6 +113,16 @@ struct TranscriptCoverage: Equatable {
     var excerptedFields: [TherapistInput.Field] = []
     /// The search itself failed, so nothing is known about what it would have found.
     var searchUnavailable = false
+    /// The dates behind `searchOnlySessions`, `openingSessions` and
+    /// `unreadableSessions`, so the line says which sessions those are.
+    var searchOnlyDates: [Date] = []
+    var openingDates: [Date] = []
+    var unreadableDates: [Date] = []
+    /// Sessions (by citation tag) whose summary was cut off or never finished
+    /// (`SessionDigest.incomplete`), read or not.
+    var unfinishedSummaries: [String: Date] = [:]
+    /// The sessions (by citation tag) with a part's summary in the context.
+    var summarySectionTags: Set<String> = []
 
     /// Records what search found, for the status line (`PatientAskSteps.finding`).
     mutating func noteSearch(_ search: SessionSearch.Result) {
@@ -131,6 +141,22 @@ struct TranscriptCoverage: Equatable {
         digestSessions += newDigests.count
     }
 
+    /// The sessions behind a count, newest first, for the end of its part of
+    /// the line: ": Mar 5, 2026; Mar 1, 2026". A long list keeps the newest three.
+    private static func which(_ dates: [Date]) -> String {
+        guard !dates.isEmpty else { return "" }
+        let newest = Array(Set(dates)).sorted(by: >)
+        let named = newest.prefix(3).map { Citations.shortDate($0) }.joined(separator: "; ")
+        let more = newest.count > 3 ? " and \(newest.count - 3) more" : ""
+        return ": " + named + more
+    }
+
+    /// The sessions whose unfinished summary this answer used.
+    private var unfinishedSummaryDates: [Date] {
+        let used = digestTags.union(summarySectionTags)
+        return Array(unfinishedSummaries.filter { used.contains($0.key) }.values)
+    }
+
     /// A plain-language line for the chat sheet, or nil when nothing was read.
     var label: String? {
         func sessions(_ n: Int) -> String { "\(n) session\(n == 1 ? "" : "s")" }
@@ -147,7 +173,12 @@ struct TranscriptCoverage: Equatable {
             parts.append("\(summarySections) summar\(summarySections == 1 ? "y" : "ies") of the parts search points at")
         }
         if openingSessions > 0 {
-            parts.append("transcript opening\(openingSessions == 1 ? "" : "s") of \(sessions(openingSessions)) with no summary yet")
+            parts.append("transcript opening\(openingSessions == 1 ? "" : "s") of \(sessions(openingSessions)) with no summary yet" + Self.which(openingDates))
+        }
+        let unfinished = unfinishedSummaryDates
+        if !unfinished.isEmpty {
+            let what = unfinished.count == 1 ? "summary of 1 session" : "summaries of \(unfinished.count) sessions"
+            parts.append("the \(what) didn't finish, so something may be missing" + Self.which(unfinished))
         }
         if layered && transcriptSessions > 0 {
             var search = ""
@@ -161,13 +192,14 @@ struct TranscriptCoverage: Equatable {
                 parts.append("no matching transcript lines" + search)
             }
             if searchOnlySessions > 0 {
+                let which = Self.which(searchOnlyDates)
                 let noSummary = noSummarySessions > 0 ? "\(noSummarySessions) with no summary yet" : nil
                 if searched {
-                    parts.append("only search reached \(sessions(searchOnlySessions))" + (noSummary.map { " (\($0))" } ?? ""))
+                    parts.append("only search reached \(sessions(searchOnlySessions))" + (noSummary.map { " (\($0))" } ?? "") + which)
                 } else {
                     let reason = searchUnavailable ? "search could not run" : "no words to search for"
                     let why = [reason, noSummary].compactMap { $0 }.joined(separator: "; ")
-                    parts.append("nothing from \(sessions(searchOnlySessions)) (\(why))")
+                    parts.append("nothing from \(sessions(searchOnlySessions)) (\(why))" + which)
                 }
             }
         } else if transcriptSessions > 0 {
@@ -194,7 +226,9 @@ struct TranscriptCoverage: Equatable {
         if !lookupTags.isEmpty {
             parts.append("follow-up lookups in the transcripts of \(lookupTags.count) more session\(lookupTags.count == 1 ? "" : "s")")
         }
-        if unreadableSessions > 0 { parts.append("\(sessions(unreadableSessions)) could not be read, so answers may be incomplete") }
+        if unreadableSessions > 0 {
+            parts.append("\(sessions(unreadableSessions)) could not be read, so answers may be incomplete" + Self.which(unreadableDates))
+        }
         let note = TherapistInput.coverageNote(excerptedFields)
         guard !parts.isEmpty else { return note }
         let suffix = effort.map { " · \($0.displayName)" } ?? ""
@@ -213,6 +247,9 @@ enum Citations {
         f.dateStyle = .medium   // e.g. "Mar 5, 2026"
         return f
     }()
+
+    /// A session's date as answers and the what-was-read line write it.
+    static func shortDate(_ date: Date) -> String { inlineFormatter.string(from: date) }
 
     private static let footerFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -272,7 +309,7 @@ enum Citations {
         for source in sources {
             result = result.replacingOccurrences(
                 of: "[\(source.tag)]",
-                with: "(\(inlineFormatter.string(from: source.date)))"
+                with: "(\(shortDate(source.date)))"
             )
         }
 

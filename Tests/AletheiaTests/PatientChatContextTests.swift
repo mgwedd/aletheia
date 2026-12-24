@@ -203,7 +203,7 @@ final class PatientChatContextTests: XCTestCase {
         XCTAssertTrue(context.coverage.layered)
         XCTAssertEqual(
             context.coverage.label,
-            "Read: notes and comments from 1 session · matching transcript lines from 1 of 3 sessions (1 match for your words) · only search reached 3 sessions (3 with no summary yet)"
+            "Read: notes and comments from 1 session · matching transcript lines from 1 of 3 sessions (1 match for your words) · only search reached 3 sessions (3 with no summary yet): \(Citations.shortDate(date(2026, 3, 5))); \(Citations.shortDate(date(2026, 2, 5))); \(Citations.shortDate(date(2026, 1, 5)))"
         )
     }
 
@@ -232,7 +232,8 @@ final class PatientChatContextTests: XCTestCase {
         XCTAssertEqual(context.coverage.sessionsWithPassages, 1)
         XCTAssertEqual(context.coverage.unreadableSessions, 1)
         XCTAssertEqual(context.coverage.mentions, 1, "the unreadable transcript is not searched")
-        XCTAssertTrue(try XCTUnwrap(context.coverage.label).hasSuffix("1 session could not be read, so answers may be incomplete"))
+        XCTAssertTrue(try XCTUnwrap(context.coverage.label).hasSuffix(
+            "1 session could not be read, so answers may be incomplete: \(Citations.shortDate(date(2026, 1, 5)))"))
         XCTAssertTrue(context.text.contains("1 session transcript could not be read and was not searched."))
     }
 
@@ -387,7 +388,8 @@ final class PatientChatContextTests: XCTestCase {
     /// Saves a digest for `session` whose sections cover `parts` (start seconds and text).
     private func saveDigest(
         _ patient: Patient, _ session: SessionRecord, transcript: String, summary: String,
-        parts: [(start: Int, end: Int, text: String)] = [(0, 540, "part 1")]
+        parts: [(start: Int, end: Int, text: String)] = [(0, 540, "part 1")],
+        incomplete: Bool? = nil
     ) throws {
         let digest = SessionDigest(
             model: "m",
@@ -395,7 +397,8 @@ final class PatientChatContextTests: XCTestCase {
             transcriptFingerprint: NoteFreshness.fingerprint(of: transcript),
             sections: parts.map { SessionDigest.Section(start: $0.start, end: $0.end, digest: $0.text) },
             sessionDigest: summary,
-            createdAt: Date()
+            createdAt: Date(),
+            incomplete: incomplete
         )
         try store.saveDigest(digest, for: patient, session: session)
     }
@@ -431,7 +434,7 @@ final class PatientChatContextTests: XCTestCase {
         XCTAssertEqual(context.coverage.openingSessions, 4)
         XCTAssertEqual(
             context.coverage.label,
-            "Read: summaries of 3 sessions · transcript openings of 4 sessions with no summary yet · nothing from 1 session (no words to search for; 1 with no summary yet)"
+            "Read: summaries of 3 sessions · transcript openings of 4 sessions with no summary yet: \(Citations.shortDate(date(2026, 1, 5))); \(Citations.shortDate(date(2026, 1, 4))); \(Citations.shortDate(date(2026, 1, 3))) and 1 more · nothing from 1 session (no words to search for; 1 with no summary yet): \(Citations.shortDate(date(2026, 1, 1)))"
         )
         XCTAssertTrue(context.text.contains("no transcript is included whole"))
     }
@@ -487,7 +490,7 @@ final class PatientChatContextTests: XCTestCase {
         XCTAssertEqual(occurrences(of: PatientZoom.openingCutMarker, in: context.text), 4, "each opening is cut short")
         XCTAssertEqual(
             context.coverage.label,
-            "Read: transcript openings of 4 sessions with no summary yet · no matching transcript lines (0 matches for your words) · only search reached 2 sessions (2 with no summary yet)"
+            "Read: transcript openings of 4 sessions with no summary yet: \(Citations.shortDate(date(2026, 1, 6))); \(Citations.shortDate(date(2026, 1, 5))); \(Citations.shortDate(date(2026, 1, 4))) and 1 more · no matching transcript lines (0 matches for your words) · only search reached 2 sessions (2 with no summary yet): \(Citations.shortDate(date(2026, 1, 2))); \(Citations.shortDate(date(2026, 1, 1)))"
         )
         XCTAssertFalse(context.text.contains("the full transcripts are included below"))
     }
@@ -769,10 +772,33 @@ final class PatientChatContextTests: XCTestCase {
         XCTAssertEqual(context.coverage.sessionsWithPassages, 0)
         XCTAssertEqual(
             context.coverage.label,
-            "Read: summaries of 3 sessions · transcript openings of 3 sessions with no summary yet"
+            "Read: summaries of 3 sessions · transcript openings of 3 sessions with no summary yet: \(Citations.shortDate(date(2026, 1, 5))); \(Citations.shortDate(date(2026, 1, 3))); \(Citations.shortDate(date(2026, 1, 1)))"
         )
         XCTAssertEqual(Set(context.sources.map(\.tag)), Set((1...6).map { "S\($0)" }))
         assertToolTagsMatch(context, patient)
+    }
+
+    /// A summary that was cut off is still read, and the line says which session it was for.
+    func testAnUnfinishedSummaryIsNamedInTheLabelOnlyWhenItWasRead() throws {
+        let patient = try store.createPatient(name: "Jane Doe")
+        for day in 1...6 {
+            let session = try store.createSession(for: patient, on: date(2026, 1, day))
+            let transcript = dayTranscript(day)
+            try store.saveTranscript(transcript, for: patient, session: session)
+            try saveDigest(
+                patient, session, transcript: transcript, summary: "Summary of day \(day).",
+                incomplete: day == 5 ? true : nil)
+        }
+        let question = "What did we talk about last time?"
+
+        let layered = try XCTUnwrap(store.gatherCitedPatientContext(
+            for: patient, relevantTo: question, characterBudget: 12_000).coverage.label)
+        XCTAssertTrue(layered.contains(
+            "the summary of 1 session didn't finish, so something may be missing: \(Citations.shortDate(date(2026, 1, 5)))"), layered)
+
+        let whole = try XCTUnwrap(store.gatherCitedPatientContext(
+            for: patient, relevantTo: question, characterBudget: 100_000).coverage.label)
+        XCTAssertFalse(whole.contains("didn't finish"), "the transcripts were read whole: \(whole)")
     }
 
     /// With every session summarized there is nothing to fill in.
