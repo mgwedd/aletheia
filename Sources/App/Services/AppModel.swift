@@ -99,6 +99,7 @@ final class AppModel: ObservableObject {
         // enabled, unlocked, or locked, so reads/writes pick up the key change.
         encryption.onProtectionChanged = { [weak self] in self?.rebuildStore() }
         encryption.onWillLock = { [weak self] in self?.folderWillClose?() }
+        settings.dataFolderWillChange = { [weak self] in self?.folderWillClose?() }
         encryption.onPassphraseChanged = { [weak self] in self?.recordAudit(.encryptionPassphraseChanged) }
     }
 
@@ -127,11 +128,14 @@ final class AppModel: ObservableObject {
     var isEncryptionUnlocked: Bool { encryption.isUnlocked }
 
     func rebuildStore() {
-        // `store` is still the one for the folder being left.
-        if store != nil, settings.dataRootURL?.standardizedFileURL.path != lastDataRootPath { folderWillClose?() }
+        let refused = settings.dataRootURL.map { DataFolderPolicy.verdict(for: $0) != .ok } ?? false
+        // `store` is still the one for the folder being left, or no longer allowed.
+        if store != nil, refused || settings.dataRootURL?.standardizedFileURL.path != lastDataRootPath {
+            folderWillClose?()
+        }
         searchSync?.cancel()
         searchSync = nil
-        if let root = settings.dataRootURL, DataFolderPolicy.verdict(for: root) != .ok {
+        if refused {
             store = nil
             commentStore = nil
             audit = nil

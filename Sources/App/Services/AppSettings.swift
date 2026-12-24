@@ -167,6 +167,9 @@ final class AppSettings: ObservableObject {
     /// Why the data folder can't be changed right now, or nil. Set at launch
     /// (see `DataFolderChange`).
     var dataFolderChangeRefusal: () -> String? = { nil }
+    /// Called just before another folder is taken up, while this one can still be
+    /// written: choosing a folder gives up the sandbox's access to the one before.
+    var dataFolderWillChange: () -> Void = {}
     @Published var whisperModel: WhisperModel {
         didSet { defaults.set(whisperModel.rawValue, forKey: Keys.whisperModel) }
     }
@@ -702,6 +705,7 @@ final class AppSettings: ObservableObject {
         if let refusal = dataFolderChangeRefusal() { throw DataFolderSelectionError.rejected(refusal) }
         let verdict = DataFolderPolicy.verdict(for: url)
         guard verdict == .ok else { throw DataFolderSelectionError.rejected(verdict.explanation) }
+        if url.standardizedFileURL.path != dataRootURL?.standardizedFileURL.path { dataFolderWillChange() }
         try SecurityScopedBookmark.save(url: url, key: Keys.dataRootBookmark, defaults: defaults)
         defaults.set(false, forKey: Keys.usesStandardDataRoot)
         dataRootURL = url
