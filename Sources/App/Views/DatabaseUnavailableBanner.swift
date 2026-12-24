@@ -148,6 +148,7 @@ struct DatabaseUnavailableBanner: View {
         .background(Theme.window.color)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Error: \(guidance.headline)")
+        .spoken("Error: \(guidance.headline)")
     }
 }
 
@@ -160,11 +161,15 @@ struct SaveFailureStrip: View {
     let onOpenDoctor: () -> Void
     let onDismiss: () -> Void
 
+    private var message: String {
+        "Couldn't save your \(subject). It's still on screen — copy anything you need, then check the disk isn't full."
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(Theme.callAudio.color)
-            Text("Couldn't save your \(subject). It's still on screen — copy anything you need, then check the disk isn't full.")
+            Text(message)
                 .font(Theme.Typography.body)
                 .foregroundStyle(Theme.text.color)
                 .fixedSize(horizontal: false, vertical: true)
@@ -181,12 +186,14 @@ struct SaveFailureStrip: View {
             }
             .buttonStyle(.borderless)
             .help("Dismiss")
+            .accessibilityLabel("Dismiss")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.callout.color)
         .themeDivider(.bottom)
+        .spoken(message)
     }
 }
 
@@ -211,6 +218,7 @@ struct SecurityAlertStrip: View {
                 }
                 .buttonStyle(.borderless)
                 .help("Dismiss")
+                .accessibilityLabel("Dismiss")
             }
         }
         .padding(.horizontal, 12)
@@ -218,6 +226,7 @@ struct SecurityAlertStrip: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.callout.color)
         .themeDivider(.bottom)
+        .spoken(message)
     }
 }
 
@@ -246,6 +255,7 @@ struct SetAsideRecordingsStrip: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.callout.color)
         .themeDivider(.bottom)
+        .spoken(SetAsideRecordings.warningText(count: count))
         .accessibilityElement(children: .combine)
     }
 }
