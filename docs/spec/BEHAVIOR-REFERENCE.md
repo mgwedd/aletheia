@@ -530,7 +530,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Crypto/RecoveryKeyDocument.swift, Sources/App/Views/EncryptionSettingsView.swift` · `qa: ENCRYPT-03`
 - **ENC-022** When the user must confirm the recovery key during setup, "Encrypt my data" stays unavailable until they tick "I have saved or printed my emergency recovery key and stored it safely." and "I understand my data can't be recovered if I lose my passphrase and emergency recovery key.".
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift` · `qa: ENCRYPT-04`
-- **ENC-023** When setup starts, "Remember on this Mac" is already on, and on the unlock screen the same toggle starts off.
+- **ENC-023** When setup starts, "Remember on this Mac" is off, and on the unlock screen the same toggle starts off.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Views/FolderUnlockView.swift` · `qa: ENCRYPT-04`
 - **ENC-024** When this Mac's keychain cannot keep the key, setup finishes with the message that the user will be asked for the passphrase on each launch.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/DeviceKeyStore.swift` · `qa: ENCRYPT-04`
@@ -611,7 +611,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/LockCoverPolicy.swift, Sources/App/Services/WindowSharingPolicy.swift` · `qa: LOCK-04`
 - **LCK-007** When the app locks, the cover goes up immediately, and the Touch ID or password prompt appears only once the app is active.
   `surface: ui` · `evidence: Sources/App/Services/AppLock.swift` · `qa: LOCK-01`
-- **LCK-008** When a save or open file panel is showing while locked, it stays visible because it shows only file names.
+- **LCK-008** When a save or open file panel is showing as the app locks, it is cancelled, because its name field can hold a patient's name.
   `surface: ui` · `evidence: Sources/App/Services/WindowSharingPolicy.swift` · `qa: LOCK-04`
 - **LCK-009** When the app is locked, its windows are excluded from screen capture and screen sharing regardless of settings.
   `surface: invariant` · `evidence: Sources/App/Services/WindowSharingPolicy.swift, Sources/App/Views/SettingsView.swift` · `qa: LOCK-05`
@@ -684,7 +684,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/AuditLog.swift` · `qa: BACKUP-07`
 - **AUD-013** When the user exports a record, the entry says what was exported and in which format, such as "Session, <format>" or "Patient records, zip of N sessions".
   `surface: ui` · `evidence: Sources/App/Services/AuditLog.swift, Sources/App/Services/AppModel.swift` · `qa: SECURITY-04`
-- **AUD-014** When the activity log is shown, its caption says backups and viewing records are not recorded yet.
+- **AUD-014** When the activity log is shown, its caption lists the kinds of action it records, backups and opening a patient or session among them.
   `surface: ui` · `evidence: Sources/App/Views/Settings/AuditLogSection.swift` · `qa: SECURITY-04`
 
 ## Data format and upgrades (DAT)
