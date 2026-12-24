@@ -218,8 +218,12 @@ final class SessionChatModel: ObservableObject {
                 }
                 save()
             },
-            onFinish: { [self] _ in
+            onFinish: { [self] text in
                 isSending = false
+                // Stopped before its first word: no empty answer is saved either.
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    messages.removeAll { $0.id == assistantID }
+                }
                 save()
             },
             // Cancelled while waiting: the question never ran, so take it back

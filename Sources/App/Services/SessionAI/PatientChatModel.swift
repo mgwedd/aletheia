@@ -333,6 +333,13 @@ final class PatientChatModel: ObservableObject {
                 persist(threadID: threadID)
             },
             onFinish: { [self] finalText in
+                // Stopped before its first word: no empty answer is saved either.
+                guard !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    messages.removeAll { $0.id == assistantID }
+                    isSending = false
+                    persist(threadID: threadID)
+                    return
+                }
                 // Builds without the SourceCitationsFeatureModule show the raw
                 // answer, without the sources footer.
                 let decorated = Citations.display(

@@ -135,6 +135,35 @@ final class RunningChatsTests: XCTestCase {
         XCTAssertEqual(openAsk().messages.map(\.text), [question])
     }
 
+    // MARK: Stopped before the first word
+
+    func testStoppingASessionAnswerBeforeItsFirstWordSavesTheQuestionAlone() async throws {
+        holdTheAnswer(after: "")
+        let chat = openAsk()
+        chat.send(question)
+        try await wait("the model to be asked") { self.engine.startedCount == 1 }
+
+        chat.stop()
+        try await wait("the run to end") { !chat.isSending }
+
+        XCTAssertEqual(chat.messages.map(\.text), [question])
+        XCTAssertEqual(try savedAsk(), [question], "no empty answer under it")
+    }
+
+    func testStoppingAPatientAnswerBeforeItsFirstWordSavesTheQuestionAlone() async throws {
+        holdTheAnswer(after: "")
+        settings.patientChatEffort = .fast
+        let chat = openPatientChat()
+        chat.send(question)
+        try await wait("the model to be asked") { self.engine.startedCount == 1 }
+
+        chat.stop()
+        try await wait("the run to end") { !chat.isSending }
+
+        XCTAssertEqual(chat.messages.map(\.text), [question])
+        XCTAssertEqual(try savedPatientChats(), [[question]])
+    }
+
     // MARK: Nothing typed is lost
 
     func testAPatientQuestionThereIsNoRoomForGoesBackIntoTheBox() async throws {

@@ -1082,7 +1082,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift, Sources/App/Views/MarkdownMessageView.swift` · `qa: CHAT-02`
 - **CHT-007** When an answer is being written, the answer appears gradually, and a Stop button replaces Send.
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift:365, Sources/App/Services/StreamSmoother.swift` · `qa: CHAT-02`
-- **CHT-008** When the user stops an answer, the part already shown is kept and saved in the conversation.
+- **CHT-008** When the user stops an answer, the part already shown is kept and saved in the conversation. Stopped before its first word, only the question is.
   `surface: ui` · `evidence: Sources/App/Views/ChatStreamRunner.swift:19, Sources/App/Views/ChatStreamRunner.swift:259` · `qa: CHAT-04`
 - **CHT-009** When an answer streams, the conversation follows the newest text unless the reader has scrolled up, and sending a new question resumes following.
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift:519` · `qa: CHAT-04`
