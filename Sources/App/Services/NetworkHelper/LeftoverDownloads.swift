@@ -32,13 +32,14 @@ enum LeftoverDownloads {
     static let keptFor: TimeInterval = 7 * 24 * 60 * 60
 
     /// Removes the unfinished files of `models`, never a finished model. One
-    /// that the next download would continue stays for `keptFor`.
+    /// that the next download would continue stays for `keptFor`, but not when it
+    /// is dated that far ahead: the clock was wrong, and it would never grow old.
     static func sweep(_ models: [StoredModel] = LeftoverDownloads.models, now: Date = Date()) {
         for model in models {
             var kept: URL?
             if let sha256 = model.expectedSHA256 {
                 let staging = ModelFileInstaller.stagingURL(for: model.url, expectedSHA256: sha256)
-                if let written = lastWritten(staging), now.timeIntervalSince(written) < keptFor { kept = staging }
+                if let written = lastWritten(staging), abs(now.timeIntervalSince(written)) < keptFor { kept = staging }
             }
             ModelFileInstaller.removeLeftovers(for: model.url, except: kept)
         }

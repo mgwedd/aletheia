@@ -292,6 +292,16 @@ final class WhisperModelDownloaderTests: XCTestCase {
         XCTAssertEqual(try files(), [])
     }
 
+    /// Written while the clock was far ahead: it would otherwise never be a week old.
+    func testSweepRemovesAnUnfinishedFileDatedFarAhead() throws {
+        let url = dir.appendingPathComponent("model.bin")
+        let pin = String(repeating: "a", count: 64)
+        try Data("half".utf8).write(to: ModelFileInstaller.stagingURL(for: url, expectedSHA256: pin))
+        let model = LeftoverDownloads.StoredModel(url: url, expectedSHA256: pin)
+        LeftoverDownloads.sweep([model], now: Date().addingTimeInterval(-400 * 24 * 60 * 60))
+        XCTAssertEqual(try files(), [])
+    }
+
     func testSweepKeepsNothingOfAModelThatCannotBeDownloaded() {
         for model in LeftoverDownloads.models {
             let name = model.url.lastPathComponent
