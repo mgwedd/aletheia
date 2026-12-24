@@ -394,10 +394,10 @@ jobs:
         include:
           - shard: chat-settings
             only: "ChatUITests SettingsUITests"
-          - shard: import-transcribe-license
-            only: "ImportAudioTests TranscribeUITests LicenseUITests SpikeTests"
-          - shard: note-digest
-            only: "NoteUITests DigestUITests"
+          - shard: import-transcribe-license-digest
+            only: "ImportAudioTests TranscribeUITests LicenseUITests SpikeTests DigestUITests"
+          - shard: note
+            only: "NoteUITests"
           - shard: rest
             skip: "ChatUITests SettingsUITests ImportAudioTests TranscribeUITests LicenseUITests SpikeTests NoteUITests DigestUITests"
     env:
