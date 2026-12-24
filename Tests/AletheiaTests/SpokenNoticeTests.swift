@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import SwiftUI
 import XCTest
@@ -186,3 +187,4 @@ final class SpokenNoticeTests: XCTestCase {
         return try String(contentsOf: repo.appendingPathComponent(path), encoding: .utf8)
     }
 }
+#endif
