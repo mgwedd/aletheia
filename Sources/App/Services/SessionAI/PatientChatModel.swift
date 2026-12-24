@@ -312,6 +312,8 @@ final class PatientChatModel: ObservableObject {
             },
             onError: { [self] error in
                 isSending = false
+                // No empty answer is saved under the question.
+                messages.removeAll { $0.id == assistantID }
                 if let incident = AIEngineIncident.from(error: error) {
                     // The question stays in the thread (and nothing is lost if the
                     // alert is cancelled); a retry takes the unanswered turn out

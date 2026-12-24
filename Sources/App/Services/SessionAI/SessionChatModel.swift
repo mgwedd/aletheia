@@ -203,6 +203,8 @@ final class SessionChatModel: ObservableObject {
             onReveal: { [self] text in messages.upsert(id: assistantID, role: .assistant, text: text) },
             onError: { [self] error in
                 isSending = false
+                // No empty answer is saved under the question.
+                messages.removeAll { $0.id == assistantID }
                 if let incident = AIEngineIncident.from(error: error) {
                     // The question stays in the conversation (nothing is lost if the
                     // alert is cancelled); a retry takes the unanswered turn out
