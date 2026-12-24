@@ -1060,7 +1060,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/PatientContextRetriever.swift:99-120, Sources/App/Services/Digest/PatientZoom.swift` · `qa: CHAT-12`
 - **CHT-026** When a patient has a long history, the patient chat reads the background, the therapist's notes and comments, and stored session summaries (older ones merged by month), then search results and the sessions they point to, rather than every transcript.
   `surface: background` · `evidence: Sources/App/Services/Digest/PatientZoom.swift, Sources/App/Services/Digest/LocalToolLoop.swift` · `qa: CHAT-12`
-- **CHT-027** When a patient-wide answer cites a session, the marker in the answer becomes the session date in parentheses such as "(Mar 4, 2025)".
+- **CHT-027** When a patient-wide answer cites a session, the marker in the answer becomes the session date in parentheses such as "(Mar 4, 2025)"; a marker naming several sessions becomes one date for each.
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:225-250` · `qa: CHAT-11`
 - **CHT-028** When an answer is still streaming, the raw text is shown, and the dates and Sources line appear when it finishes.
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift, Sources/App/Views/PatientChatView.swift` · `qa: CHAT-11`
