@@ -2,12 +2,16 @@ import SwiftUI
 import AppKit
 
 /// The round mic at the trailing edge of the chat composer: press and hold to
-/// dictate, release to stop. Draws nothing at all when on-device recognition
+/// dictate, release to stop. VoiceOver's press and Space, which can't hold it,
+/// start it and stop it in turn. Draws nothing at all when on-device recognition
 /// isn't available, permission was refused, a reply is being sent, or a
 /// session is being recorded (`VoiceInputPolicy.showsMic`).
 struct VoiceMicControl: View {
     static let accessibilityIdentifier = "chat.voice.mic"
     static let tooltip = "Press and hold to record"
+    /// What VoiceOver calls it, which is what a press does.
+    static func accessibilityName(isRecording: Bool) -> String { isRecording ? "Stop dictating" : "Dictate" }
+    static let accessibilityHelp = "Press once to start and again to stop. Recognized on this Mac."
 
     @Binding var draft: String
     var isSending: Bool
@@ -49,10 +53,17 @@ struct VoiceMicControl: View {
                     .gesture(hold)
                     .help(Self.tooltip)
                     .accessibilityElement()
-                    .accessibilityLabel("Dictate")
-                    .accessibilityHint(Text(Self.tooltip + ". Recognized on this Mac."))
+                    .accessibilityLabel(Self.accessibilityName(isRecording: dictation.isRecording))
+                    .accessibilityHint(Text(Self.accessibilityHelp))
                     .accessibilityIdentifier(Self.accessibilityIdentifier)
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { toggle() }
+                    // Reached with Tab while keyboard navigation is on, as a button is.
+                    .focusable(interactions: .activate)
+                    .onKeyPress(.space, phases: .down) { _ in
+                        toggle()
+                        return .handled
+                    }
             }
         }
         .onChange(of: available, initial: true) { _, now in onAvailableChange(now) }
@@ -85,6 +96,12 @@ struct VoiceMicControl: View {
                 isPressed = false
                 dictation.release()
             }
+    }
+
+    private func toggle() {
+        guard !isPressed else { return }
+        let current = draft
+        Task { await dictation.toggle(currentDraft: current) { draft = $0 } }
     }
 
     private func installEscMonitor() {

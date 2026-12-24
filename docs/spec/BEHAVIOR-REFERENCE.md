@@ -306,6 +306,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/VoiceMicControl.swift:115` · `qa: CHAT-07`
 - **VOI-017** When speech recognition ends with an error, dictation stops quietly and the text recognized so far stays in the draft.
   `surface: ui` · `evidence: Sources/App/Services/VoiceInput.swift:262` · `qa: CHAT-07`
+- **VOI-018** When VoiceOver presses the dictation button, or Space does while it has keyboard focus, dictation starts, and the next press stops it; VoiceOver calls the button "Dictate" and then "Stop dictating".
+  `surface: ui` · `evidence: Sources/App/Views/VoiceMicControl.swift, Sources/App/Services/VoiceInput.swift` · `qa: CHAT-07`
 
 ## Transcription (TRN)
 
