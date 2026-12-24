@@ -418,11 +418,9 @@ struct SessionDetailView: View {
         // rather than on the Notes pane so a change made while another tab (or
         // My Notes) is showing still swaps the note.
         .onChange(of: shownFormat) { _, newFormat in
-            // Note comments belong to one format, and so does one being typed.
-            keepTypedNoteComment()
             note.showSaved(for: newFormat)
+            // Note comments belong to one format, and so does one being typed.
             reloadNoteComments()
-            restoreTypedNoteComment()
         }
         .alert("Something went wrong", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
@@ -1225,7 +1223,7 @@ struct SessionDetailView: View {
         notePendingQuote = kept.quote
         notePendingQuoteStart = kept.start
         noteInlineCommentBody = kept.body
-        noteComposerAnchor = nil
+        // The anchor stays: a card closed and opened again in one update isn't placed anew.
         noteComposingOn = summaryText
         noteComposingFormat = format
         showNoteComposer = true
@@ -1740,8 +1738,9 @@ struct SessionDetailView: View {
         )
         // Keep the composer (and the typed comment) open when the save failed.
         guard let created else { return false }
-        reloadNoteComments()
+        // Closed first, so the reload doesn't take it for one still being typed.
         showNoteComposer = false
+        reloadNoteComments()
         focusNoteComment(created.id)
         return true
     }
@@ -1753,13 +1752,17 @@ struct SessionDetailView: View {
         noteCommentRevealToken &+= 1
     }
 
+    /// Reads the note's comments again. One being typed is put away with its own
+    /// note, and comes back if that note is the one showing.
     private func reloadNoteComments() {
+        keepTypedNoteComment()
         if let commentStore = appModel.commentStore {
             allComments = commentStore.comments(sessionID: session.id)
         }
         showNoteComposer = false
         noteSelection = ""
         noteSelectionRange = nil
+        restoreTypedNoteComment()
     }
 
     private func resolveNoteComment(_ comment: SessionComment, _ resolved: Bool) {
@@ -2206,7 +2209,7 @@ struct SessionDetailView: View {
         // Edits kept from an earlier visit come back even when they were to a note in another format.
         if note.openedFormat == nil {
             note.openedFormat = UnsavedNoteDrafts.otherFormat(than: shownFormat, for: session.id)
-                ?? UnsavedCommentDrafts.otherFormat(than: shownFormat, for: session.id)
+                ?? UnsavedCommentDrafts.otherFormat(than: shownFormat, for: session.id, note: { note.savedNote(for: $0) })
         }
         note.showSaved(for: shownFormat)
         restoreTypedComment()
