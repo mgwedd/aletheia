@@ -275,11 +275,20 @@ final class GlobalSearchModel: ObservableObject {
     private func search(_ store: Store) async {
         let typed = query
         let limits = self.limits
-        let search = Task.detached(priority: .userInitiated) {
-            store.globalSearch(query: typed, limits: limits, shouldContinue: { !Task.isCancelled })
+        let search = Task.detached(priority: .userInitiated) { () -> GlobalSearchResults? in
+            let found = store.globalSearch(query: typed, limits: limits, shouldContinue: { !Task.isCancelled })
+            return store.isSearchLocked ? nil : found
         }
         let found = await withTaskCancellationHandler { await search.value } onCancel: { search.cancel() }
         guard !Task.isCancelled else { return }
+        guard let found else {
+            // Locked: not an answer, so not "No results" either. Unlocking
+            // changes the index's revision, and the search runs again.
+            results = .empty
+            answeredWords = []
+            selectedID = nil
+            return
+        }
         show(found, for: typed)
     }
 

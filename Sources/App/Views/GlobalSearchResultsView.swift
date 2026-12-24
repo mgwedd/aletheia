@@ -149,7 +149,7 @@ struct GlobalSearchResultsView: View {
     /// Tells VoiceOver how many results there are (and whether they may be
     /// incomplete) when that changes, not on every re-run.
     private func announce(_ results: GlobalSearchResults) {
-        guard model.hasQuery else { return }
+        guard model.hasQuery, !model.isSearching else { return }
         let text = GlobalSearchAnnouncement.text(for: results)
         guard text != lastAnnouncement else { return }
         lastAnnouncement = text

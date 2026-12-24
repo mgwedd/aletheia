@@ -1820,6 +1820,10 @@ final class Store {
         return results
     }
 
+    /// Whether a lock holds the search index shut, so `globalSearch` finds
+    /// nothing whatever the records hold.
+    var isSearchLocked: Bool { searchIndex?.isBlocked == true }
+
     /// Global search: patients by name, sessions by date, and every note,
     /// comment and transcript, answered from the search index
     /// (`GlobalSearchEngine`). Reads original text only for what it shows, so it
@@ -1834,7 +1838,7 @@ final class Store {
         shouldContinue: () -> Bool = { true }
     ) -> GlobalSearchResults {
         let query = GlobalSearchQuery(text)
-        guard !query.isEmpty, searchIndex?.isBlocked != true else { return .empty }
+        guard !query.isEmpty, !isSearchLocked else { return .empty }
         let catalog = searchCatalog()
         guard shouldContinue() else { return .empty }
         if let index = searchIndex {
