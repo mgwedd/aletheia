@@ -12,9 +12,9 @@ import Foundation
 ///
 ///   "ALFB" ‖ version(1) ‖ file bytes, back to back ‖ manifest JSON ‖ manifestLength(8, BE)
 ///
-/// Restoring never writes into an existing folder: files are extracted into a
-/// private staging folder next to the destination and moved into place only
-/// when the destination is missing or empty.
+/// Restoring needs a missing or empty folder: files are extracted and checked in
+/// a private staging folder inside it (the only place the sandbox lets the app
+/// write when the user picked the folder), and then moved up into place.
 enum FolderBackupArchive {
     static let magic = Data("ALFB".utf8)
     static let version: UInt8 = 1
@@ -119,35 +119,56 @@ enum FolderBackupArchive {
             throw RestoreError.damaged
         }
 
-        let parent = destination.deletingLastPathComponent()
-        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-        let staging = parent.appendingPathComponent(".aletheia-restore-\(UUID().uuidString)", isDirectory: true)
-        try PrivateStaging.ensurePrivateDirectory(staging)
+        let created = !fm.fileExists(atPath: destination.path)
+        try fm.createDirectory(at: destination, withIntermediateDirectories: true)
+        for name in try fm.contentsOfDirectory(atPath: destination.path) where isUnfinishedRestore(name) {
+            try fm.removeItem(at: destination.appendingPathComponent(name))
+        }
+        let staging = destination.appendingPathComponent(stagingPrefix + UUID().uuidString, isDirectory: true)
+        var placed: [URL] = []
         do {
+            try PrivateStaging.ensurePrivateDirectory(staging)
             if try isLegacyDatabase(container) {
                 try fm.copyItem(at: container, to: staging.appendingPathComponent(databaseName))
                 try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staging.appendingPathComponent(databaseName).path)
             } else {
                 try extract(container: container, into: staging)
             }
-            // Re-check just before placing: never replace anything that appeared.
+            // Re-check just before placing: never mix with anything that appeared.
             try requireEmpty(destination)
-            if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
-            try fm.moveItem(at: staging, to: destination)
+            for name in try fm.contentsOfDirectory(atPath: staging.path) {
+                let target = destination.appendingPathComponent(name)
+                try fm.moveItem(at: staging.appendingPathComponent(name), to: target)
+                placed.append(target)
+            }
         } catch {
+            for item in placed { try? fm.removeItem(at: item) }
             try? fm.removeItem(at: staging)
+            if created { rmdir(destination.path) }   // only while it is empty
             throw error
         }
+        try? fm.removeItem(at: staging)
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: destination.path)
     }
 
     // MARK: - Helpers
 
-    /// A destination is usable when it doesn't exist or is an empty folder.
+    /// Starts the name of the folder a restore extracts into, inside its destination.
+    private static let stagingPrefix = ".aletheia-restore-"
+
+    /// Whether `name` is what a restore cut short by a quit or crash left behind.
+    /// It was never opened, and everything in it is still in the backup.
+    private static func isUnfinishedRestore(_ name: String) -> Bool {
+        name.hasPrefix(stagingPrefix) && UUID(uuidString: String(name.dropFirst(stagingPrefix.count))) != nil
+    }
+
+    /// A destination is usable when it doesn't exist or is a folder with nothing
+    /// in it but an unfinished restore.
     static func requireEmpty(_ destination: URL) throws {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: destination.path, isDirectory: &isDirectory) else { return }
         guard isDirectory.boolValue,
-              (try? FileManager.default.contentsOfDirectory(atPath: destination.path))?.isEmpty == true
+              (try? FileManager.default.contentsOfDirectory(atPath: destination.path))?.allSatisfy(isUnfinishedRestore) == true
         else { throw RestoreError.destinationNotEmpty }
     }
 
