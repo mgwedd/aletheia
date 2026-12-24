@@ -121,6 +121,9 @@ final class StoreSchemaTests: XCTestCase {
         assertRefused("add a session") { _ = try store.createSession(for: patient) }
         assertRefused("save a summary") { try store.saveSummary("x", for: patient, session: session) }
         assertRefused("save a note") { try store.saveNote("x", for: patient, session: session, format: .dap) }
+        assertRefused("restore a note") {
+            _ = try store.restorePreviousNote(for: patient, session: session, format: .soap)
+        }
         assertRefused("reopen a note") { try store.reopenSignedNote(for: patient, session: session, format: .soap) }
         assertRefused("delete audio") {
             try store.deleteRecordings(for: patient, session: session, includingStaged: false)

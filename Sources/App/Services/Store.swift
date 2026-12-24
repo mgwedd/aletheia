@@ -1723,6 +1723,7 @@ final class Store {
     /// it fails, both texts are still on disk.
     @discardableResult
     func restorePreviousNote(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws -> String? {
+        try requireNotFromNewerApp()
         try requireDraft(for: patient, session: session, format: format)
         guard let previous = previousNote(for: patient, session: session, format: format),
               !NoteEditing.normalized(previous).isEmpty else { return nil }
