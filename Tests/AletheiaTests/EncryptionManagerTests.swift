@@ -570,4 +570,31 @@ final class EncryptionManagerTests: XCTestCase {
             XCTAssertEqual($0 as? EncryptionManager.ManagerError, .locked)
         }
     }
+
+    /// The key file may hold what this version doesn't know, so it isn't written again.
+    func testAFolderFromANewerVersionKeepsItsKeyFile() throws {
+        let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults())
+        try m.enable(passphrase: "old-passphrase-1", iterations: fastIterations)
+        let keyFile = tempRoot.appendingPathComponent(Keystore.fileName)
+        let before = try Data(contentsOf: keyFile)
+        let stamp = tempRoot.appendingPathComponent(DataSchema.metadataFileName)
+        try JSONEncoder().encode(StoreMetadata(schemaVersion: DataSchema.currentVersion + 1, lastWrittenBy: nil)).write(to: stamp)
+
+        XCTAssertThrowsError(try m.changePassphrase(current: "old-passphrase-1", new: "new-passphrase-2", iterations: fastIterations)) {
+            XCTAssertEqual($0 as? FileProtector.ProtectorError, .folderNeedsNewerApp)
+        }
+        XCTAssertThrowsError(try m.replaceRecoveryKey(iterations: fastIterations)) {
+            XCTAssertEqual($0 as? FileProtector.ProtectorError, .folderNeedsNewerApp)
+        }
+        XCTAssertThrowsError(try m.addRecoveryPassphrase("another-passphrase", iterations: fastIterations)) {
+            XCTAssertEqual($0 as? FileProtector.ProtectorError, .folderNeedsNewerApp)
+        }
+        XCTAssertEqual(try Data(contentsOf: keyFile), before)
+
+        // The stamp of this version, or one that can't be read, holds nothing back.
+        try Data("{ not json".utf8).write(to: stamp)
+        XCTAssertFalse(DataSchema.isFromNewerApp(root: tempRoot))
+        try JSONEncoder().encode(StoreMetadata(schemaVersion: DataSchema.currentVersion, lastWrittenBy: nil)).write(to: stamp)
+        XCTAssertNoThrow(try m.changePassphrase(current: "old-passphrase-1", new: "new-passphrase-2", iterations: fastIterations))
+    }
 }

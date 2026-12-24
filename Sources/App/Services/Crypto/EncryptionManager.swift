@@ -479,6 +479,7 @@ final class EncryptionManager: ObservableObject {
         guard let root = dataRoot, var keystore = Keystore.load(from: root) else {
             throw ManagerError.notEnabled
         }
+        guard !DataSchema.isFromNewerApp(root: root) else { throw FileProtector.ProtectorError.folderNeedsNewerApp }
         guard let dek else { throw FileProtector.ProtectorError.locked }
         let key = newKey ?? RecoveryKey.generate()
         let oldSlots = keystore.wrappings.filter { $0.kind == .recoveryKey }
@@ -505,6 +506,7 @@ final class EncryptionManager: ObservableObject {
         guard let root = dataRoot, isEnabled else { throw ManagerError.notEnabled }
         guard Keystore.exists(at: root) else { throw ManagerError.keystoreMissing }
         guard dek != nil else { throw ManagerError.locked }
+        guard !DataSchema.isFromNewerApp(root: root) else { throw FileProtector.ProtectorError.folderNeedsNewerApp }
         guard let keystore = Keystore.load(from: root) else { throw Keystore.KeystoreError.malformed }
         let wait = throttle.remainingDelay
         guard wait <= 0 else { throw ManagerError.throttled(retryAfter: wait) }
@@ -541,6 +543,7 @@ final class EncryptionManager: ObservableObject {
         guard let root = dataRoot, let keystore = Keystore.load(from: root) else {
             throw ManagerError.notEnabled
         }
+        guard !DataSchema.isFromNewerApp(root: root) else { throw FileProtector.ProtectorError.folderNeedsNewerApp }
         guard let dek else { throw FileProtector.ProtectorError.locked }
         let updated = try keystore.addingPassphraseWrapping(dek: dek, passphrase: passphrase, iterations: iterations)
         try updated.write(to: root)

@@ -359,7 +359,8 @@ final class AllRecordsExportTests: XCTestCase {
         }
         for name in ["Aletheia records 2026-10-23", "Aletheia records 2026-10-23 (incomplete)", "Aletheia records 2026-10-23 (2)",
                      "Aletheia records (incomplete) \(id)", "My Aletheia records 2026-10-23 (incomplete) \(id)",
-                     "Aletheia records 2026-10-23 (incomplete) \(id) copy", "Notes (incomplete) \(id)", ".partial-\(id)"] {
+                     "Aletheia records 2026-10-23 (incomplete) \(id) copy", "Notes (incomplete) \(id)", ".partial-\(id)",
+                     "Aletheia records 2026-10-23 (incomplete) \(id)\n"] {
             XCTAssertFalse(AllRecordsExport.isPartialFolderName(name), name)
         }
         let name = "Aletheia records 2026-10-23"
@@ -384,6 +385,13 @@ final class AllRecordsExportTests: XCTestCase {
         try fm.createSymbolicLink(at: root.appendingPathComponent(link), withDestinationURL: root.appendingPathComponent("Taxes"))
 
         let source = FakeSource([("Jane", [ArchiveSession(date: Self.date(1), transcript: "x", notes: [], summary: "")])])
+        source.failOn = (0, 0)
+        XCTAssertThrowsError(try AllRecordsExport.write(
+            from: source, to: root.appendingPathComponent("out"), progress: { _, _ in }, isCancelled: { false }))
+        XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: root.path)), Set(leftovers + kept + [file, link]),
+                       "nothing goes before there is a whole copy")
+
+        source.failOn = nil
         _ = try AllRecordsExport.write(
             from: source, to: root.appendingPathComponent("out"), progress: { _, _ in }, isCancelled: { false })
 
