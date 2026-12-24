@@ -937,7 +937,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/InferenceQueue.swift` · `qa: NOTE-05`
 - **NOT-068** The "Summary ready" notification says "The AI summary for <patient>'s <date> session is ready to review." only when the setting to show patient names in notifications is on (off by default); otherwise it says "An AI summary is ready to review in Aletheia."
   `surface: background` · `evidence: Sources/App/Services/Notifications/SessionNotifications.swift, Sources/App/Services/AppSettings.swift` · `qa: NOTIFY-04`
-- **NOT-069** A Restore Previous button appears only when an earlier version of the note exists, and not while editing or queued.
+- **NOT-069** A Restore Previous button appears only when an earlier version of the note exists, and not while editing or queued. It swaps the note with that version, and with it the coverage line and the transcript each was written from, so the Outdated message is right for the one shown; if it fails, both versions are kept.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-10`
 - **NOT-070** When the risk phrase list is empty, Settings warns "No phrases. No lines will be prioritised for risk in long sessions."
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-09`

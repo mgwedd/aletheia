@@ -246,8 +246,7 @@ final class SessionNoteModel: ObservableObject {
     func restorePrevious() {
         guard let store = appModel.store else { return }
         do {
-            if let restored = try store.restorePreviousNote(for: patient, session: session, format: shownFormat) {
-                summaryText = restored
+            if try store.restorePreviousNote(for: patient, session: session, format: shownFormat) != nil {
                 sessionUpdated()
             }
         } catch {
@@ -309,6 +308,8 @@ final class SessionNoteModel: ObservableObject {
                     } else {
                         generate()
                     }
+        // Also after a failure, which can come once the text is swapped.
+        showSaved(for: shownFormat)
                 }
             } else {
                 alert(.message("A note for this session is already being written."))
