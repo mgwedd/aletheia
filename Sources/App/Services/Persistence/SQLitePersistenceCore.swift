@@ -281,6 +281,24 @@ final class SQLitePersistenceCore: PersistenceCore {
         return result
     }
 
+    /// Every record of every kind, or an error when SQLite stopped before the end.
+    /// The reads above return what they got; a pass that converts the database, or
+    /// decides whether its key can go, has to know it saw everything.
+    func readEveryRecord() throws -> [PersistedRecord] {
+        let sql = "SELECT kind, id, owner_id, item_id, payload, created_at, updated_at FROM records ORDER BY created_at ASC;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw currentFailure(fallback: .unknown) }
+        defer { sqlite3_finalize(stmt) }
+        var result: [PersistedRecord] = []
+        var code = sqlite3_step(stmt)
+        while code == SQLITE_ROW {
+            result.append(row(stmt))
+            code = sqlite3_step(stmt)
+        }
+        guard code == SQLITE_DONE else { throw currentFailure(fallback: .unknown) }
+        return result
+    }
+
     @discardableResult
     func put(_ record: PersistedRecord) -> Bool {
         // INSERT OR REPLACE swaps the whole row by (kind, id), matching the
@@ -482,7 +500,7 @@ final class SQLitePersistenceCore: PersistenceCore {
         guard !rows.isEmpty else { return [] }
         guard exec("BEGIN IMMEDIATE;") else { throw currentFailure(fallback: .unknown) }
         do {
-            var prevMac = lastAuditEvent()?.mac
+            var prevMac = try lastAuditEvent()?.mac
             var written: [AuditRow] = []
             for row in rows {
                 let tag = mac(prevMac, row)
@@ -541,31 +559,62 @@ final class SQLitePersistenceCore: PersistenceCore {
         return sqlite3_last_insert_rowid(db)
     }
 
-    func lastAuditEvent() -> AuditRow? {
+    /// The newest row, nil when there is none. Throws when it can't be read: a row
+    /// appended as if the log were empty would break the chain for good.
+    func lastAuditEvent() throws -> AuditRow? {
         let sql = """
         SELECT seq, at, actor, action, subject_id, detail, app_version, prev_mac, mac
         FROM audit_events ORDER BY seq DESC LIMIT 1;
         """
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw currentFailure(fallback: .unknown) }
         defer { sqlite3_finalize(stmt) }
-        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-        return auditRow(stmt)
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return auditRow(stmt)
+        case SQLITE_DONE: return nil
+        default: throw currentFailure(fallback: .unknown)
+        }
     }
 
-    func allAuditEvents() -> [AuditRow] {
+    /// The rows that can be read, oldest first.
+    func allAuditEvents() -> [AuditRow] { readAuditRows().rows }
+
+    /// Every row, oldest first, or an error when SQLite stopped before the end.
+    func readEveryAuditEvent() throws -> [AuditRow] {
+        let read = readAuditRows()
+        if let failure = read.failure { throw failure }
+        return read.rows
+    }
+
+    /// The highest `seq` ever given to a row. SQLite keeps it for an
+    /// AUTOINCREMENT column, and a rolled-back insert takes its number back.
+    func lastAssignedAuditSeq() throws -> Int64 {
+        let sql = "SELECT seq FROM sqlite_sequence WHERE name = 'audit_events';"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw currentFailure(fallback: .unknown) }
+        defer { sqlite3_finalize(stmt) }
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return sqlite3_column_int64(stmt, 0)
+        case SQLITE_DONE: return 0
+        default: throw currentFailure(fallback: .unknown)
+        }
+    }
+
+    private func readAuditRows() -> (rows: [AuditRow], failure: DatabaseOpenFailure?) {
         let sql = """
         SELECT seq, at, actor, action, subject_id, detail, app_version, prev_mac, mac
         FROM audit_events ORDER BY seq ASC;
         """
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return ([], currentFailure(fallback: .unknown)) }
         defer { sqlite3_finalize(stmt) }
         var rows: [AuditRow] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
+        var code = sqlite3_step(stmt)
+        while code == SQLITE_ROW {
             rows.append(auditRow(stmt))
+            code = sqlite3_step(stmt)
         }
-        return rows
+        return (rows, code == SQLITE_DONE ? nil : currentFailure(fallback: .unknown))
     }
 
     func executeRaw(_ sql: String) throws {

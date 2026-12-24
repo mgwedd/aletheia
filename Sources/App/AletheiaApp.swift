@@ -214,6 +214,9 @@ struct AletheiaApp: App {
             },
             changes: recorder.objectWillChange.merge(with: transcription.objectWillChange).eraseToAnyPublisher()
         )
+        encryption.isWritingInBackground = { [weak recorder, weak transcription] in
+            (recorder.map { $0.isBusy || $0.hasOpenRecording } ?? false) || (transcription?.isBusy ?? false)
+        }
         // A recording, transcription or AI job means the model is about to be
         // needed (the note follows the recording), so each holds it loaded.
         let modelUnloader = ModelIdleUnloader(settings: settings, isBusy: {

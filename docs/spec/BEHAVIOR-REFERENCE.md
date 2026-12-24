@@ -546,11 +546,11 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/RecoveryKeyDocument.swift` · `qa: ENCRYPT-03`
 - **ENC-020** When the user taps "Copy Words" on the recovery key, the words go to this Mac's clipboard only, clipboard managers are asked not to keep them, and the button reads "Copied to clipboard".
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/PHIPasteboard.swift` · `qa: ENCRYPT-03`
-- **ENC-021** When the user chooses "Save as PDF…" or "Print…" for the recovery key, the document is titled "Aletheia — Emergency Recovery Key".
+- **ENC-021** When the user chooses "Save as PDF…" or "Print…" for the recovery key, the document is titled "Aletheia — Emergency Recovery Key"; the print panel is a sheet, which is covered and closed when the app locks.
   `surface: ui` · `evidence: Sources/App/Services/Crypto/RecoveryKeyDocument.swift, Sources/App/Views/EncryptionSettingsView.swift` · `qa: ENCRYPT-03`
 - **ENC-022** When the user must confirm the recovery key during setup, "Encrypt my data" stays unavailable until they tick "I have saved or printed my emergency recovery key and stored it safely." and "I understand my data can't be recovered if I lose my passphrase and emergency recovery key.".
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift` · `qa: ENCRYPT-04`
-- **ENC-023** When setup starts, "Remember on this Mac" is already on, and on the unlock screen the same toggle starts off.
+- **ENC-023** When setup starts, "Remember on this Mac" is off, and on the unlock screen the same toggle starts off.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Views/FolderUnlockView.swift` · `qa: ENCRYPT-04`
 - **ENC-024** When this Mac's keychain cannot keep the key, setup finishes with the message that the user will be asked for the passphrase on each launch.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/DeviceKeyStore.swift` · `qa: ENCRYPT-04`
@@ -566,11 +566,11 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/AppLock.swift` · `qa: LOCK-06`
 - **ENC-030** When the app is locked and later unlocked, a remembered key is loaded again only after the user has authenticated to the app.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/AppLock.swift` · `qa: ENCRYPT-06`
-- **ENC-031** When the encrypted folder's keystore file is missing, a screen titled "The encryption keystore is missing" offers "Use a different data folder…" and "Check again".
+- **ENC-031** When the encrypted folder's keystore file is missing, a screen titled "The encryption keystore is missing" offers "Use a different data folder…" and "Check again". A folder in which nothing is sealed opens normally, even if this Mac remembers it as encrypted.
   `surface: ui` · `evidence: Sources/App/Views/RootView.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: ENCRYPT-06`
 - **ENC-032** When the user turns off encryption, a "Turn off encryption?" confirmation with "Turn Off and Decrypt" runs and files are decrypted before the key is removed.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
-- **ENC-033** When any item cannot be decrypted while turning encryption off, the message "Encryption is still on: N item(s) couldn't be decrypted, so nothing was removed. Try again." is shown and encryption stays on.
+- **ENC-033** When any item cannot be decrypted while turning encryption off, a message starting "Encryption is still on: N item(s) couldn't be decrypted, so nothing was removed. Try again." names up to three of them, encryption stays on, and nothing is left decrypted.
   `surface: ui` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: ENCRYPT-09`
 - **ENC-034** When encryption is on, the search index exists only while unlocked and is deleted on lock, on turning encryption off, and at launch while locked.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Search` · `qa: ENCRYPT-09`
@@ -606,6 +606,14 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/SecurityScopedBookmark.swift` · `qa: SETTINGS-02`
 - **ENC-050** When the user opens Settings, the Data folder caption reads "Everything lives here. Changing it moves nothing; point it at an existing Aletheia folder to switch.".
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-02`
+- **ENC-051** When the user turns off encryption while a recording or transcription is running, it is refused with "Wait for the recording or transcription to finish, then turn off encryption.".
+  `surface: ui` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/AletheiaApp.swift` · `qa: ENCRYPT-11`
+- **ENC-052** When turning encryption off fails or is cut short by a crash, what was already decrypted is encrypted again, at once or the next time the folder is unlocked.
+  `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
+- **ENC-053** When encryption is turned off, a new safety copy of the database that opens without the key is added to the hidden backups folder; the older copies stay as they were.
+  `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Crypto/DatabaseSnapshotManager.swift` · `qa: ENCRYPT-09`
+- **ENC-054** When the user clicks "Create New Recovery Key…" or turns on "Unlock automatically on this Mac" in Settings, a fresh Touch ID or password check comes first; cancelling it changes nothing. Turning automatic unlocking off needs no check.
+  `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift, Sources/App/Services/SensitiveActionGate.swift` · `qa: ENCRYPT-12`
 
 ## App lock and privacy shield (LCK)
 
@@ -623,7 +631,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/LockCoverPolicy.swift, Sources/App/Services/WindowSharingPolicy.swift` · `qa: LOCK-04`
 - **LCK-007** When the app locks, the cover goes up immediately, and the Touch ID or password prompt appears only once the app is active.
   `surface: ui` · `evidence: Sources/App/Services/AppLock.swift` · `qa: LOCK-01`
-- **LCK-008** When a save or open file panel is showing while locked, it stays visible because it shows only file names.
+- **LCK-008** When a save or open file panel is showing as the app locks, it is cancelled, because its name field can hold a patient's name.
   `surface: ui` · `evidence: Sources/App/Services/WindowSharingPolicy.swift` · `qa: LOCK-04`
 - **LCK-009** When the app is locked, its windows are excluded from screen capture and screen sharing regardless of settings.
   `surface: invariant` · `evidence: Sources/App/Services/WindowSharingPolicy.swift, Sources/App/Views/SettingsView.swift` · `qa: LOCK-05`
@@ -676,13 +684,13 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Services/AuditLog.swift, PRIVACY.md` · `qa: SECURITY-04`
 - **AUD-003** When anyone edits or deletes an existing activity-log entry, the change is rejected with "audit log is append-only".
   `surface: invariant` · `evidence: Sources/App/Services/AuditLog.swift` · `qa: SECURITY-06`
-- **AUD-004** When the log is tampered with outside the app, "Verify integrity & export audit report" shows "Integrity check failed at entry #N" with the reason.
+- **AUD-004** When entries are changed or removed outside the app, "Verify integrity & export audit report" shows "Integrity check failed at entry #N" with the reason.
   `surface: ui` · `evidence: Sources/App/Services/AuditLog.swift, Sources/App/Views/Settings/AuditLogSection.swift` · `qa: SECURITY-06`
 - **AUD-005** When the user opens the activity log with many entries, it is shown in pages with a caption that explains what is kept.
   `surface: ui` · `evidence: Sources/App/Views/Settings/AuditLogSection.swift` · `qa: SECURITY-04`
 - **AUD-006** When the log verifies cleanly, "Integrity verified: all N entries intact." is shown and an audit report text file is saved.
   `surface: ui` · `evidence: Sources/App/Views/Settings/AuditLogSection.swift, Sources/App/Services/AuditLog.swift` · `qa: SECURITY-05`
-- **AUD-007** When the log cannot be verified, for example because its signing key is unavailable, "Audit log unverifiable:" is shown with the reason.
+- **AUD-007** When the log cannot be verified, for example because its signing key is unavailable or it can't be read to the end, "Audit log unverifiable:" is shown with the reason.
   `surface: ui` · `evidence: Sources/App/Services/AuditLog.swift, Sources/App/Views/Settings/AuditLogSection.swift` · `qa: SECURITY-05`
 - **AUD-008** When the activity log is empty, it shows "No activity recorded yet. App unlocks are only logged when app lock is on." and the export buttons are disabled.
   `surface: ui` · `evidence: Sources/App/Views/Settings/AuditLogSection.swift` · `qa: SECURITY-04`
@@ -696,7 +704,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/AuditLog.swift` · `qa: BACKUP-07`
 - **AUD-013** When the user exports a record, the entry says what was exported and in which format, such as "Session, <format>" or "Patient records, zip of N sessions".
   `surface: ui` · `evidence: Sources/App/Services/AuditLog.swift, Sources/App/Services/AppModel.swift` · `qa: SECURITY-04`
-- **AUD-014** When the activity log is shown, its caption says backups and viewing records are not recorded yet.
+- **AUD-014** When the activity log is shown, its caption lists the kinds of action it records, backups and opening a patient or session among them.
   `surface: ui` · `evidence: Sources/App/Views/Settings/AuditLogSection.swift` · `qa: SECURITY-04`
 
 ## Data format and upgrades (DAT)
@@ -792,6 +800,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Features/Doctor/DoctorRunner.swift` · `qa: BACKUP-02`
 - **BAK-010** When a backup archive is restored, it unlocks with Touch ID or the passphrase, or with the recovery key on a new Mac.
   `surface: ui` · `evidence: Sources/App/Services/Crypto/BackupService.swift, Sources/App/Services/Crypto/BackupCoordinator.swift` · `qa: BACKUP-09`
+- **BAK-011** When Back Up Now writes an archive, it saves a key file with the same name next to it, and the backup fails if that can't be saved; the archive opens with the passphrase or recovery key in use when it was made.
+  `surface: background` · `evidence: Sources/App/Services/Crypto/BackupService.swift, Sources/App/Services/Crypto/BackupRestore.swift` · `qa: BACKUP-08`
 
 ## Progress notes (NOT)
 

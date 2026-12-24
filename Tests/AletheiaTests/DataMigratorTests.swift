@@ -321,6 +321,217 @@ final class DataMigratorTests: XCTestCase {
             .first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
+    // MARK: a disable that can't finish
+
+    private func isolatedDefaults() -> UserDefaults {
+        let name = "DataMigratorTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        return defaults
+    }
+
+    private func encryptedFolder(defaults: UserDefaults? = nil) throws -> EncryptionManager {
+        let manager = EncryptionManager(
+            dataRootProvider: { [root] in root }, defaults: defaults ?? isolatedDefaults())
+        XCTAssertTrue(try manager.enable(passphrase: "test-passphrase-1", iterations: 100_000).isComplete)
+        return manager
+    }
+
+    private func assertDisableIsRefused(
+        _ manager: EncryptionManager, naming name: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertThrowsError(try manager.disable(), file: file, line: line) { error in
+            guard case .decryptionIncomplete(let items)? = error as? EncryptionManager.ManagerError else {
+                return XCTFail("expected decryptionIncomplete, got \(error)", file: file, line: line)
+            }
+            XCTAssertTrue(items.contains { $0.contains(name) }, "\(items)", file: file, line: line)
+        }
+        XCTAssertTrue(Keystore.exists(at: root), "the key stays", file: file, line: line)
+        XCTAssertEqual(manager.state, .unlocked, file: file, line: line)
+        XCTAssertTrue(manager.protector.isEncrypting, file: file, line: line)
+    }
+
+    private func assertStillSealed(
+        _ urls: [URL], file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        for url in urls {
+            let head = try Data(contentsOf: url).prefix(4)
+            XCTAssertTrue(head == DataCipher.magic || head == ChunkedCipher.magic,
+                          "\(url.lastPathComponent) was left readable", file: file, line: line)
+        }
+        let core = try SQLitePersistenceCore(opening: CommentStore.databaseURL(root: root))
+        let records = try core.readEveryRecord()
+        XCTAssertFalse(records.isEmpty, file: file, line: line)
+        XCTAssertTrue(records.allSatisfy { RecordPayloadCodec.isSealed($0.payload) },
+                      "a database record was left readable", file: file, line: line)
+    }
+
+    /// One damaged file must not cost the protection of all the others.
+    func testDisableWithADamagedFileConvertsNothing() throws {
+        let (patient, session, _) = try seedPlaintextFolder()
+        let manager = try encryptedFolder()
+        let store = Store(root: root)
+        let dir = store.sessionDir(for: patient, session: session)
+        let summary = dir.appendingPathComponent("summary.txt")
+        var damaged = try Data(contentsOf: summary)
+        damaged[damaged.count - 1] ^= 0xFF
+        try damaged.write(to: summary)
+        let transcript = dir.appendingPathComponent("transcript.txt")
+        let before = try Data(contentsOf: transcript)
+
+        assertDisableIsRefused(manager, naming: "summary.txt")
+        XCTAssertEqual(try Data(contentsOf: transcript), before, "refused before anything was converted")
+        try assertStillSealed([transcript, summary, store.micRecordingURL(for: patient, session: session)])
+    }
+
+    func testDisableWithADamagedRecordingConvertsNothing() throws {
+        let (patient, session, _) = try seedPlaintextFolder()
+        let manager = try encryptedFolder()
+        let store = Store(root: root)
+        let mic = store.micRecordingURL(for: patient, session: session)
+        var damaged = try Data(contentsOf: mic)
+        damaged[damaged.count - 1] ^= 0xFF
+        try damaged.write(to: mic)
+
+        assertDisableIsRefused(manager, naming: "mic.caf")
+        try assertStillSealed([mic, store.sessionDir(for: patient, session: session).appendingPathComponent("transcript.txt")])
+    }
+
+    /// A sealed file the pass doesn't convert would be lost with the key.
+    func testDisableKeepsTheKeyWhileAnythingIsStillSealed() throws {
+        let (patient, session, _) = try seedPlaintextFolder()
+        let manager = try encryptedFolder()
+        let store = Store(root: root)
+        let dir = store.sessionDir(for: patient, session: session)
+        let stray = dir.appendingPathComponent("transcript copy.txt")
+        try manager.protector.write("copied by hand", to: stray)
+        var rebuilt = 0
+        manager.onProtectionChanged = { rebuilt += 1 }
+
+        assertDisableIsRefused(manager, naming: "transcript copy.txt")
+        XCTAssertEqual(rebuilt, 1, "the stores get a working key again")
+        try assertStillSealed([
+            stray, dir.appendingPathComponent("transcript.txt"), store.micRecordingURL(for: patient, session: session),
+        ])
+        XCTAssertEqual(try manager.protector.string(contentsOf: stray), "copied by hand")
+
+        // Out of the way, the same request goes through.
+        try FileManager.default.removeItem(at: stray)
+        try manager.disable()
+        XCTAssertEqual(manager.state, .disabled)
+        XCTAssertEqual(Store(root: root).transcript(for: patient, session: session), "hello transcript")
+    }
+
+    func testDisableKeepsTheKeyWhenAFolderCannotBeListed() throws {
+        try XCTSkipIf(getuid() == 0, "root can list any folder")
+        let (patient, session, _) = try seedPlaintextFolder()
+        let manager = try encryptedFolder()
+        let dir = Store(root: root).sessionDir(for: patient, session: session)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
+
+        assertDisableIsRefused(manager, naming: session.folderName)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        try assertStillSealed([dir.appendingPathComponent("transcript.txt")])
+    }
+
+    /// The top of a disk has system folders nobody can list.
+    func testAFolderThatIsNotAletheiasDoesNotStopTheDisable() throws {
+        try XCTSkipIf(getuid() == 0, "root can list any folder")
+        _ = try seedPlaintextFolder()
+        let manager = try encryptedFolder()
+        let foreign = root.appendingPathComponent(".SystemFolder", isDirectory: true)
+        try FileManager.default.createDirectory(at: foreign, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: foreign.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: foreign.path) }
+
+        XCTAssertEqual(DataMigrator.scanForSealedItems(root: root).uncheckedElsewhere, [".SystemFolder"])
+        try manager.disable()
+        XCTAssertEqual(manager.state, .disabled)
+    }
+
+    func testDisableIsRefusedWhileARecordingOrTranscriptionRuns() throws {
+        let (patient, session, _) = try seedPlaintextFolder()
+        let manager = try encryptedFolder()
+        var busy = true
+        manager.isWritingInBackground = { busy }
+        XCTAssertThrowsError(try manager.disable()) {
+            XCTAssertEqual($0 as? EncryptionManager.ManagerError, .busy)
+        }
+        XCTAssertTrue(Keystore.exists(at: root))
+        try assertStillSealed([Store(root: root).micRecordingURL(for: patient, session: session)])
+
+        busy = false
+        try manager.disable()
+        XCTAssertEqual(manager.state, .disabled)
+    }
+
+    // MARK: a conversion that was cut short
+
+    /// Puts plaintext back the way a disable that never finished would leave it.
+    private func leaveHalfConverted(_ patient: Patient, _ session: SessionRecord, key: FileProtector) throws -> [URL] {
+        let store = Store(root: root)
+        let transcript = store.sessionDir(for: patient, session: session).appendingPathComponent("transcript.txt")
+        let mic = store.micRecordingURL(for: patient, session: session)
+        try FileProtector.passthrough.write(try key.data(contentsOf: transcript), to: transcript)
+        try key.openLargeFileInPlace(at: mic)
+        XCTAssertTrue(try XCTUnwrap(CommentStore(root: root, protector: key)).reencrypt(to: .passthrough))
+        XCTAssertFalse(DataCipher.isEnvelope(try Data(contentsOf: transcript)))
+        XCTAssertFalse(ChunkedCipher.isEnvelope(fileAt: mic))
+        return [transcript, mic]
+    }
+
+    func testUnlockSealsWhatAnUnfinishedDisableLeftReadable() throws {
+        let (patient, session, audio) = try seedPlaintextFolder()
+        let defaults = isolatedDefaults()
+        let manager = try encryptedFolder(defaults: defaults)
+        let files = try leaveHalfConverted(patient, session, key: manager.protector)
+        let marker = root.appendingPathComponent(EncryptionManager.markerFileName)
+        try Data("converting\n".utf8).write(to: marker)
+
+        let relaunched = EncryptionManager(dataRootProvider: { [root] in root }, defaults: defaults)
+        XCTAssertEqual(relaunched.state, .lockedNeedsPassphrase)
+        try relaunched.unlock(passphrase: "test-passphrase-1")
+
+        try assertStillSealed(files)
+        XCTAssertEqual(try Data(contentsOf: marker), Data("1\n".utf8))
+        let store = Store(root: root, protector: relaunched.protector)
+        XCTAssertEqual(store.transcript(for: patient, session: session), "hello transcript")
+        let copy = try relaunched.protector.decryptedCopyOfLargeFile(at: files[1])
+        defer { PrivateStaging.remove(copy.url) }
+        XCTAssertEqual(try Data(contentsOf: copy.url), audio)
+        let comments = try XCTUnwrap(CommentStore(root: root, protector: relaunched.protector))
+        XCTAssertEqual(comments.note(sessionID: session.id), "private note")
+    }
+
+    /// Folders left half-converted before the marker recorded it are looked
+    /// through once on each Mac, and not on every unlock after that.
+    func testAFolderThisMacHasNotCheckedIsCheckedOnce() throws {
+        let (patient, session, _) = try seedPlaintextFolder()
+        let first = try encryptedFolder()
+        let files = try leaveHalfConverted(patient, session, key: first.protector)
+
+        let other = EncryptionManager(dataRootProvider: { [root] in root }, defaults: isolatedDefaults())
+        try other.unlock(passphrase: "test-passphrase-1")
+        try assertStillSealed(files)
+
+        _ = try leaveHalfConverted(patient, session, key: other.protector)
+        other.lock()
+        try other.unlock(passphrase: "test-passphrase-1")
+        XCTAssertFalse(ChunkedCipher.isEnvelope(fileAt: files[1]), "nothing recorded a conversion, so nothing is walked")
+    }
+
+    func testSealPlaintextLeavesSealedFilesAsTheyAre() throws {
+        let (patient, session, _) = try seedPlaintextFolder()
+        XCTAssertTrue(DataMigrator.migrate(root: root, from: .passthrough, to: keyed).isComplete)
+        let transcript = Store(root: root).sessionDir(for: patient, session: session).appendingPathComponent("transcript.txt")
+        let before = try Data(contentsOf: transcript)
+        let result = DataMigrator.sealPlaintext(root: root, using: keyed)
+        XCTAssertTrue(result.isComplete)
+        XCTAssertEqual(result.converted, 0)
+        XCTAssertEqual(try Data(contentsOf: transcript), before)
+    }
+
     // MARK: older plaintext database copies
 
     func testEnableRemovesOlderPlaintextSnapshots() throws {
@@ -340,5 +551,30 @@ final class DataMigratorTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: snapshot.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: migrationCopy.path))
         XCTAssertTrue(DatabaseSnapshotManager(root: root).snapshots().isEmpty)
+    }
+
+    /// The copies made while encryption was on can't be opened once the key is
+    /// gone, so the newest one must be readable, and the others are left alone.
+    func testDisableAddsAReadableSnapshotAndKeepsTheOlderOnes() throws {
+        let (_, session, _) = try seedPlaintextFolder()
+        let manager = try encryptedFolder()
+        let snapshots = DatabaseSnapshotManager(root: root)
+        let sealedStore = try XCTUnwrap(CommentStore(root: root, protector: manager.protector))
+        for day in 1...4 {
+            XCTAssertNotNil(snapshots.makeSnapshot(
+                of: sealedStore, reason: "manual", at: Date(timeIntervalSince1970: Double(day) * 86_400)))
+        }
+        let older = snapshots.snapshots()
+        XCTAssertEqual(older.count, 4)
+
+        try manager.disable()
+
+        let after = snapshots.snapshots()
+        XCTAssertEqual(after.count, 6, "the pre-image and the readable copy are added, nothing is pruned")
+        XCTAssertTrue(Set(older.map(\.lastPathComponent)).isSubset(of: after.map(\.lastPathComponent)))
+        let copyRoot = root.appendingPathComponent("restored", isDirectory: true)
+        try FileManager.default.createDirectory(at: copyRoot, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: try XCTUnwrap(after.first), to: CommentStore.databaseURL(root: copyRoot))
+        XCTAssertEqual(try XCTUnwrap(CommentStore(root: copyRoot)).note(sessionID: session.id), "private note")
     }
 }

@@ -72,10 +72,11 @@ is not offered, so keep the recovery key and passphrase safe.
 
 The Device KEK is the request "recoverable unless they fully reset the machine":
 
-- Today: DEK held in the login keychain as a generic password,
-  `WhenUnlockedThisDeviceOnly` (never synced, unreadable while the Mac is
-  locked), keyed by the keystore's random id
-  (`Sources/App/Services/Crypto/DeviceKeyStore.swift`).
+- Today: DEK held in the login keychain as a generic password that is never
+  synced to iCloud Keychain, keyed by the keystore's random id
+  (`Sources/App/Services/Crypto/DeviceKeyStore.swift`). The login password
+  protects it, as it does the rest of the login keychain, and it goes where that
+  keychain goes, including a system backup or a migration to a new Mac.
 - **Hardening (planned):** wrap the keychain item in a `SecAccessControl` with
   `.biometryCurrentSet`/`.userPresence`, so reading the DEK requires a live
   Touch ID or the account password — presence-gated, and auto-invalidated if the
@@ -92,10 +93,11 @@ The Device KEK is the request "recoverable unless they fully reset the machine":
 1. **Passphrase first, device path opt-in.** In developer builds, first-run's encryption offer sets a passphrase
    *and* offers the device path ("Remember on this Mac", default off) — the
    passphrase is the only path unless the clinician opts in.
-2. **Prove the passphrase is saved before it can matter.** After set-up, ask the
-   clinician to re-enter it once (confirm they recorded it), and link the exact
-   copy for a password manager. Never let a *single* device-only path exist
-   without a warning that a machine reset would lose everything.
+2. **Prove the passphrase is saved before it can matter.** Set-up asks the
+   clinician to confirm that the recovery key is saved. Asking for the passphrase
+   again later, to check it was recorded, is not built. Never let a *single*
+   device-only path exist without a warning that a machine reset would lose
+   everything.
 3. **Make recovery legible.** Settings shows which paths are active ("This Mac ✓,
    Recovery passphrase ✓") so the clinician can see their safety net,
    add a path, or rotate the passphrase — all without re-encrypting data.
@@ -160,7 +162,7 @@ and attested it is correct.**
 | **Ordered, transactional migration runner**; refuse-newer | **this PR** | `SchemaMigrator` (pure, unit-tested) + core |
 | **File-format version** for the data folder | in place | `DataSchema` / `StoreMetadata` / `SchemaCompatibility` |
 | **Snapshot-before-migrate** (DB via `VACUUM INTO`) — refuse to migrate if the pre-image can't be written | **in place** (dormant until a v2+ migration ships: v1 is the baseline, so no pre-image is taken today) | `MigrationBackup` (pure policy) + `SQLitePersistenceCore` |
-| **Snapshot before an encryption on/off conversion** (rolling window of 5); on a successful *enable* the plaintext pre-image is deleted, on failure it is kept as the way back | **in place** | `DatabaseSnapshotManager` + `DataMigrator` |
+| **Snapshot before an encryption on/off conversion** (rolling window of 5); on a successful *enable* the plaintext pre-image is deleted, on failure it is kept as the way back; after a *disable* a copy that opens without the key is added, since the older ones stay sealed | **in place** | `DatabaseSnapshotManager` + `DataMigrator` |
 | **One backup home** (`.backups/`, a sub-folder per kind) and one-shot adoption of the older locations | **in place** | `BackupLayout` |
 | **Local encrypted archive** (sealed with the user's key) | **in place, developer builds only**: Settings › Backups › Back Up Now needs at-rest encryption, so released builds do not offer it (user-chosen local folder; no schedule) | `LocalEncryptedBackupService`, `BackupCoordinator`, `EncryptedBackupArchive` |
 | **Attest-then-prune** UX + **Restore previous version** | next | `MigrationBackup.prunable` ready; needs Settings + a post-update banner. Nothing prunes migration pre-images today. |

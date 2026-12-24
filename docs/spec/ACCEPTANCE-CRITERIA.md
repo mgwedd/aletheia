@@ -269,6 +269,8 @@ Before you start: a developer build, or a data folder that is already encrypted;
 - **ENCRYPT-08** Click **Change Passphrase…** (dev build) → it asks for the current and a new passphrase, and the recovery key keeps working.
 - **ENCRYPT-09** Click **Turn Off…** and confirm (dev build) → files are decrypted before the key is removed.
 - **ENCRYPT-10** Stop a recording while the encrypted data folder is locked (dev build) → the audio stays out of the session folder, transcription doesn't start, and reopening adds it.
+- **ENCRYPT-11** Click **Turn Off…** and confirm while a recording runs (dev build) → it is refused until the recording has ended, and everything stays encrypted.
+- **ENCRYPT-12** Click **Create New Recovery Key…**, or turn on "Unlock automatically on this Mac" (dev build) → it asks for Touch ID or your password first, and cancelling changes nothing.
 
 ## 14. Backups, data folder and upgrades (BACKUP)
 Before you start: some patients and sessions in the data folder, and a copy of it to experiment on.

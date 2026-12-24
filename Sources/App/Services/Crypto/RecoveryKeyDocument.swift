@@ -90,17 +90,34 @@ enum RecoveryKeyDocument {
         return FileSaver.write(data, to: url)
     }
 
+    /// The window whose print sheet is open, for `closePrintSheet`.
+    @MainActor private static weak var printingWindow: NSWindow?
+
+    /// Shows the print panel as a sheet of the window in front, never on its own:
+    /// its preview shows the words, and the app lock hides sheets
+    /// (`WindowSharingPolicy`) but doesn't reach a free-standing panel.
     @MainActor
     static func print(key: String, dataRoot: URL?, replacesPrevious: Bool) {
         guard let data = pdf(key: key, dataRoot: dataRoot, replacesPrevious: replacesPrevious),
-              let document = PDFDocument(data: data) else { return }
+              let document = PDFDocument(data: data),
+              let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
         let printInfo = NSPrintInfo.shared
         printInfo.horizontalPagination = .fit
         printInfo.verticalPagination = .automatic
         if let op = document.printOperation(for: printInfo, scalingMode: .pageScaleToFit, autoRotate: true) {
             op.showsPrintPanel = true
-            op.run()
+            printingWindow = window
+            op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
         }
+    }
+
+    /// Closes an open print sheet. For when the app locks: the sheet it belongs to
+    /// is dismissed then, and must not be left with a panel attached.
+    @MainActor
+    static func closePrintSheet() {
+        defer { printingWindow = nil }
+        guard let window = printingWindow, let panel = window.attachedSheet else { return }
+        window.endSheet(panel, returnCode: .cancel)
     }
 
     @MainActor

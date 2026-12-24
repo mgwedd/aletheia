@@ -310,6 +310,66 @@ final class EncryptionManagerTests: XCTestCase {
         XCTAssertEqual(relaunched.state, .keystoreMissing)
     }
 
+    // MARK: - A flag this Mac kept for a folder that is no longer encrypted
+
+    /// A folder encrypted on this Mac (its defaults say so) and decrypted on another.
+    private func folderDecryptedElsewhere() throws -> (defaults: UserDefaults, transcript: URL) {
+        let store = Store(root: tempRoot)
+        let patient = try store.createPatient(name: "Dana Cole")
+        let session = try store.createSession(for: patient)
+        try store.saveTranscript("hello transcript", for: patient, session: session)
+        XCTAssertTrue(try XCTUnwrap(CommentStore(root: tempRoot)).saveNote(sessionID: session.id, text: "private note"))
+        let thisMac = isolatedDefaults()
+        try EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: thisMac)
+            .enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        let otherMac = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults())
+        try otherMac.unlock(passphrase: "test-passphrase-1")
+        try otherMac.disable()
+        return (thisMac, store.sessionDir(for: patient, session: session).appendingPathComponent("transcript.txt"))
+    }
+
+    func testFolderDecryptedOnAnotherMacOpensHere() throws {
+        let (defaults, _) = try folderDecryptedElsewhere()
+        let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
+        XCTAssertEqual(m.state, .disabled)
+        XCTAssertFalse(m.isEnabled)
+        XCTAssertNoThrow(try m.enable(passphrase: "another-passphrase-1", iterations: fastIterations))
+    }
+
+    func testFolderWithAnySealedFileStaysLockedWithoutItsKeystore() throws {
+        let (defaults, transcript) = try folderDecryptedElsewhere()
+        try FileProtector(key: SymmetricKey(size: .bits256)).write("sealed", to: transcript)
+        let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
+        XCTAssertEqual(m.state, .keystoreMissing)
+        XCTAssertTrue(m.protector.requiresProtection)
+    }
+
+    func testFolderWithASealedDatabaseRecordStaysLockedWithoutItsKeystore() throws {
+        let (defaults, _) = try folderDecryptedElsewhere()
+        let sealed = try XCTUnwrap(CommentStore(
+            root: tempRoot, protector: FileProtector(key: SymmetricKey(size: .bits256))))
+        XCTAssertTrue(sealed.saveNote(sessionID: UUID(), text: "sealed"))
+        let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
+        XCTAssertEqual(m.state, .keystoreMissing)
+    }
+
+    func testFolderThatCannotBeReadStaysLockedWithoutItsKeystore() throws {
+        try XCTSkipIf(getuid() == 0, "root can list any folder")
+        let (defaults, transcript) = try folderDecryptedElsewhere()
+        let dir = transcript.deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
+        let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
+        XCTAssertEqual(m.state, .keystoreMissing)
+    }
+
+    func testFolderThatIsNotThereStaysLocked() throws {
+        let (defaults, _) = try folderDecryptedElsewhere()
+        try FileManager.default.removeItem(at: tempRoot)
+        let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
+        XCTAssertEqual(m.state, .keystoreMissing, "a disk that isn't connected proves nothing")
+    }
+
     func testCorruptKeystoreSurfacesMalformed() throws {
         let defaults = isolatedDefaults()
         let first = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)

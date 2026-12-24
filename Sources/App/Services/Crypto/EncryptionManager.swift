@@ -40,6 +40,7 @@ final class EncryptionManager: ObservableObject {
         case keystoreMissing
         case passphraseTooShort
         case throttled(retryAfter: TimeInterval)
+        case busy
 
         var errorDescription: String? {
             switch self {
@@ -53,8 +54,11 @@ final class EncryptionManager: ObservableObject {
                 return "Use a passphrase of at least \(PassphraseStrength.requiredLength) characters."
             case let .throttled(retryAfter):
                 return "Too many incorrect attempts. Try again in \(Int(retryAfter.rounded(.up))) seconds."
+            case .busy:
+                return "Wait for the recording or transcription to finish, then turn off encryption."
             case let .decryptionIncomplete(items):
-                return "Encryption is still on: \(items.count) item(s) couldn't be decrypted, so nothing was removed. Try again."
+                let more = items.count > 3 ? " and \(items.count - 3) more" : ""
+                return "Encryption is still on: \(items.count) item(s) couldn't be decrypted, so nothing was removed. Try again. Not decrypted: \(items.prefix(3).joined(separator: ", "))\(more)."
             }
         }
     }
@@ -77,6 +81,11 @@ final class EncryptionManager: ObservableObject {
 
     /// Called after a passphrase change has been swapped in, never on a refusal.
     var onPassphraseChanged: (() -> Void)?
+
+    /// Whether a recording or transcription is running or being saved. Set by the
+    /// app; encryption isn't turned off meanwhile, because that work seals files
+    /// with the key it started with.
+    var isWritingInBackground: () -> Bool = { false }
 
     private let dataRootProvider: () -> URL?
     private let deviceKeys: DeviceKeyStoring
@@ -143,10 +152,32 @@ final class EncryptionManager: ObservableObject {
         FileManager.default.fileExists(atPath: markerURL(root).path) || defaults.bool(forKey: markerDefaultsKey(root))
     }
 
-    private func writeMarker(at root: URL) throws {
-        try SecureFS.write(Data("1\n".utf8), to: markerURL(root))
+    /// What the marker file holds while the folder's files are being converted, so
+    /// a pass that was cut short is noticed at the next unlock.
+    private static let convertingMark = Data("converting\n".utf8)
+
+    private func writeMarker(at root: URL, converting: Bool = false) throws {
+        try SecureFS.write(converting ? Self.convertingMark : Data("1\n".utf8), to: markerURL(root))
         defaults.set(true, forKey: markerDefaultsKey(root))
     }
+
+    /// This Mac remembers the folder at this path as encrypted, but the folder has
+    /// neither the marker file nor a keystore: encryption was turned off on another
+    /// Mac, or a different folder is at the path now. Forgets the flag when nothing
+    /// in the folder is sealed. Anything sealed, or anything that can't be read,
+    /// keeps the folder locked as one whose keystore is missing.
+    private func forgetFlagIfNothingIsSealed() {
+        guard let root = dataRoot, defaults.bool(forKey: markerDefaultsKey(root)),
+              !Keystore.exists(at: root),
+              !FileManager.default.fileExists(atPath: markerURL(root).path) else { return }
+        let scan = DataMigrator.scanForSealedItems(root: root)
+        guard scan.sealed.isEmpty, scan.unchecked.isEmpty, scan.uncheckedElsewhere.isEmpty else { return }
+        defaults.removeObject(forKey: markerDefaultsKey(root))
+        defaults.removeObject(forKey: sealCheckedDefaultsKey(root))
+    }
+
+    /// Set once this Mac has made sure that nothing in the folder was left readable.
+    private func sealCheckedDefaultsKey(_ root: URL) -> String { "encryptionSealChecked.\(root.standardizedFileURL.path)" }
 
     /// Throws when the marker file can't be removed: left behind after the keystore
     /// is gone, it would make a plaintext folder look like a lost keystore.
@@ -155,6 +186,23 @@ final class EncryptionManager: ObservableObject {
             try FileManager.default.removeItem(at: markerURL(root))
         }
         defaults.removeObject(forKey: markerDefaultsKey(root))
+        defaults.removeObject(forKey: sealCheckedDefaultsKey(root))
+    }
+
+    /// Seals anything a conversion that failed or was cut short left readable.
+    /// Runs before the stores are rebuilt with the key, so nothing else is writing.
+    /// Looks through the folder only after such a conversion, and once for a folder
+    /// this Mac hasn't checked before.
+    private func sealLeftovers(at root: URL) {
+        let converting = (try? Data(contentsOf: markerURL(root))) == Self.convertingMark
+        guard dek != nil, converting || !defaults.bool(forKey: sealCheckedDefaultsKey(root)) else { return }
+        guard DataMigrator.sealPlaintext(root: root, using: protector).isComplete else { return }
+        noteEverythingSealed(at: root)
+    }
+
+    private func noteEverythingSealed(at root: URL) {
+        guard (try? writeMarker(at: root)) != nil else { return }
+        defaults.set(true, forKey: sealCheckedDefaultsKey(root))
     }
 
     var isUnlocked: Bool { state == .unlocked }
@@ -170,6 +218,7 @@ final class EncryptionManager: ObservableObject {
     /// Recomputes state from disk. Call on launch and whenever the data folder
     /// changes; it doesn't drop an already-held key for the same folder.
     func refreshState() {
+        forgetFlagIfNothingIsSealed()
         guard isEnabled, let root = dataRoot else {
             dek = nil
             state = .disabled
@@ -194,6 +243,7 @@ final class EncryptionManager: ObservableObject {
               let key = deviceKeys.load(for: id) else { return }
         dek = key
         state = .unlocked
+        sealLeftovers(at: root)
         onProtectionChanged?()
         SessionSearch.openIndex()
     }
@@ -275,16 +325,20 @@ final class EncryptionManager: ObservableObject {
         let (keystore, dek) = try Keystore.create(
             passphrase: passphrase, recoveryKey: recoveryKey, iterations: iterations
         )
-        try writeMarker(at: root)
+        // The keystore first: a marker with no keystore reads as a lost one, and
+        // nothing is sealed yet. `refreshState` adds a marker that's missing.
+        try keystore.write(to: root)
         do {
-            try keystore.write(to: root)
+            try writeMarker(at: root, converting: true)
         } catch {
             try? clearMarker(at: root)
+            try? FileManager.default.removeItem(at: root.appendingPathComponent(Keystore.fileName))
             throw error
         }
         self.dek = dek
         state = .unlocked
         let result = DataMigrator.migrate(root: root, from: .passthrough, to: protector)
+        if result.isComplete { noteEverythingSealed(at: root) }
         TranscriptCompactor.clearCache()
         SessionSearch.deleteIndex()   // built while the folder was plaintext; the sweep rebuilds it
         onProtectionChanged?()
@@ -293,25 +347,65 @@ final class EncryptionManager: ObservableObject {
     }
 
     /// Turns encryption off: decrypts all PHI back to plaintext, and only then
-    /// removes the keystore and drops the key. If any item can't be decrypted
-    /// the keystore is kept (so nothing becomes unreadable) and it throws.
-    /// Requires the folder to be unlocked.
+    /// removes the keystore and drops the key. Everything is opened once before
+    /// anything is converted, and the folder is looked through for sealed content
+    /// before the key goes. If any item can't be decrypted the keystore is kept
+    /// (so nothing becomes unreadable), what was converted is sealed again, and it
+    /// throws. Requires the folder to be unlocked and no recording or
+    /// transcription running.
     func disable() throws {
         guard let root = dataRoot, Keystore.exists(at: root) else { throw ManagerError.notEnabled }
-        guard dek != nil else { throw ManagerError.locked }
-        let result = DataMigrator.migrate(root: root, from: protector, to: .passthrough)
-        guard result.isComplete else { throw ManagerError.decryptionIncomplete(result.failures) }
-        // Drop the keychain copy before the keystore (which holds its id) is gone. Not
+        guard let key = dek else { throw ManagerError.locked }
+        guard !isWritingInBackground() else { throw ManagerError.busy }
+        let unreadable = DataMigrator.unreadableItems(root: root, using: protector)
+        guard unreadable.isEmpty else { throw ManagerError.decryptionIncomplete(unreadable) }
+        let rememberedID = Keystore.load(from: root)?.id
+        do {
+            try writeMarker(at: root, converting: true)
+            let result = DataMigrator.migrate(root: root, from: protector, to: .passthrough)
+            guard result.isComplete else { throw ManagerError.decryptionIncomplete(result.failures) }
+            // Revoked before the last look, so nothing can be sealed behind it.
+            dek = nil
+            let scan = DataMigrator.scanForSealedItems(root: root)
+            let left = scan.sealed + scan.unchecked
+            guard left.isEmpty else { throw ManagerError.decryptionIncomplete(left) }
+            try clearMarker(at: root) // before the keystore goes, so a half-finished disable never looks like a lost keystore
+            try FileManager.default.removeItem(at: root.appendingPathComponent(Keystore.fileName))
+        } catch {
+            sealAgain(at: root, key: key)
+            throw error
+        }
+        // Last, so a failure above never costs the key this Mac kept. Not
         // `forgetOnDevice()`: the disable is recorded as one event.
-        if let id = Keystore.load(from: root)?.id { deviceKeys.delete(for: id) }
-        try clearMarker(at: root) // before the keystore goes, so a half-finished disable never looks like a lost keystore
-        try FileManager.default.removeItem(at: root.appendingPathComponent(Keystore.fileName))
-        dek = nil
+        if let rememberedID { deviceKeys.delete(for: rememberedID) }
         state = .disabled
+        snapshotReadableDatabase(at: root)
         TranscriptCompactor.clearCache()
         SessionSearch.deleteIndex()   // the folder is plaintext now, but don't leave a copy behind; the sweep rebuilds it
         onProtectionChanged?()
         SessionSearch.openIndex()
+    }
+
+    /// The safety copies made while encryption was on are sealed with a key that is
+    /// now gone, so take one that opens without it. The older ones stay, and none
+    /// is pruned to make room.
+    private func snapshotReadableDatabase(at root: URL) {
+        guard FileManager.default.fileExists(atPath: CommentStore.databaseURL(root: root).path),
+              let store = CommentStore(root: root) else { return }
+        var snapshots = DatabaseSnapshotManager(root: root)
+        snapshots.keep = .max
+        // Sorts after "pre-encryption-change", taken moments earlier.
+        snapshots.makeSnapshot(of: store, reason: "readable-after-encryption-off")
+    }
+
+    /// Encryption stays on after a disable that failed: seals what it had already
+    /// converted. Whatever can't be sealed now is tried again at the next unlock.
+    private func sealAgain(at root: URL, key: SymmetricKey) {
+        let revoked = dek == nil
+        if revoked { dek = key }
+        try? writeMarker(at: root, converting: true)
+        sealLeftovers(at: root)
+        if revoked { onProtectionChanged?() }   // the stores still hold the revoked key
     }
 
     /// Unlocks an already-enabled folder by recovering the DEK from `passphrase`.
@@ -329,6 +423,7 @@ final class EncryptionManager: ObservableObject {
         }
         throttle.recordSuccess()
         state = .unlocked
+        sealLeftovers(at: root)
         onProtectionChanged?()
         SessionSearch.openIndex()   // after the stores are rebuilt, so the sweep it starts reads with the new key
     }
@@ -352,6 +447,7 @@ final class EncryptionManager: ObservableObject {
         }
         throttle.recordSuccess()
         state = .unlocked
+        sealLeftovers(at: root)
         onProtectionChanged?()
         SessionSearch.openIndex()
     }

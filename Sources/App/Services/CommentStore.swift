@@ -106,9 +106,8 @@ final class CommentStore {
         }
     }
 
-    /// Every record kind this store's data lives under, for operations (only
-    /// `reencrypt`, today) that must walk everything regardless of which
-    /// repository owns it.
+    /// Every record kind this store's data lives under, for operations that
+    /// must walk everything regardless of which repository owns it.
     private static let allKinds = ["comment", AnnotationRepository.noteKind, AnnotationRepository.legacyNoteKind, "sessionChat", "chatThread"]
 
     /// The database file for a given data folder — the single SQLite store all
@@ -324,22 +323,36 @@ final class CommentStore {
     /// turning encryption on or off converts the whole database in place — the
     /// same contract this method had over the old bespoke tables, now
     /// implemented as one generic pass over every kind via `PersistenceCore`.
-    /// Returns false on any storage error.
+    /// Returns false on any storage error, including a read that stopped early.
     @discardableResult
     func reencrypt(to newProtector: FileProtector) -> Bool {
+        reseal(to: newProtector) { _ in true }
+    }
+
+    /// Seals the records a conversion left readable. Sealed ones aren't touched.
+    func sealPlaintextRecords() -> Bool {
+        protector.isEncrypting && reseal(to: protector) { !RecordPayloadCodec.isSealed($0.payload) }
+    }
+
+    /// Whether every record can be read, and opened with this store's key.
+    var everyRecordOpens: Bool {
+        guard let records = try? core.readEveryRecord() else { return false }
+        return records.allSatisfy { RecordPayloadCodec.openedText(from: $0.payload, using: protector) != nil }
+    }
+
+    private func reseal(to newProtector: FileProtector, where included: (PersistedRecord) -> Bool) -> Bool {
+        guard let records = try? core.readEveryRecord() else { return false }
         // A row that can't be opened or sealed is left untouched and fails the
         // pass, but the remaining rows are still converted.
         var ok = true
-        for kind in Self.allKinds {
-            for record in core.allRecords(kind: kind) {
-                guard let payload = RecordPayloadCodec.reseal(record.payload, from: protector, to: newProtector) else {
-                    ok = false
-                    continue
-                }
-                var resealed = record
-                resealed.payload = payload
-                guard core.put(resealed) else { return false }
+        for record in records where included(record) {
+            guard let payload = RecordPayloadCodec.reseal(record.payload, from: protector, to: newProtector) else {
+                ok = false
+                continue
             }
+            var resealed = record
+            resealed.payload = payload
+            guard core.put(resealed) else { return false }
         }
         return ok
     }

@@ -84,6 +84,23 @@ struct EncryptionTurnedOff {
     let noLongerEncrypted: Bool
 }
 
+/// Turning encryption off while a recording runs, then again once it ended.
+struct TurnedOffDuringRecording {
+    let refusal: String?
+    let secretReadableAfterRefusal: Bool
+    let keyKeptAfterRefusal: Bool
+    let offAfterTheRecording: Bool
+}
+
+/// A new recovery key asked for, and the key asked to be kept on this Mac.
+struct AddedWayIn {
+    let prompts: Int
+    let keyKeptOnThisMac: Bool
+    let keystore: Keystore?
+
+    func opens(_ recoveryKey: String) -> Bool { (try? keystore?.unlock(recoveryKey: recoveryKey)) != nil }
+}
+
 /// A recording stopped after the folder locked.
 struct RecordingStoppedWhileLocked {
     let probe: DataFolderProbe
@@ -281,6 +298,52 @@ extension When {
             secretReadableOnDisk: app.probe.containsPlaintext(seeded.secret),
             keystoreRemoved: !Keystore.exists(at: app.root),
             noLongerEncrypted: !app.encryption.isEnabled)
+    }
+
+    /// Asks for both in Settings; Touch ID answers as scripted.
+    func addAWayIn(touchIDSucceeds: Bool) async -> AddedWayIn {
+        let authenticator = ScriptedAuthenticator()
+        authenticator.next = touchIDSucceeds ? .succeeds : .cancelled
+        let gate = SensitiveActionGate(authenticator: authenticator, canAuthenticate: { true })
+        let manager = app.encryption
+        _ = await gate.perform(.replaceRecoveryKey) {
+            _ = try? manager.replaceRecoveryKey(iterations: EncryptionFixtures.iterations)
+        }
+        _ = await gate.perform(.rememberKey) { try? manager.rememberOnDevice() }
+        return AddedWayIn(
+            prompts: authenticator.prompts, keyKeptOnThisMac: manager.isRememberedOnDevice,
+            keystore: Keystore.load(from: app.root))
+    }
+
+    func turnOffEncryptionDuringARecording(of seeded: SeededSession) async throws -> TurnedOffDuringRecording {
+        let stagingRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aletheia-staging-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: stagingRoot) }
+        let store = try XCTUnwrap(app.appModel.store)
+        let recorder = SessionRecorder(stagingDirectoryURL: stagingRoot)
+        recorder.audioCaptureStartOverride = { mic, _ in try Data("live audio".utf8).write(to: mic) }
+        // As the app wires it at launch.
+        app.encryption.isWritingInBackground = { recorder.isBusy || recorder.hasOpenRecording }
+        let context = SessionRecorder.ActiveRecording(
+            sessionID: seeded.session.id, patientID: seeded.patient.id, patientName: seeded.patient.name,
+            patientSlug: "jane-doe", sessionFolder: seeded.session.folderName)
+        _ = await recorder.start(
+            micURL: store.micRecordingURL(for: seeded.patient, session: seeded.session),
+            callURL: store.callRecordingURL(for: seeded.patient, session: seeded.session),
+            context: context, protector: app.encryption.protector)
+
+        var refusal: String?
+        do { try app.encryption.disable() } catch { refusal = error.localizedDescription }
+        let transcript = store.sessionDir(for: seeded.patient, session: seeded.session)
+            .appendingPathComponent("transcript.txt")
+        let readable = try Data(contentsOf: transcript).range(of: Data(seeded.secret.utf8)) != nil
+        let keyKept = Keystore.exists(at: app.root)
+
+        await recorder.stop()
+        try? app.encryption.disable()
+        return TurnedOffDuringRecording(
+            refusal: refusal, secretReadableAfterRefusal: readable, keyKeptAfterRefusal: keyKept,
+            offAfterTheRecording: !app.encryption.isEnabled)
     }
 
     /// Records for a while, the folder locks, then the recording is stopped.
