@@ -363,10 +363,23 @@ final class EncryptionManager: ObservableObject {
         // `forgetOnDevice()`: the disable is recorded as one event.
         if let rememberedID { deviceKeys.delete(for: rememberedID) }
         state = .disabled
+        snapshotReadableDatabase(at: root)
         TranscriptCompactor.clearCache()
         SessionSearch.deleteIndex()   // the folder is plaintext now, but don't leave a copy behind; the sweep rebuilds it
         onProtectionChanged?()
         SessionSearch.openIndex()
+    }
+
+    /// The safety copies made while encryption was on are sealed with a key that is
+    /// now gone, so take one that opens without it. The older ones stay, and none
+    /// is pruned to make room.
+    private func snapshotReadableDatabase(at root: URL) {
+        guard FileManager.default.fileExists(atPath: CommentStore.databaseURL(root: root).path),
+              let store = CommentStore(root: root) else { return }
+        var snapshots = DatabaseSnapshotManager(root: root)
+        snapshots.keep = .max
+        // Sorts after "pre-encryption-change", taken moments earlier.
+        snapshots.makeSnapshot(of: store, reason: "readable-after-encryption-off")
     }
 
     /// Encryption stays on after a disable that failed: seals what it had already

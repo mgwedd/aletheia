@@ -590,6 +590,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/AletheiaApp.swift` · `qa: ENCRYPT-11`
 - **ENC-052** When turning encryption off fails or is cut short by a crash, what was already decrypted is encrypted again, at once or the next time the folder is unlocked.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
+- **ENC-053** When encryption is turned off, a new safety copy of the database that opens without the key is added to the hidden backups folder; the older copies stay as they were.
+  `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Crypto/DatabaseSnapshotManager.swift` · `qa: ENCRYPT-09`
 
 ## App lock and privacy shield (LCK)
 

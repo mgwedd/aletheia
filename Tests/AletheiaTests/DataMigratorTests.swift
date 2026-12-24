@@ -537,4 +537,29 @@ final class DataMigratorTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: migrationCopy.path))
         XCTAssertTrue(DatabaseSnapshotManager(root: root).snapshots().isEmpty)
     }
+
+    /// The copies made while encryption was on can't be opened once the key is
+    /// gone, so the newest one must be readable, and the others are left alone.
+    func testDisableAddsAReadableSnapshotAndKeepsTheOlderOnes() throws {
+        let (_, session, _) = try seedPlaintextFolder()
+        let manager = try encryptedFolder()
+        let snapshots = DatabaseSnapshotManager(root: root)
+        let sealedStore = try XCTUnwrap(CommentStore(root: root, protector: manager.protector))
+        for day in 1...4 {
+            XCTAssertNotNil(snapshots.makeSnapshot(
+                of: sealedStore, reason: "manual", at: Date(timeIntervalSince1970: Double(day) * 86_400)))
+        }
+        let older = snapshots.snapshots()
+        XCTAssertEqual(older.count, 4)
+
+        try manager.disable()
+
+        let after = snapshots.snapshots()
+        XCTAssertEqual(after.count, 6, "the pre-image and the readable copy are added, nothing is pruned")
+        XCTAssertTrue(Set(older.map(\.lastPathComponent)).isSubset(of: after.map(\.lastPathComponent)))
+        let copyRoot = root.appendingPathComponent("restored", isDirectory: true)
+        try FileManager.default.createDirectory(at: copyRoot, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: try XCTUnwrap(after.first), to: CommentStore.databaseURL(root: copyRoot))
+        XCTAssertEqual(try XCTUnwrap(CommentStore(root: copyRoot)).note(sessionID: session.id), "private note")
+    }
 }
