@@ -1205,7 +1205,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:228` · `qa: CHAT-11`
 - **CHT-064** When a therapist-typed field was only excerpted for lack of room, the what-was-read label adds a note saying so.
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:192, Sources/App/Services/TherapistInput.swift` · `qa: CHAT-12`
-- **CHT-065** When a patient conversation leaves no room to read the sessions, the question fails with "This conversation leaves no room to read the sessions. Use Compact to shorten it, or start a new chat, and ask again."
+- **CHT-065** When a patient conversation leaves no room to read the sessions, the question fails with "This conversation leaves no room to read the sessions. Use Compact to shorten it, or start a new chat, and ask again." The question goes back into the empty box.
   `surface: ui` · `evidence: Sources/App/Services/ContextBudget.swift` · `qa: CHAT-13`
 - **CHT-066** When a therapist-typed field is under that limit but too big for the room, only the parts matching the question are sent, and the coverage label says they were excerpted.
   `surface: ui` · `evidence: Sources/App/Services/TherapistInput.swift` · `qa: CHAT-12`

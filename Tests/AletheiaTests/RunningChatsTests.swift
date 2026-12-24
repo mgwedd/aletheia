@@ -135,6 +135,23 @@ final class RunningChatsTests: XCTestCase {
         XCTAssertEqual(openAsk().messages.map(\.text), [question])
     }
 
+    // MARK: Nothing typed is lost
+
+    func testAPatientQuestionThereIsNoRoomForGoesBackIntoTheBox() async throws {
+        let chat = openPatientChat()
+        var alerts: [String] = []
+        chat.alert = { if case .message(let text) = $0 { alerts.append(text) } }
+        // Longer than the largest window there is.
+        let long = String(repeating: "How did she sleep? ", count: 20_000)
+        chat.send(long)
+
+        XCTAssertEqual(alerts, [PatientContextBudgetError().localizedDescription])
+        XCTAssertTrue(chat.returnedQuestion == long, "the alert says to ask again, so the question has to be there")
+        XCTAssertTrue(chat.messages.isEmpty)
+        XCTAssertFalse(chat.isSending)
+        XCTAssertEqual(engine.startedCount, 0)
+    }
+
     // MARK: The folder locks or changes
 
     func testLockingTheFolderSavesTheQuestionAndLetsTheChatGo() async throws {
