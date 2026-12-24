@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 #if canImport(CoreSpotlight)
 import CoreSpotlight
 #endif
@@ -111,7 +112,10 @@ struct AletheiaApp: App {
         let encryption = EncryptionManager(dataRootProvider: { settings.dataRootURL }, autoUnlockAtLaunch: false)
         #endif
         _encryption = StateObject(wrappedValue: encryption)
-        let appLock = AppLock(settings: settings, lockRequired: { [weak encryption] in encryption?.requiresAppLock ?? false })
+        let appLock = AppLock(
+            settings: settings,
+            lockRequired: { [weak encryption] in encryption?.requiresAppLock ?? false },
+            lockRequirementChanges: encryption.objectWillChange.eraseToAnyPublisher())
         // The key comes off the keychain only when the app is not locked at launch.
         if !appLock.isLocked { encryption.autoUnlockFromDevice() }
         SessionSearch.setAppLocked(appLock.isLocked)   // before AppModel builds the index: it starts closed behind the lock

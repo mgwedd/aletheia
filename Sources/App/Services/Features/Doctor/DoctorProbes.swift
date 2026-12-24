@@ -5,7 +5,7 @@ import LocalAuthentication
 
 /// What a look at the chosen data folder found.
 struct DataFolderProbe: Equatable {
-    /// nil when no folder has been chosen.
+    /// nil when no folder is open.
     var path: String?
     var exists = false
     var isDirectory = false
@@ -13,6 +13,8 @@ struct DataFolderProbe: Equatable {
     var writable = false
     /// Free space on the folder's volume, when it could be read.
     var freeBytes: Int64?
+    /// With no `path`: a folder was chosen, but it can't be reached.
+    var savedFolderUnavailable = false
 }
 
 /// The database, from two angles: what the running app hit when it opened it,
@@ -124,6 +126,8 @@ extension DoctorProbing {
 /// and nothing touches the network.
 struct LiveDoctorProbes: DoctorProbing {
     var dataRoot: URL?
+    /// `AppSettings.dataFolderUnavailable` at the time Doctor runs.
+    var savedFolderUnavailable = false
     /// `AppModel.databaseState.failure` at the time Doctor runs.
     var appDatabaseFailure: DatabaseOpenFailure?
     var encryptionInUse: Bool
@@ -154,7 +158,9 @@ struct LiveDoctorProbes: DoctorProbing {
     func now() -> Date { Date() }
 
     func dataFolder() -> DataFolderProbe {
-        guard let root = dataRoot else { return DataFolderProbe(path: nil) }
+        guard let root = dataRoot else {
+            return DataFolderProbe(path: nil, savedFolderUnavailable: savedFolderUnavailable)
+        }
         let fm = FileManager.default
         var isDirectory: ObjCBool = false
         let exists = fm.fileExists(atPath: root.path, isDirectory: &isDirectory)
@@ -313,6 +319,7 @@ struct LiveDoctorProbes: DoctorProbing {
         let knownTerms = LiveDoctorProbes.knownTerms(for: appModel.patients)
         return LiveDoctorProbes(
             dataRoot: dataRoot,
+            savedFolderUnavailable: settings.dataFolderUnavailable,
             appDatabaseFailure: appModel.databaseState.failure,
             encryptionInUse: appModel.isEncryptionEnabled,
             encryptionUnlocked: appModel.isEncryptionUnlocked,

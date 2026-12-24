@@ -164,7 +164,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:44` · `qa: MENUBAR-09`
 - **REC-062** When the menu bar panel is open, nothing is recording and at least one patient exists, it shows "Not recording", a Patient picker, a Start recording button and the note "Records a new session. Make sure your client has consented first."
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:225` · `qa: MENUBAR-02`
-- **REC-063** When there are no patients, the menu bar panel says "Add a patient in the main window first." and offers no way to start a recording.
+- **REC-063** When there are no patients, the menu bar panel says "Add a patient in the main window first." and offers no way to start a recording. While the data folder is locked or can't be reached, it says that the folder isn't open instead.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:234` · `qa: MENUBAR-07`
 - **REC-064** When the disk is known to be unencrypted and the user presses Start recording in the menu bar panel, no session is created, nothing is recorded, and the panel shows "The disk holding your data folder isn't encrypted, so Aletheia can't add new patients, sessions or recordings yet." followed by how to turn on FileVault.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:281, Sources/App/Services/DiskEncryption.swift:47` · `qa: MENUBAR-08`
@@ -568,7 +568,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/AppLock.swift` · `qa: LOCK-06`
 - **ENC-030** When the app is locked and later unlocked, a remembered key is loaded again only after the user has authenticated to the app.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/AppLock.swift` · `qa: ENCRYPT-06`
-- **ENC-031** When the encrypted folder's keystore file is missing, a screen titled "The encryption keystore is missing" offers "Use a different data folder…" and "Check again". A folder in which nothing is sealed opens normally, even if this Mac remembers it as encrypted.
+- **ENC-031** When the encrypted folder's keystore file is missing, a screen titled "The encryption keystore is missing" offers "Use a different data folder…" and "Check again". While the folder itself isn't there (its disk was disconnected), the screen says "Your data folder can't be reached" instead. In a folder that is locked, no patient stays listed. A folder in which nothing is sealed opens normally, even if this Mac remembers it as encrypted.
   `surface: ui` · `evidence: Sources/App/Views/RootView.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: ENCRYPT-06`
 - **ENC-032** When the user turns off encryption, a "Turn off encryption?" confirmation with "Turn Off and Decrypt" runs and files are decrypted before the key is removed.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
@@ -808,7 +808,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/BackupLayout.swift` · `qa: BACKUP-04`
 - **BAK-009** When Doctor warns that the data folder is kept out of Time Machine, its next step names the pane "Settings > Backups" and the toggle "Keep my data out of Time Machine & iCloud backups".
   `surface: ui` · `evidence: Sources/App/Services/Features/Doctor/DoctorRunner.swift` · `qa: BACKUP-02`
-- **BAK-010** When a backup archive is restored, it unlocks with Touch ID or the passphrase, or with the recovery key on a new Mac.
+- **BAK-010** When a backup archive is restored, it unlocks with Touch ID or the passphrase, or with the recovery key on a new Mac. When Aletheia can't read the key file beside the archive (choosing a file gives access to that file only), it asks for the key file too.
   `surface: ui` · `evidence: Sources/App/Services/Crypto/BackupService.swift, Sources/App/Services/Crypto/BackupCoordinator.swift` · `qa: BACKUP-09`
 - **BAK-011** When Back Up Now writes an archive, it saves a key file with the same name next to it, and the backup fails if that can't be saved; the archive opens with the passphrase or recovery key in use when it was made.
   `surface: background` · `evidence: Sources/App/Services/Crypto/BackupService.swift, Sources/App/Services/Crypto/BackupRestore.swift` · `qa: BACKUP-08`
@@ -2172,8 +2172,10 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/FirstRunGate.swift, Sources/App/Views/FirstRunView.swift` · `qa: SETUP-14`
 - **STP-031** On an Intel Mac the setup sheet has a Summaries step with a switch, off by default, "After recording, write the summary automatically", explaining that summaries take a while on this Mac and that a notification comes when one is ready. Apple silicon doesn't show the step.
   `surface: ui` · `evidence: Sources/App/Services/FirstRunGate.swift, Sources/App/Views/FirstRunView.swift` · `qa: SETUP-15`
-- **STP-032** When a data folder was chosen before but can't be reached at launch (its disk isn't connected or is still locked, or the folder was moved), a "Your data folder can't be reached" sheet covers the app in place of the setup sheet, with **Try Again**, which opens the folder once it is back, and **Choose another folder…**. The saved choice is kept until another folder is chosen, the standard location isn't offered, and Settings and the Data folder check say the folder can't be reached.
+- **STP-032** When a data folder was chosen before but can't be reached at launch (its disk isn't connected or is still locked, or the folder was moved), a "Your data folder can't be reached" sheet covers the app in place of the setup sheet, with **Try Again**, which opens the folder once it is back, and **Choose another folder…**. The saved choice is kept until another folder is chosen, the standard location isn't offered, and Settings, the Data folder check, Aletheia Doctor and the Shortcuts actions say the folder can't be reached.
   `surface: ui` · `evidence: Sources/App/Views/DataFolderUnavailableView.swift, Sources/App/Services/AppSettings.swift, Sources/App/Services/FirstRunGate.swift` · `qa: SETUP-16`
+- **STP-033** When the data folder goes away while it is open (its disk was disconnected or locked), listing patients or sessions says "Your data folder can't be reached" and to connect the disk and reopen Aletheia. The patients and sessions listed so far stay, "No Sessions Yet" isn't shown for a list that couldn't be read, and no empty folder is made in its place.
+  `surface: ui` · `evidence: Sources/App/Services/Store.swift, Sources/App/Views/PatientDetailView.swift, Sources/App/Services/FirstRunGate.swift` · `qa: SETUP-17`
 
 ## Settings (SET)
 

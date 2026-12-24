@@ -87,6 +87,14 @@ final class InProcessDriver {
         appModel.rebuildStore()
     }
 
+    private var disconnectedRoot: URL {
+        root.deletingLastPathComponent().appendingPathComponent(root.lastPathComponent + "-disconnected", isDirectory: true)
+    }
+
+    /// The data folder's disk goes away, or comes back, while the app has the folder open.
+    func disconnectTheDataFolderDisk() throws { try FileManager.default.moveItem(at: root, to: disconnectedRoot) }
+    func connectTheDataFolderDisk() throws { try FileManager.default.moveItem(at: disconnectedRoot, to: root) }
+
     /// Runs `stop` at shutdown, before the data folder closes, in the order registered.
     func stopOnShutDown(_ stop: @escaping () async -> Void) {
         stoppers.append(stop)
@@ -109,6 +117,7 @@ final class InProcessDriver {
         PrivateStaging.root = originalScratch
         defaults.removePersistentDomain(forName: defaultsSuite)
         try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: disconnectedRoot)
         try? FileManager.default.removeItem(at: scratch)
     }
 }

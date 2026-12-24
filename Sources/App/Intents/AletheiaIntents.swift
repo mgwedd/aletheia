@@ -22,6 +22,9 @@ struct ShowTodaysSessionsIntent: AppIntent {
         guard !SystemSurfaceAccess.isLocked else {
             return .result(dialog: "Aletheia is locked. Unlock it first.")
         }
+        guard !AppSettings.shared.dataFolderUnavailable else {
+            return .result(dialog: "\(DataFolderUnavailable.title). Open Aletheia to try it again.")
+        }
         let items = SessionQueries.todaysSessions(store: SessionQueries.currentStore())
         guard !items.isEmpty else {
             return .result(dialog: "You have no sessions recorded today.")
@@ -63,6 +66,9 @@ struct NewSessionIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard !SystemSurfaceAccess.isLocked else {
             return .result(dialog: "Aletheia is locked. Unlock it first.")
+        }
+        guard !AppSettings.shared.dataFolderUnavailable else {
+            return .result(dialog: "\(DataFolderUnavailable.title). Open Aletheia to try it again.")
         }
         guard let store = SessionQueries.currentStore() else {
             return .result(dialog: "Open Aletheia and choose a data folder first.")

@@ -147,6 +147,17 @@ final class SetupSpec: AcceptanceCase {
         then(when.openFirstRunGate()).sheetIsGone()
     }
 
+    func test_SETUP_17() async throws {
+        let jane = try await given.patient(named: "Jane Doe")
+        try await given.sessions(2, for: jane)
+
+        try given.theDataFolderDiskIsDisconnectedWhileOpen()
+        then(try when.readTheSessions(of: jane)).saysTheFolderCannotBeReached()
+
+        try given.theDataFolderDiskIsConnectedAgain()
+        then(try when.readTheSessions(of: jane)).lists(2)
+    }
+
     func test_SETUP_15() async throws {
         let intel = when.setUpFresh(onIntelMac: true, memoryGB: 8)
         then(intel).suggestsWritingTheSummaryAfterRecording()
