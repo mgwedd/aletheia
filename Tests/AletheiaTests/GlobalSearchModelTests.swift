@@ -300,6 +300,30 @@ final class GlobalSearchModelTests: XCTestCase {
         await run.value
     }
 
+    /// A search made behind a lock finds nothing, which must not read as "No results" after unlocking.
+    @MainActor
+    func testASearchBehindALockIsNotAnAnswer() async throws {
+        let (store, index, _) = try makeStore(sessions: 1)
+        let model = GlobalSearchModel(debounceNanoseconds: 0)
+        model.query = "garden"
+        await model.run(store: store)
+        XCTAssertFalse(model.rows.isEmpty)
+
+        var locked = true
+        index.mayOpen = { !locked }
+        index.close()
+        await model.run(store: store)
+        XCTAssertTrue(model.rows.isEmpty)
+        XCTAssertTrue(model.isSearching)
+        XCTAssertNil(model.activate())
+
+        locked = false
+        index.reopen()
+        await model.run(store: store)
+        XCTAssertFalse(model.isSearching)
+        XCTAssertEqual(model.results.section(.transcript)?.total, 1)
+    }
+
     @MainActor
     func testASupersededRunChangesNothing() async throws {
         let (store, _, _) = try makeStore(sessions: 2)
