@@ -114,6 +114,8 @@ final class InProcessDriver {
         #endif
         UnsavedTranscriptDrafts.forgetAll()
         UnsavedNoteDrafts.forgetAll()
+        UnsavedCommentDrafts.forgetAll()
+        UnsentQuestions.forgetAll()
         PrivateStaging.root = originalScratch
         defaults.removePersistentDomain(forName: defaultsSuite)
         try? FileManager.default.removeItem(at: root)

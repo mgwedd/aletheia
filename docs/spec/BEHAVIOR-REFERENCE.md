@@ -1146,7 +1146,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/TherapistInput.swift` · `qa: NOTE-14`
 - **CHT-039** When the messages since the last summary pass a quarter of the model's room (6,144 characters on an 8K window, 12,288 on 16K, at most 24,000), the conversation is compacted before the next question is sent.
   `surface: background` · `evidence: Sources/App/Services/ChatMemory.swift, Sources/App/Views/ChatPaneView.swift` · `qa: CHAT-22`
-- **CHT-076** When the compaction a send started fails, is stopped, comes back empty or is cancelled while waiting, the question is not sent and goes back into the empty Ask box.
+- **CHT-076** When the compaction a send started fails, is stopped, comes back empty or is cancelled while waiting, the question is not sent and goes back into the empty Ask box. A question typed and not sent is held in memory when the box goes off screen (another tab, session or patient, the app lock on an encrypted folder) and is back in it when that Ask box is shown again. Quitting loses it.
   `surface: ui` · `evidence: Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift, Sources/App/Views/ChatPaneView.swift` · `qa: CHAT-23`
 - **CHT-077** In the patient chat window, the divider between the Chats list and the chat drags to resize the list (200 to 320 points, leaving the chat at least 360); dragged under its narrowest, the list gives way, then springs back when let go. The width is kept per window, and the grab area is 12 points wide, the same as every pane divider.
   `surface: ui` · `evidence: Sources/App/Views/PatientChatView.swift, Sources/App/Views/LeadingPaneSplit.swift, Sources/App/Views/PaneDividerGrip.swift` · `qa: CHAT-24`
@@ -1687,7 +1687,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: COMMENT-01`
 - **CMT-002** When the transcript has unsaved edits, is being composed on, or cannot be read, the Comment button does not appear.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: COMMENT-01`
-- **CMT-003** When the therapist presses ⌥⌘M or the Comment button, a composer card titled "Comment on selected text" opens under the passage showing the quoted text.
+- **CMT-003** When the therapist presses ⌥⌘M or the Comment button, a composer card titled "Comment on selected text" opens under the passage showing the quoted text. If it goes off screen by a route that cannot ask first (another patient, the app lock on an encrypted folder, another note format), the passage and the typed text are held in memory and come back, still unsaved, when the same text is shown again. Quitting loses them.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: COMMENT-02`
 - **CMT-004** When the composer is open, the time stamp of the passage's line is shown if one can be found, and the comment is pinned to the exact occurrence selected, even when the same words repeat.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/CommentStore.swift` · `qa: COMMENT-02`
