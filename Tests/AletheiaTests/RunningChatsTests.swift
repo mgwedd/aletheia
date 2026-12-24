@@ -181,6 +181,36 @@ final class RunningChatsTests: XCTestCase {
         XCTAssertEqual(engine.startedCount, 0)
     }
 
+    // MARK: The app quits
+
+    func testQuittingSavesTheQuestionsBeingAnsweredAndWaiting() async throws {
+        holdTheAnswer(after: "She is sleeping")
+        let chat = openAsk()
+        chat.send(question)
+        try await wait("the answer to start") { chat.messages.last?.text == "She is sleeping" }
+        let waiting = openPatientChat()
+        waiting.send(question)
+        try await wait("the second question to queue") { !self.integrations.inferenceQueue.waiting.isEmpty }
+
+        let quitting = ShutdownCoordinator(ledger: { nil })
+        quitting.register(integrations.chats)
+        quitting.register(integrations.inferenceQueue)
+        let report = await quitting.shutDown()
+
+        XCTAssertFalse(report.timedOut)
+        XCTAssertEqual(try savedAsk(), [question], "the question without half an answer")
+        XCTAssertEqual(try savedPatientChats(), [[question]])
+    }
+
+    func testTheAppsQuitEndsTheRunningChats() throws {
+        let source = try String(
+            contentsOf: URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Sources/App/Services/Shutdown/AppLifecycle.swift"),
+            encoding: .utf8)
+        XCTAssertTrue(source.contains("coordinator.register(integrations.chats)"))
+    }
+
     // MARK: The folder locks or changes
 
     func testLockingTheFolderSavesTheQuestionAndLetsTheChatGo() async throws {

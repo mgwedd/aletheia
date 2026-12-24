@@ -1215,7 +1215,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/PatientChatWindow.swift:30-33` · `qa: CHAT-10`
 - **CHT-069** When the user copies a code block in an answer, its Copy button changes to "Copied"; other answer text has no Copy button.
   `surface: ui` · `evidence: Sources/App/Views/MarkdownMessageView.swift:240-300` · `qa: CHAT-15`
-- **CHT-070** When the app quits while an answer is being written, the unfinished answer is not saved, and the earlier conversation is kept.
+- **CHT-070** When the app quits while an answer is being written, the unfinished answer is not saved; the question and the earlier conversation are kept.
   `surface: invariant` · `evidence: Sources/App/Views/ChatStreamRunner.swift:253` · `qa: CHAT-06`
 - **CHT-072** When text containing line breaks is pasted into the chat box and sent, each run of line breaks in the sent question becomes a single space.
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift:35` · `qa: CHAT-02`
