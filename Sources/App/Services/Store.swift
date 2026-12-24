@@ -29,6 +29,9 @@ enum StoreError: LocalizedError {
     /// The note (or the transcript it was written from) is signed, so it can't be
     /// replaced. Reopen the note as a new draft first.
     case noteSigned
+    /// The saved note is not the text the person was looking at, so it was
+    /// neither signed nor replaced.
+    case noteChanged
     /// The session's note is signed, so its consent record is fixed.
     case consentLocked
     /// A consent record exists but couldn't be read, so it was not replaced.
@@ -38,6 +41,8 @@ enum StoreError: LocalizedError {
         switch self {
         case .noteSigned:
             return "This note is signed and can't be changed. Reopen it as a new draft to edit it."
+        case .noteChanged:
+            return "This note changed since it was opened, so nothing was signed or saved."
         case .noDataRoot: return "No data folder has been chosen yet. Open Settings to pick one."
         case .patientNotFound: return "That patient couldn't be found on disk."
         case .patientFolderMigrationIncomplete: return "The patient folder upgrade must finish before records can be changed. Reopen Aletheia after resolving the folder issue."
@@ -401,7 +406,7 @@ final class Store {
     /// Whether the patient was deleted since launch and hasn't been put back.
     /// Goes by the delete itself, so a folder that is only locked, unreadable
     /// or on a disk that is away never counts as deleted.
-    private func wasDeleted(_ patient: Patient) -> Bool {
+    func wasDeleted(_ patient: Patient) -> Bool {
         Store.deletionLock.lock()
         defer { Store.deletionLock.unlock() }
         return Store.deletedPatients.contains(patient.id)
@@ -1256,6 +1261,23 @@ final class Store {
         return NoteSidecar(rawValue: String(stem[stem.index(after: dot)...])) != nil
     }
 
+    /// What the previous version of a note was written from: its own coverage
+    /// line and transcript marker, kept so Restore Previous brings them back
+    /// with it. Named so `isNoteSidecarFileName` and `isNoteMetaFileName` match.
+    static func previousNoteCoverageFileName(for format: ProgressNoteFormat) -> String {
+        "note.\(format.rawValue).previous.coverage.txt"
+    }
+
+    static func previousNoteMetaFileName(for format: ProgressNoteFormat) -> String {
+        "note.\(format.rawValue).previous.meta.json"
+    }
+
+    /// Where Restore Previous holds the text it is replacing until the
+    /// previous version is safely the note.
+    static func replacedNoteFileName(for format: ProgressNoteFormat) -> String {
+        "note.\(format.rawValue).replaced.previous.txt"
+    }
+
     /// The signature record beside a signed note (`note.<format>.signed.json`).
     static func noteSignatureFileName(for format: ProgressNoteFormat) -> String {
         "note.\(format.rawValue).signed.json"
@@ -1462,7 +1484,7 @@ final class Store {
         if state == .unreadable { throw StoreError.noteUnreadable }
         if NoteEditing.shouldArchiveBeforeReplacing(state),
            let edited = try protector.stringIfPresent(at: url) {
-            try protector.write(edited, to: noteSidecarURL(.previous, patient: patient, session: session, format: format))
+            try keepAsPrevious(edited, for: patient, session: session, format: format)
         }
         try saveNote(text, for: patient, session: session, format: format, generatedFromTranscript: transcript)
         try protector.write(text, to: noteSidecarURL(.generated, patient: patient, session: session, format: format))
@@ -1474,6 +1496,41 @@ final class Store {
             // A stale "written from part of the transcript" line would mislabel the new note.
             try FileManager.default.removeItem(at: coverageURL)
         }
+    }
+
+    /// Keeps `text`, the note as saved now, as the previous version, with the
+    /// coverage line and transcript marker that belong to it.
+    private func keepAsPrevious(
+        _ text: String, for patient: Patient, session: SessionRecord, format: ProgressNoteFormat
+    ) throws {
+        let dir = sessionDir(for: patient, session: session)
+        let coverage = (try? protector.dataIfPresent(
+            at: noteSidecarURL(.coverage, patient: patient, session: session, format: format))) ?? nil
+        let meta = (try? protector.dataIfPresent(at: dir.appendingPathComponent(Store.noteMetaFileName(for: format)))) ?? nil
+        try protector.write(text, to: noteSidecarURL(.previous, patient: patient, session: session, format: format))
+        try putFile(coverage, at: dir.appendingPathComponent(Store.previousNoteCoverageFileName(for: format)))
+        try putFile(meta, at: dir.appendingPathComponent(Store.previousNoteMetaFileName(for: format)))
+    }
+
+    /// Writes `data` to `url`, or removes the file when there is none.
+    private func putFile(_ data: Data?, at url: URL) throws {
+        if let data {
+            try protector.write(data, to: url)
+        } else if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// Throws `noteChanged` unless `text` is what is saved for `format`. The
+    /// text a person signs or edits is the one on their screen, which can be
+    /// older than the file.
+    private func requireSaved(
+        _ text: String, for patient: Patient, session: SessionRecord, format: ProgressNoteFormat
+    ) throws {
+        let url = sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: format))
+        let current: String?
+        do { current = try protector.stringIfPresent(at: url) } catch { throw StoreError.noteUnreadable }
+        if (current ?? "") != text { throw StoreError.noteChanged }
     }
 
     // MARK: - Signing
@@ -1520,13 +1577,17 @@ final class Store {
     /// Signs the saved `format` note: stores the signature record (hash, signer,
     /// time) and records `.noteSigned` in the activity log, plus `.aiNoteVerified`
     /// when the note started as AI output. The note must be a readable draft with
-    /// text; signing twice is refused.
+    /// text; signing twice is refused. Pass `reviewed`, the text the clinician
+    /// had on screen: `noteChanged` is thrown, and nothing signed, if the saved
+    /// note is any other.
     @discardableResult
     func signNote(
         for patient: Patient, session: SessionRecord, format: ProgressNoteFormat,
+        reviewed: String? = nil,
         signer: String = AuditLog.currentActor, at date: Date = Date()
     ) throws -> SignedNote {
         try requireDraft(for: patient, session: session, format: format)
+        if let reviewed { try requireSaved(reviewed, for: patient, session: session, format: format) }
         let state = noteEditState(for: patient, session: session, format: format)
         if state == .unreadable { throw StoreError.noteUnreadable }
         guard let text = note(for: patient, session: session, format: format),
@@ -1551,9 +1612,7 @@ final class Store {
         let url = sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: format))
         let current: String?
         do { current = try protector.stringIfPresent(at: url) } catch { throw StoreError.noteUnreadable }
-        if let current {
-            try protector.write(current, to: noteSidecarURL(.previous, patient: patient, session: session, format: format))
-        }
+        if let current { try keepAsPrevious(current, for: patient, session: session, format: format) }
         try FileManager.default.removeItem(at: signatureURL(patient: patient, session: session, format: format))
         onAudit?(.phiAmended, session.id.uuidString, AuditDetail.reopenedSignedNote(format))
     }
@@ -1565,26 +1624,71 @@ final class Store {
     }
 
     /// Saves the user's hand-edited note. The generated baseline is left as it
-    /// was, so the note now reads as edited.
-    func saveEditedNote(_ text: String, for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws {
+    /// was, so the note now reads as edited. Pass `original`, the text the edit
+    /// started from: `noteChanged` is thrown, and nothing saved, if the saved
+    /// note is any other.
+    func saveEditedNote(
+        _ text: String, for patient: Patient, session: SessionRecord, format: ProgressNoteFormat, original: String? = nil
+    ) throws {
+        if let original {
+            try requireDraft(for: patient, session: session, format: format)
+            try requireSaved(original, for: patient, session: session, format: format)
+        }
         try saveNote(text, for: patient, session: session, format: format)
     }
 
     /// Swaps the saved note with its previous version, so restoring is itself
-    /// reversible. Returns the restored text, or nil when there is no previous
-    /// version.
+    /// reversible, and with it the coverage line and transcript marker of each.
+    /// Returns the restored text, or nil when there is no previous version. If
+    /// it fails, both texts are still on disk.
     @discardableResult
     func restorePreviousNote(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws -> String? {
         try requireDraft(for: patient, session: session, format: format)
         guard let previous = previousNote(for: patient, session: session, format: format),
               !NoteEditing.normalized(previous).isEmpty else { return nil }
-        let url = sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: format))
-        let current: String?
-        do { current = try protector.stringIfPresent(at: url) } catch { throw StoreError.noteUnreadable }
-        if let current {
-            try protector.write(current, to: noteSidecarURL(.previous, patient: patient, session: session, format: format))
+        let dir = sessionDir(for: patient, session: session)
+        let onDisk: String?
+        do { onDisk = try protector.stringIfPresent(at: dir.appendingPathComponent(Store.noteFileName(for: format))) } catch {
+            throw StoreError.noteUnreadable
         }
-        try saveNote(previous, for: patient, session: session, format: format)
+        guard let current = onDisk else {
+            try saveNote(previous, for: patient, session: session, format: format)
+            return previous
+        }
+        let previousURL = noteSidecarURL(.previous, patient: patient, session: session, format: format)
+        let replacedURL = dir.appendingPathComponent(Store.replacedNoteFileName(for: format))
+        if current == previous, FileManager.default.fileExists(atPath: replacedURL.path) {
+            // The app quit half-way through the last restore: finish it first.
+            try SecureFS.replace(previousURL, with: replacedURL)
+            return try restorePreviousNote(for: patient, session: session, format: format)
+        }
+        // Everything is read before anything is written.
+        let coverageURL = noteSidecarURL(.coverage, patient: patient, session: session, format: format)
+        let previousCoverageURL = dir.appendingPathComponent(Store.previousNoteCoverageFileName(for: format))
+        let metaURL = dir.appendingPathComponent(Store.noteMetaFileName(for: format))
+        let previousMetaURL = dir.appendingPathComponent(Store.previousNoteMetaFileName(for: format))
+        let coverage = (try? protector.dataIfPresent(at: coverageURL)) ?? nil
+        let previousCoverage = (try? protector.dataIfPresent(at: previousCoverageURL)) ?? nil
+        let meta = (try? protector.dataIfPresent(at: metaURL)) ?? nil
+        let previousMeta = (try? protector.dataIfPresent(at: previousMetaURL)) ?? nil
+
+        try protector.write(current, to: replacedURL)
+        let saved = Result { try saveNote(previous, for: patient, session: session, format: format) }
+        // The save can fail with the note already written; the replaced text
+        // then still has to become the previous version.
+        if note(for: patient, session: session, format: format) == previous {
+            try SecureFS.replace(previousURL, with: replacedURL)
+        } else {
+            try? FileManager.default.removeItem(at: replacedURL)
+        }
+        try saved.get()
+
+        try putFile(previousCoverage, at: coverageURL)
+        try putFile(coverage, at: previousCoverageURL)
+        // A version kept before its marker was recorded has none; the marker of
+        // the note it replaces, written later, stays rather than none at all.
+        if let previousMeta { try putFile(previousMeta, at: metaURL) }
+        try putFile(meta, at: previousMetaURL)
         return previous
     }
 

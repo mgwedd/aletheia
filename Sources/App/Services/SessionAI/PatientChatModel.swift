@@ -192,6 +192,8 @@ final class PatientChatModel: ObservableObject {
         coverage = nil
         let assistantID = UUID()
         lastAnswerID = assistantID
+        // The profile as saved now: it can be edited while this chat is open.
+        let patient = appModel.current(self.patient)
         // Snapshot everything the prompt needs now; the request itself is only
         // made when the queue starts this job.
         let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
@@ -214,7 +216,6 @@ final class PatientChatModel: ObservableObject {
             sessions: sessionCount, terms: SessionSearch.terms(from: question).map(\.text))
         let askedAt = Date()
         searchingSince = askedAt
-        let patient = patient!
         let includeBackground = settings.includePatientBackground
         searchingMessageID = userMessage.id
         searchTask = Task {
@@ -263,7 +264,7 @@ final class PatientChatModel: ObservableObject {
         userMessage: ChatMessage, assistantID: UUID, threadID: UUID
     ) {
         guard let store = appModel.store else { return }
-        let patient = patient!
+        let patient = appModel.current(self.patient)
         let runner = runner
         // Grows when a follow-up lookup reads a session the context didn't hold,
         // so a citation of that session shows its date and is listed.
@@ -355,7 +356,8 @@ final class PatientChatModel: ObservableObject {
         isSending = true
         lastAnswerID = nil
         let summaryID = UUID()
-        let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
+        let service = integrations.makeAssistantService(
+            report: runner.reporter, clientName: appModel.current(patient).name)
         let history = messages
         runner.start(
             queue: integrations.inferenceQueue,

@@ -12,6 +12,9 @@ extension Copy {
     static let wholeTranscriptRead = "Read: the whole transcript, word for word"
     static let noteReadyTitle = "SOAP note ready"
     static let openNote = "Open Note"
+    static let noteFailedTitle = "SOAP note didn't finish"
+    static let summaryProblem = "Summary needs attention"
+    static let noteBeingWritten = "A note for this session is being written."
     /// The default model on most Macs; it reads a long session in parts.
     static let smallModel = "medgemma-1.5-4b-it-q4_k_m"
     /// The large model, which reads an hour-long session whole on a Mac with room for it.
@@ -162,6 +165,19 @@ extension When {
         app.tap(Copy.transcriptTab)
     }
 
+    /// Clicks **Close Session**; a note being written goes on.
+    func closeTheSessionWhileTheNoteIsWritten() {
+        let page = PatientPageOnScreen(driver: app)
+        app.click(page.closeSession, "Close Session button")
+        XCTAssertTrue(app.gone(page.sessionPane), "the session pane stayed after Close Session")
+    }
+
+    /// Clicks the session in the list and goes to its Notes tab.
+    func reopenTheSessionsNotes() -> NotesTabOnScreen {
+        app.click(PatientPageOnScreen(driver: app).firstSessionRow, "session in the list")
+        return openNotesTab()
+    }
+
     /// Clicks the right-hand end of the Depth button, well away from its icon.
     func clickDepthButtonAwayFromItsIcon(on tab: NotesTabOnScreen) {
         XCTAssertTrue(app.exists(tab.depthButton), "no \(Copy.depthButtonPrefix) button")
@@ -277,6 +293,32 @@ extension Then where Subject == NotesTabOnScreen {
     func asksAboutTheTranscriptBeforeSigning() {
         expect(subject.driver.waitFor(subject.driver.anything(containing: Copy.saveTranscriptFirst), timeout: 30),
                "Sign note did not ask \"\(Copy.saveTranscriptFirst)\"")
+    }
+
+    func keepsEditAndSignOffWhileTheNoteIsWritten() {
+        expect(subject.driver.waitFor(subject.driver.anything(containing: Copy.noteBeingWritten), timeout: 30),
+               "the pane does not say \"\(Copy.noteBeingWritten)\"")
+        expect(subject.driver.becomesEnabled(subject.driver.button(Copy.edit), false), "Edit is on")
+        expect(subject.driver.becomesEnabled(subject.driver.button(Copy.signNote), false), "Sign note is on")
+    }
+
+    func offersEditAndSign() {
+        expect(subject.driver.becomesEnabled(subject.driver.button(Copy.edit), true), "Edit stayed off")
+        expect(subject.driver.becomesEnabled(subject.driver.button(Copy.signNote), true), "Sign note stayed off")
+    }
+
+    /// The notice in the main window, and a notification that names no one.
+    func announcesTheNoteFailed(withoutNaming name: String) {
+        expect(subject.driver.waitFor(subject.driver.anything(containing: Copy.noteFailedTitle), timeout: 60),
+               "no \"\(Copy.noteFailedTitle)\" notice")
+        let probe = subject.driver.waitForProbe(timeout: 30) { probe in
+            probe.notifications.contains { $0.hasPrefix(Copy.summaryProblem + ":") }
+        }
+        for shown in probe.notifications where shown.hasPrefix(Copy.summaryProblem + ":") {
+            for part in name.split(separator: " ") {
+                expect(!shown.contains(part), "the notification names the patient: \(shown)")
+            }
+        }
     }
 
     func asksBeforeReplacing() {

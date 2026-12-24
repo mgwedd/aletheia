@@ -75,13 +75,17 @@ final class EditableNoteTests: XCTestCase {
     func testDataMigratorSealsSidecarsWithTheSession() throws {
         let dir = root.appendingPathComponent("S", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        for name in ["note.soap.txt", "note.soap.generated.txt", "note.soap.previous.txt", "audio.caf"] {
+        let previousRecords = [Store.previousNoteCoverageFileName(for: .soap), Store.previousNoteMetaFileName(for: .soap),
+                               Store.replacedNoteFileName(for: .soap)]
+        for name in previousRecords { XCTAssertFalse(Store.isNoteFileName(name), "must not be read as an extra note") }
+        for name in ["note.soap.txt", "note.soap.generated.txt", "note.soap.previous.txt", "audio.caf"] + previousRecords {
             try Data("x".utf8).write(to: dir.appendingPathComponent(name))
         }
         let files = DataMigrator.sessionFiles(in: dir)
         XCTAssertTrue(files.contains("note.soap.txt"))
         XCTAssertTrue(files.contains("note.soap.generated.txt"))
         XCTAssertTrue(files.contains("note.soap.previous.txt"))
+        for name in previousRecords { XCTAssertTrue(files.contains(name), name) }
         XCTAssertFalse(files.contains("audio.caf"))
     }
 
@@ -174,6 +178,77 @@ final class EditableNoteTests: XCTestCase {
         // And back again.
         XCTAssertEqual(try store.restorePreviousNote(for: patient, session: session, format: .soap), "v2")
         XCTAssertEqual(store.note(for: patient, session: session, format: .soap), "v2")
+    }
+
+    /// Each version keeps the coverage line and transcript marker it was written with.
+    func testRestorePreviousSwapsWhatEachVersionWasWrittenFrom() throws {
+        let store = Store(root: root)
+        let (patient, session) = try makeSession(store)
+        func state() -> [String?] {
+            [store.noteCoverage(for: patient, session: session, format: .soap),
+             store.noteTranscriptFingerprint(for: patient, session: session, format: .soap)]
+        }
+        try store.saveGeneratedNote("v1", for: patient, session: session, format: .soap,
+                                    generatedFromTranscript: "A", coverage: "Read: A.")
+        try store.saveEditedNote("edit", for: patient, session: session, format: .soap)
+        try store.saveGeneratedNote("v2", for: patient, session: session, format: .soap,
+                                    generatedFromTranscript: "B", coverage: "Read: B.")
+
+        try store.restorePreviousNote(for: patient, session: session, format: .soap)
+        XCTAssertEqual(state(), ["Read: A.", NoteFreshness.fingerprint(of: "A")])
+
+        try store.restorePreviousNote(for: patient, session: session, format: .soap)
+        XCTAssertEqual(state(), ["Read: B.", NoteFreshness.fingerprint(of: "B")])
+        let names = try FileManager.default.contentsOfDirectory(
+            atPath: store.sessionDir(for: patient, session: session).path)
+        XCTAssertFalse(names.contains(Store.replacedNoteFileName(for: .soap)), "nothing is left over")
+    }
+
+    /// A previous version kept by an earlier release has no marker or coverage of its own.
+    func testRestoringAVersionWithNoRecordsClaimsNothingAboutItsCoverage() throws {
+        let store = Store(root: root)
+        let (patient, session) = try makeSession(store)
+        try store.saveGeneratedNote("v2", for: patient, session: session, format: .soap,
+                                    generatedFromTranscript: "B", coverage: "Read: B.")
+        try Data("edit".utf8).write(to: store.sessionDir(for: patient, session: session)
+            .appendingPathComponent(Store.noteSidecarFileName(for: .soap, .previous)))
+
+        try store.restorePreviousNote(for: patient, session: session, format: .soap)
+
+        XCTAssertNil(store.noteCoverage(for: patient, session: session, format: .soap))
+        XCTAssertEqual(store.noteTranscriptFingerprint(for: patient, session: session, format: .soap),
+                       NoteFreshness.fingerprint(of: "B"), "a later change to the transcript still shows")
+    }
+
+    func testAFailedRestoreLosesNeitherVersion() throws {
+        let store = Store(root: root)
+        let (patient, session) = try makeSession(store)
+        try store.saveGeneratedNote("v1", for: patient, session: session, format: .soap)
+        try store.saveEditedNote("edit", for: patient, session: session, format: .soap)
+        try store.saveGeneratedNote("v2", for: patient, session: session, format: .soap)
+        // The note file can be read but not replaced.
+        let note = store.sessionDir(for: patient, session: session)
+            .appendingPathComponent(Store.noteFileName(for: .soap)).path
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: note)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: note) }
+
+        XCTAssertThrowsError(try store.restorePreviousNote(for: patient, session: session, format: .soap))
+
+        XCTAssertEqual(store.note(for: patient, session: session, format: .soap), "v2")
+        XCTAssertEqual(store.previousNote(for: patient, session: session, format: .soap), "edit")
+    }
+
+    func testARestoreCutShortIsFinishedNextTime() throws {
+        let store = Store(root: root)
+        let (patient, session) = try makeSession(store)
+        try store.saveGeneratedNote("v2", for: patient, session: session, format: .soap)
+        let dir = store.sessionDir(for: patient, session: session)
+        // Quit after the note became the previous version, before the replaced text did.
+        try Data("v2".utf8).write(to: dir.appendingPathComponent(Store.noteSidecarFileName(for: .soap, .previous)))
+        try Data("edit".utf8).write(to: dir.appendingPathComponent(Store.replacedNoteFileName(for: .soap)))
+
+        XCTAssertEqual(try store.restorePreviousNote(for: patient, session: session, format: .soap), "edit")
+        XCTAssertEqual(store.previousNote(for: patient, session: session, format: .soap), "v2")
     }
 
     func testRestoreWithoutPreviousIsANoOp() throws {

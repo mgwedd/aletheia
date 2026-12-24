@@ -124,6 +124,8 @@ final class SessionChatModel: ObservableObject {
         isSending = true
         let assistantID = UUID()
         lastAnswerID = assistantID
+        // The profile as saved now: it can be edited while this session is open.
+        let patient = appModel.current(self.patient)
         // Snapshot the inputs now; the request itself is only made when the
         // queue starts this job (it may be waiting behind the note).
         let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
@@ -135,7 +137,6 @@ final class SessionChatModel: ObservableObject {
         let effort = settings.sessionChatEffort
         let depth = self.depth
         let model = service.model
-        let patient = patient!
         let session = session!
         let runner = runner
         runner.start(
@@ -221,6 +222,7 @@ final class SessionChatModel: ObservableObject {
         isSending = true
         lastAnswerID = nil
         let summaryID = UUID()
+        let patient = appModel.current(self.patient)
         let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
         let history = messages
         runner.start(

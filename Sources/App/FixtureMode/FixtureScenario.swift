@@ -52,6 +52,8 @@ struct FixtureScenario: Codable, Equatable {
         var reply: String
         /// The reply runs to the request's reply limit, as one cut off does.
         var reachesReplyLimit: Bool? = nil
+        /// The reply fails once these words are written.
+        var breaksOff: Bool? = nil
     }
 
     /// Names the throwaway data folder and defaults domain. Launching again

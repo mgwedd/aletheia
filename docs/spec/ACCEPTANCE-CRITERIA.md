@@ -153,6 +153,8 @@ Before you start: a session with a transcript, the AI model downloaded, and a co
 - **NOTE-26** Generate a Summary at Concise, Natural or Detailed → after the session, the AI is asked last for a summary of the whole session at that depth's length (about 80–150, 150–300 or 300–600 words).
 - **NOTE-31** Edit a note, then click another session without saving → "Save your note edits?" offers **Save**, **Discard Edits** and **Cancel**; if you go to another patient or the note's format changes instead, the edits are still in the editor when you open that note again.
 - **NOTE-32** Edit the transcript, then click **Sign note…** without saving → "Save your transcript edits first?" asks before you can sign.
+- **NOTE-33** Regenerate a note, close the session and open it again before the note is done → **Edit** and **Sign note…** are off until the new note is written and shown; if the saved note is ever not the one on screen, **Sign note…** signs nothing, shows the saved note and says it changed.
+- **NOTE-34** Generate a note and close the session, then let the note fail → a "SOAP note didn't finish" notice appears in the main window, and a "Summary needs attention" notification arrives with no patient name or initials.
 - **NOTE-27** Generate a Summary at Concise when the AI writes more than 150 words → the note keeps its whole sentences up to 150 words and ends on a full sentence, a later sentence with a risk phrase stays in, and the line under the note says it was shortened.
 - **NOTE-38** Generate a SOAP note when the AI reaches the most it may write before finishing → the text written stays, and the line under the note says it reached its length limit and is cut off at the end.
 

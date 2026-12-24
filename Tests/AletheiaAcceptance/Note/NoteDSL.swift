@@ -129,6 +129,22 @@ extension Then where Subject == NotePane {
         expect(!subject.asksAboutTheTranscriptBeforeSigning, "Sign note asked about a transcript with nothing unsaved")
     }
 
+    func showsTheNoteButNoEditOrSign(_ text: String) {
+        expect(subject.pane.shown.contains(text), "the note reads \"\(subject.pane.shown)\"")
+        expect(!subject.offersEditAndSign, "Edit and Sign note are offered on a note about to be replaced")
+    }
+
+    func isSigned() {
+        expect(subject.isSigned, "the note is not signed")
+    }
+
+    func refusedToSignAndShows(_ text: String) {
+        expect(!subject.isSigned, "a note that wasn't on screen was signed")
+        expect(subject.pane.shown.contains(text), "the note reads \"\(subject.pane.shown)\"")
+        expect(subject.alerts.last?.message.hasPrefix(Copy.noteChanged) == true,
+               "nothing says the note changed: \(subject.alerts.map(\.message))")
+    }
+
     func keepsMyNotesAs(_ text: String) {
         expectEqual(subject.myNotesOnDisk, text, "My Notes on disk")
     }
@@ -309,6 +325,19 @@ extension Then where Subject == NoteReadyCenter.Notice {
     func names(_ format: String, for patient: String) {
         expectEqual(subject.title, format, "the notice's title")
         expect(subject.detail.hasPrefix(patient), "the notice does not name \(patient): \"\(subject.detail)\"")
+    }
+}
+
+/// A notification as "title: body".
+extension Then where Subject == String {
+    func namesNoOne(called name: String) {
+        let initials = name.split(separator: " ").compactMap(\.first).map(String.init)
+        var parts = name.split(separator: " ").map(String.init)
+        parts.append(initials.joined())
+        parts.append(initials.joined(separator: ".") + ".")
+        for part in parts {
+            expect(!subject.contains(part), "the notification names the patient: \(subject)")
+        }
     }
 }
 
