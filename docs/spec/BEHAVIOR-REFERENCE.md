@@ -568,7 +568,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/AppLock.swift` · `qa: LOCK-06`
 - **ENC-030** When the app is locked and later unlocked, a remembered key is loaded again only after the user has authenticated to the app.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/AppLock.swift` · `qa: ENCRYPT-06`
-- **ENC-031** When the encrypted folder's keystore file is missing, a screen titled "The encryption keystore is missing" offers "Use a different data folder…" and "Check again". A folder in which nothing is sealed opens normally, even if this Mac remembers it as encrypted.
+- **ENC-031** When the encrypted folder's keystore file is missing, a screen titled "The encryption keystore is missing" offers "Use a different data folder…" and "Check again". While the folder itself isn't there (its disk was disconnected), the screen says "Your data folder can't be reached" instead. In a folder that is locked, no patient stays listed. A folder in which nothing is sealed opens normally, even if this Mac remembers it as encrypted.
   `surface: ui` · `evidence: Sources/App/Views/RootView.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: ENCRYPT-06`
 - **ENC-032** When the user turns off encryption, a "Turn off encryption?" confirmation with "Turn Off and Decrypt" runs and files are decrypted before the key is removed.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
@@ -2174,6 +2174,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/FirstRunGate.swift, Sources/App/Views/FirstRunView.swift` · `qa: SETUP-15`
 - **STP-032** When a data folder was chosen before but can't be reached at launch (its disk isn't connected or is still locked, or the folder was moved), a "Your data folder can't be reached" sheet covers the app in place of the setup sheet, with **Try Again**, which opens the folder once it is back, and **Choose another folder…**. The saved choice is kept until another folder is chosen, the standard location isn't offered, and Settings and the Data folder check say the folder can't be reached.
   `surface: ui` · `evidence: Sources/App/Views/DataFolderUnavailableView.swift, Sources/App/Services/AppSettings.swift, Sources/App/Services/FirstRunGate.swift` · `qa: SETUP-16`
+- **STP-033** When the data folder goes away while it is open (its disk was disconnected or locked), listing patients or sessions says "Your data folder can't be reached" and to connect the disk and reopen Aletheia. The patients and sessions listed so far stay, "No Sessions Yet" isn't shown for a list that couldn't be read, and no empty folder is made in its place.
+  `surface: ui` · `evidence: Sources/App/Services/Store.swift, Sources/App/Views/PatientDetailView.swift, Sources/App/Services/FirstRunGate.swift` · `qa: SETUP-17`
 
 ## Settings (SET)
 

@@ -20,6 +20,8 @@ struct PatientDetailView: View {
     @State private var pendingExport: ExportConfirmation?
     /// Session folders whose `session.json` couldn't be read (left untouched).
     @State private var damagedSessions: [UnreadableEntry] = []
+    /// The sessions couldn't be listed, so the list shown is from before.
+    @State private var listingFailed = false
     private var visibleDamagedSessions: [UnreadableEntry] {
         damagedSessions.filter { !settings.isDamagedRecordDismissed(id: $0.id) }
     }
@@ -356,7 +358,7 @@ struct PatientDetailView: View {
         // column's gutter and the selected fill lines up with the fields above.
         .padding(.horizontal, -8)
         .overlay {
-            if SessionListEmptyState.isShown(sessionCount: sessions.count) {
+            if SessionListEmptyState.isShown(sessionCount: sessions.count, listingFailed: listingFailed) {
                 ContentUnavailableView {
                     Label(SessionListEmptyState.title, systemImage: "waveform")
                 } description: {
@@ -413,11 +415,13 @@ struct PatientDetailView: View {
             let listing = try store.sessionListing(for: patient)
             sessions = listing.sessions
             damagedSessions = listing.unreadable
+            listingFailed = false
             // Drop a selection whose session is no longer listed.
             if let id = selectedSessionID, !listing.sessions.contains(where: { $0.id == id }) {
                 selectedSessionID = nil
             }
         } catch {
+            listingFailed = true
             errorMessage = error.localizedDescription
         }
     }

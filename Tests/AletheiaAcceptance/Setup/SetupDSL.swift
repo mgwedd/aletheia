@@ -43,6 +43,13 @@ struct UnreachableFolder {
     let settingsText: String
 }
 
+/// A patient's session list as the page shows it after reading the folder again.
+struct ReadSessionList {
+    let count: Int
+    let problem: String?
+    let showsEmptyState: Bool
+}
+
 /// The folder in use, and the choice kept for the next launch, after **Try Again**.
 struct FolderAfterTryAgain {
     let folder: URL?
@@ -79,6 +86,8 @@ extension Given {
     func noDataFolderChosen() { app.settings.dataRootURL = nil }
     func dataFolderChosen() { app.settings.dataRootURL = app.root }
     func theDataFolderDiskIsNotConnected() { app.relaunchWithTheDataFolderDiskDisconnected() }
+    func theDataFolderDiskIsDisconnectedWhileOpen() throws { try app.disconnectTheDataFolderDisk() }
+    func theDataFolderDiskIsConnectedAgain() throws { try app.connectTheDataFolderDisk() }
 }
 
 /// The macOS side of the checklist buttons, answering as scripted.
@@ -116,6 +125,19 @@ extension When {
             row: ToolHealth.dataFolderCheck(settings: app.settings),
             settingsText: DataFolderDisplay.text(
                 for: app.settings.dataRootURL, unavailable: app.settings.dataFolderUnavailable))
+    }
+
+    func readTheSessions(of patient: Patient) throws -> ReadSessionList {
+        let store = try XCTUnwrap(app.appModel.store)
+        do {
+            let count = try store.sessionListing(for: patient).sessions.count
+            return ReadSessionList(
+                count: count, problem: nil, showsEmptyState: SessionListEmptyState.isShown(sessionCount: count))
+        } catch {
+            return ReadSessionList(
+                count: 0, problem: error.localizedDescription,
+                showsEmptyState: SessionListEmptyState.isShown(sessionCount: 0, listingFailed: true))
+        }
     }
 
     /// Clicks **Try Again**, with the disk back or still missing.
@@ -279,6 +301,18 @@ extension Then where Subject == UnreachableFolder {
         expect(subject.isShown, "the app should say its data folder can't be reached")
         expect(subject.row.detail.contains(Copy.folderCannotBeReached), "the Data folder row reads: \(subject.row.detail)")
         expectEqual(subject.settingsText, Copy.folderCannotBeReachedInSettings, "the data folder in Settings")
+    }
+}
+
+extension Then where Subject == ReadSessionList {
+    func saysTheFolderCannotBeReached() {
+        expect(subject.problem?.contains(Copy.folderCannotBeReached) ?? false, "the page says: \(subject.problem ?? "nothing")")
+        expect(!subject.showsEmptyState, "a list that couldn't be read should not say there are no sessions")
+    }
+
+    func lists(_ count: Int) {
+        expectEqual(subject.count, count, "the sessions listed")
+        expect(subject.problem == nil, "the page says: \(subject.problem ?? "nothing")")
     }
 }
 

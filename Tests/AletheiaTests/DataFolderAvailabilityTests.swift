@@ -83,6 +83,33 @@ final class DataFolderAvailabilityTests: XCTestCase {
         XCTAssertEqual(defaults.data(forKey: bookmarkKey), saved)
     }
 
+    /// An encrypted folder whose disk went away: nobody in it stays listed once it
+    /// locks, and nothing says that the keystore was lost.
+    func testAFolderThatLocksWhileItsDiskIsAwayShowsNobody() throws {
+        defer { SessionSearch.setEncryptionLocked(false) }
+        let disk = root.appendingPathComponent("disk", isDirectory: true)
+        let folder = disk.appendingPathComponent("Data", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let settings = AppSettings(defaults: defaults)
+        settings.dataRootURL = folder
+        let model = makeModel(settings)
+        _ = try model.encryption.enable(passphrase: "correct horse battery", iterations: 100_000)
+        _ = try XCTUnwrap(model.store).createPatient(name: "Test Patient")
+        model.refreshPatients()
+        XCTAssertEqual(model.patients.count, 1)
+
+        try FileManager.default.moveItem(at: folder, to: root.appendingPathComponent("away", isDirectory: true))
+        // As on a Mac: an app can't make a folder where a disk was.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: disk.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: disk.path) }
+        model.encryption.lock()
+
+        XCTAssertTrue(model.patients.isEmpty)
+        XCTAssertEqual(model.encryption.state, .keystoreMissing)
+        XCTAssertEqual(DataFolderUnavailable.keystoreCover(folderIsThere: false).title, DataFolderUnavailable.title)
+        XCTAssertEqual(DataFolderUnavailable.keystoreCover(folderIsThere: true).title, "The encryption keystore is missing")
+    }
+
     // MARK: - Changing it while a session depends on it
 
     func testTheFolderCannotChangeWhileASessionIsBeingRecordedOrTranscribed() async throws {

@@ -545,6 +545,11 @@ final class AppModel: ObservableObject {
             unreadableDatabaseRecords = commentStore?.unreadableEntries ?? []
             reindexSpotlight()
         } catch {
+            // A folder that locked shows no names, also when it can't be listed.
+            if store.isLocked {
+                patients = []
+                unreadablePatients = []
+            }
             errorMessage = error.localizedDescription
         }
     }

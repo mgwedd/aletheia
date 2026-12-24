@@ -4,6 +4,9 @@ import Foundation
 /// record, never a name or any text.
 enum StoreError: LocalizedError {
     case noDataRoot
+    /// The data folder itself is gone while it is open, most often because its
+    /// disk was disconnected: a missing record says nothing about what exists.
+    case dataFolderUnreachable
     case patientNotFound
     case patientFolderMigrationIncomplete
     case sessionNotFound
@@ -44,6 +47,7 @@ enum StoreError: LocalizedError {
         case .noteChanged:
             return "This note changed since it was opened, so nothing was signed or saved."
         case .noDataRoot: return "No data folder has been chosen yet. Open Settings to pick one."
+        case .dataFolderUnreachable: return DataFolderUnavailable.whileOpen
         case .patientNotFound: return "That patient couldn't be found on disk."
         case .patientFolderMigrationIncomplete: return "The patient folder upgrade must finish before records can be changed. Reopen Aletheia after resolving the folder issue."
         case .sessionNotFound: return "That session couldn't be found on disk."
@@ -260,6 +264,11 @@ final class Store {
         if isFromNewerApp { throw FileProtector.ProtectorError.folderNeedsNewerApp }
     }
 
+    /// Asked before a folder that isn't there is taken for a patient or list that is empty.
+    private func requireDataFolder() throws {
+        if !fileManager.fileExists(atPath: root.path) { throw StoreError.dataFolderUnreachable }
+    }
+
     private var patientsDir: URL { root.appendingPathComponent("Patients", isDirectory: true) }
 
     // MARK: - Patients
@@ -275,8 +284,9 @@ final class Store {
     /// Patients that read cleanly plus the records that didn't. Never deletes or
     /// rewrites an unreadable `patient.json`. A file sealed while the folder is
     /// locked isn't damage (the app's lock screen covers that), so it's skipped
-    /// without being reported.
+    /// without being reported. Throws when the data folder isn't there.
     func patientListing() throws -> PatientListing {
+        try requireDataFolder()
         try SecureFS.createDirectory(at: patientsDir)
         let entries = try fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)
         var patients: [Patient] = []
@@ -677,10 +687,12 @@ final class Store {
 
     /// Sessions that read cleanly plus the folders whose identity file didn't.
     /// A damaged one is never given a new id and its file is never rewritten.
+    /// Throws when the data folder isn't there, rather than list no sessions.
     func sessionListing(for patient: Patient) throws -> SessionListing {
         let dir = patientDir(for: patient)
         let ownsEntry: (UnreadableEntry) -> Bool = { $0.kind == .sessionRecord && $0.patientId == patient.id }
         guard fileManager.fileExists(atPath: dir.path) else {
+            try requireDataFolder()
             recordUnreadable([], replacing: ownsEntry)
             return SessionListing(sessions: [], unreadable: [])
         }
