@@ -1,3 +1,4 @@
+import AVFoundation
 import ScreenCaptureKit
 import XCTest
 @testable import Aletheia
@@ -20,6 +21,48 @@ final class SystemAudioCaptureTests: XCTestCase {
         capture.isPaused = true
         await capture.stop()
         XCTAssertFalse(capture.isPaused, "a pause left on would drop the next recording's call audio")
+    }
+
+    private func buffer() throws -> AVAudioPCMBuffer {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 480))
+        buffer.frameLength = 480
+        return buffer
+    }
+
+    @MainActor
+    func testOnlySavedAudioCountsAsHeard() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("call-\(UUID().uuidString).caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let capture = SystemAudioCapture()
+        capture.fileURL = url
+
+        capture.isPaused = true
+        capture.write(try buffer(), level: 0.5)
+        XCTAssertEqual(capture.writtenLevel.latest(maxAge: 60), 0, "a dropped buffer isn't recorded sound")
+
+        capture.isPaused = false
+        capture.write(try buffer(), level: 0.5)
+        XCTAssertEqual(capture.writtenLevel.latest(maxAge: 60), 0.5)
+    }
+
+    @MainActor
+    func testAFailedWriteIsReportedOnceAndNotAsAStoppedStream() throws {
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent("missing-\(UUID().uuidString)", isDirectory: true)
+        let capture = SystemAudioCapture()
+        capture.fileURL = missing.appendingPathComponent("call.caf")
+        var failures = 0
+        var stops = 0
+        capture.onWriteFailure = { _ in failures += 1 }
+        capture.onError = { _ in stops += 1 }
+
+        capture.write(try buffer(), level: 0.5)
+        capture.write(try buffer(), level: 0.5)
+
+        XCTAssertEqual(failures, 1)
+        XCTAssertEqual(stops, 0)
+        XCTAssertEqual(capture.writtenLevel.latest(maxAge: 60), 0)
     }
 
     // MARK: single display fetch

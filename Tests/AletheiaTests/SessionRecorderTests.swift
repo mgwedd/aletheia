@@ -364,6 +364,127 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertEqual(messages.count, 1)
     }
 
+    // MARK: Telling the user while it can still be fixed
+
+    private func watched(_ recorder: SessionRecorder) -> () -> (shown: [SecurityAlert], urgent: [SecurityAlert], cleared: [SecurityAlert]) {
+        final class Seen { var shown: [SecurityAlert] = []; var urgent: [SecurityAlert] = []; var cleared: [SecurityAlert] = [] }
+        let seen = Seen()
+        recorder.onNotice = { seen.shown.append($0) }
+        recorder.onUrgentNotice = { seen.urgent.append($0) }
+        recorder.onNoticeCleared = { seen.cleared.append($0) }
+        return { (seen.shown, seen.urgent, seen.cleared) }
+    }
+
+    func testASilentCallIsReportedOnceAndWithdrawnWhenItIsHeard() {
+        let recorder = SessionRecorder()
+        let seen = watched(recorder)
+        recorder.beginSimulatedRecordingForTesting(grace: 5)
+
+        for _ in 0..<20 { recorder.updateLevels(dt: 1, rawMicLevel: 0.4, rawCallLevel: 0) }
+        XCTAssertEqual(seen().shown, [.callAudioSilent])
+        XCTAssertEqual(seen().urgent, [.callAudioSilent])
+        XCTAssertEqual(recorder.warnings, [.callAudioSilent])
+
+        recorder.updateLevels(dt: 1, rawMicLevel: 0.4, rawCallLevel: 0.4)
+        XCTAssertEqual(seen().cleared, [.callAudioSilent])
+        XCTAssertTrue(recorder.warnings.isEmpty)
+    }
+
+    func testAMicrophoneThatHearsNothingIsReported() {
+        let recorder = SessionRecorder()
+        let seen = watched(recorder)
+        recorder.beginSimulatedRecordingForTesting(grace: 5)
+        for _ in 0..<20 { recorder.updateLevels(dt: 1, rawMicLevel: 0, rawCallLevel: 0.4) }
+        XCTAssertEqual(seen().urgent, [.microphoneSilent])
+    }
+
+    func testATherapistWhoMostlyListensIsNotWarned() {
+        let recorder = SessionRecorder()
+        let seen = watched(recorder)
+        recorder.beginSimulatedRecordingForTesting(grace: 5)
+        recorder.updateLevels(dt: 1, rawMicLevel: 0.4, rawCallLevel: 0.4)
+        for _ in 0..<600 { recorder.updateLevels(dt: 1, rawMicLevel: 0, rawCallLevel: 0.4) }
+        XCTAssertTrue(seen().shown.isEmpty)
+    }
+
+    func testAudioThatCannotBeWrittenIsReportedOnceForBothTracks() {
+        struct DiskFull: Error {}
+        let recorder = SessionRecorder()
+        let seen = watched(recorder)
+        recorder.beginSimulatedRecordingForTesting(grace: 5)
+
+        recorder.micWriteFailed("full")
+        recorder.callAudioWriteFailed(DiskFull())
+        for _ in 0..<20 { recorder.updateLevels(dt: 1, rawMicLevel: 0, rawCallLevel: 0) }
+
+        XCTAssertEqual(seen().urgent, [.recordingNotSaving], "silence that follows from it isn't a second problem")
+        XCTAssertNil(recorder.callAudioProblem, "the pane must not say the microphone is still being recorded")
+        XCTAssertEqual(recorder.recordingHealth.snapshot.writeFailures, 1)
+        XCTAssertTrue(recorder.isRecording)
+    }
+
+    func testCallAudioThatNeverWorkedHereShowsABannerButNoNotification() {
+        let recorder = SessionRecorder()
+        let seen = watched(recorder)
+        recorder.callAudioDidNotStart("off", expected: false)
+        XCTAssertEqual(seen().shown, [.callAudioNotRecorded])
+        XCTAssertTrue(seen().urgent.isEmpty)
+        XCTAssertEqual(recorder.callAudioProblem, "off")
+    }
+
+    func testCallAudioThatWorkedBeforeAndDoesNotStartIsNotified() {
+        let recorder = SessionRecorder()
+        let seen = watched(recorder)
+        recorder.beginSimulatedRecordingForTesting(grace: 5)
+        recorder.callAudioDidNotStart("denied", expected: true)
+        for _ in 0..<20 { recorder.updateLevels(dt: 1, rawMicLevel: 0.4, rawCallLevel: 0) }
+        XCTAssertEqual(seen().urgent, [.callAudioNotRecorded], "its silence isn't a second notice")
+    }
+
+    func testCallAudioThatStopsPartWayIsReportedOnce() {
+        struct Gone: Error {}
+        let recorder = SessionRecorder()
+        let seen = watched(recorder)
+        recorder.beginSimulatedRecordingForTesting()
+        recorder.callAudioStopped(Gone())
+        recorder.callAudioStopped(Gone())
+        XCTAssertEqual(seen().urgent, [.callAudioStopped])
+        XCTAssertNotNil(recorder.callAudioProblem)
+    }
+
+    func testCallAudioErrorsWithNothingRecordingRaiseNoNotice() {
+        struct Gone: Error {}
+        let recorder = SessionRecorder()
+        let seen = watched(recorder)
+        recorder.callAudioStopped(Gone())
+        XCTAssertTrue(seen().shown.isEmpty)
+    }
+
+    func testANewRecordingStartsWithoutTheLastOnesWarnings() async {
+        let (recorder, tempRoot, _, dest) = makeStagingRecorder()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        let seen = watched(recorder)
+        recorder.micWriteFailed("full")
+        _ = await recorder.start(
+            micURL: dest.appendingPathComponent("mic.caf"), callURL: dest.appendingPathComponent("call.caf"),
+            context: context(UUID()))
+        XCTAssertEqual(seen().cleared, [.recordingNotSaving])
+        XCTAssertTrue(recorder.warnings.isEmpty)
+        await recorder.stop()
+    }
+
+    func testLowDiskSpaceIsMentionedOnlyWhenItIsKnownToBeLow() {
+        for (free, warns) in [(nil, false), (0, false), (1_000_000_000, true), (500_000_000_000, false)] as [(Int64?, Bool)] {
+            let recorder = SessionRecorder()
+            let seen = watched(recorder)
+            recorder.freeSpace = { _ in free }
+            recorder.warnIfLowOnSpace()
+            let expected: [SecurityAlert] = warns ? [.lowDiskSpace] : []
+            XCTAssertEqual(seen().shown, expected)
+            XCTAssertTrue(seen().urgent.isEmpty)
+        }
+    }
+
     // MARK: Quitting and failed starts
 
     func testQuittingMidRecordingKeepsTheAudioAndDoesNotStartTranscription() async {

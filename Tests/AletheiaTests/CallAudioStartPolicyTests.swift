@@ -66,4 +66,20 @@ final class CallAudioGrantStoreTests: XCTestCase {
         store.clear()
         XCTAssertFalse(store.isConfirmed)
     }
+
+    func testCallAudioThatWorkedOnceIsRememberedAcrossALostGrant() {
+        let store = CallAudioGrantStore(defaults: defaults, build: "1.0+1")
+        XCTAssertFalse(store.hasWorkedBefore)
+        store.confirm()
+        store.clear()
+        XCTAssertTrue(CallAudioGrantStore(defaults: defaults, build: "1.0+2").hasWorkedBefore)
+    }
+
+    func testAConfirmationFromAnOlderVersionCountsAsHavingWorked() {
+        defaults.set("1.0+1", forKey: "callAudioConfirmedBuild")
+        let store = CallAudioGrantStore(defaults: defaults, build: "1.0+2")
+        XCTAssertTrue(store.hasWorkedBefore)
+        store.clear()
+        XCTAssertTrue(store.hasWorkedBefore)
+    }
 }

@@ -148,7 +148,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/OrphanAudioSweep.swift:88, Sources/App/Services/Shutdown/AppLifecycle.swift:107` · `qa: RECORD-10`
 - **REC-054** When a call-audio stream fails during a recording while the microphone is still running, the pane shows "Only your microphone is being recorded." with the reason and the recording continues.
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift:294, Sources/App/Views/SessionDetailView.swift:558` · `qa: RECORD-05`
-- **REC-055** When the microphone input device changes during a recording, the recording continues into the same file; if restarting the input fails, no message appears on the recording screens or menu bar, and the failure shows only as "First failure" in Doctor's call-audio diagnostics.
+- **REC-055** When the microphone input device changes during a recording, the recording continues into the same file; if restarting the input fails, a strip in the main window and the menu bar panel say "The microphone changed during the recording and Aletheia couldn't restart it, so the microphone is no longer being recorded." with what to do, and a "Microphone stopped" notification appears.
   `surface: background` · `evidence: Sources/App/Services/MicRecorder.swift:94, Sources/App/Services/MicFileWriter.swift:36` · `qa: RECORD-02`
 - **REC-056** When the microphone is recorded, it is captured without Apple voice processing, so the audio is not altered by echo cancellation.
   `surface: invariant` · `evidence: Sources/App/Services/MicRecorder.swift:140` · `qa: RECORD-02`
@@ -222,6 +222,16 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/AppModel.swift, Sources/App/Services/License/LicenseState.swift, Sources/App/AletheiaApp.swift` · `qa: RECORD-24`
 - **REC-091** The first Record Session on this Mac shows the "Use headphones" alert (Start Recording, Cancel) before anything is recorded; showing it is remembered in settings, so it never appears again, Cancel included. Until then, the menu bar panel shows the same tip above its start controls, and a recording started from there marks it shown.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/RecordingMenuBar.swift, Sources/App/Services/HeadphonesTip.swift` · `qa: RECORD-25`
+- **REC-092** When 90 seconds of unpaused recording pass with nothing heard on the call track, or nothing heard from the microphone, a strip in the main window and the menu bar panel say so, and a system notification appears ("No call audio heard" or "No sound from your microphone"), once per recording. All but the notification go away as soon as that track carries sound. Sound counts only when it reaches the recording's file, not when it only moves a level bar.
+  `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/Services/Notifications/SessionNotifications.swift, Sources/App/Views/RecordingMenuBar.swift` · `qa: NOTIFY-09`
+- **REC-093** When call audio doesn't start, or stops part-way, a strip in the main window and the menu bar panel say only the microphone is being recorded, and a system notification appears ("Call audio isn't being recorded" or "Call audio stopped"). On a Mac where call audio has never worked, a recording that starts without it shows the strip and the menu bar line but no notification.
+  `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/Services/CallAudioGrantStore.swift` · `qa: NOTIFY-09`
+- **REC-094** When either track's audio can't be written during a recording (a full disk, an I/O error), a strip in the main window and the menu bar panel say "Some of this recording couldn't be saved, and the rest may not be either." with what to do, and a "Recording isn't being saved" notification appears, once per recording.
+  `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/Services/MicRecorder.swift, Sources/App/Services/SystemAudioCapture.swift` · `qa: NOTIFY-09`
+- **REC-095** When a recording starts with less than 3 GB free on the disk that holds it, a strip in the main window and the menu bar panel say the Mac is low on storage; the recording goes on.
+  `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift` · `qa: NOTIFY-09`
+- **REC-096** Warnings about a recording never name the patient. Closing a strip leaves the line in the menu bar panel, and starting the next recording removes any that are left. The menu bar panel hides them while paused.
+  `surface: ui` · `evidence: Sources/App/Services/SecurityAlerts.swift, Sources/App/Views/RecordingMenuBar.swift` · `qa: NOTIFY-09`
 
 ## Set-aside recordings (SAR)
 

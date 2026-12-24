@@ -165,6 +165,11 @@ struct AletheiaApp: App {
             transcription?.startAfterRecording($0)
         }
         recorder.onNotice = { [weak appModel] in appModel?.noteRecordingProblem($0) }
+        recorder.onNoticeCleared = { [weak appModel] in appModel?.dismissSecurityAlert($0) }
+        recorder.onUrgentNotice = { [weak integrations] alert in
+            guard let content = SessionNotifications.recordingProblem(alert) else { return }
+            Task { await integrations?.makeNotifier().post(content) }
+        }
         // Also a system notification, so it's noticed when the app isn't
         // focused (the therapist has likely switched to the call window).
         recorder.onLongRunning = { [weak integrations] recording in

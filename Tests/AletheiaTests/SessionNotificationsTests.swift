@@ -19,8 +19,13 @@ final class SessionNotificationsTests: XCTestCase {
             SessionNotifications.longRecordingReminder(patientName: name, policy: policy),
             SessionNotifications.exportReady(),
             SessionNotifications.exportFailed(),
-        ]
+        ] + recordingProblems.compactMap(SessionNotifications.recordingProblem)
     }
+
+    private let recordingProblems: [SecurityAlert] = [
+        .microphoneRestartFailed, .microphoneSilent, .callAudioNotRecorded,
+        .callAudioStopped, .callAudioSilent, .recordingNotSaving,
+    ]
 
     private func assertIdentifiesNobody(_ content: AppNotificationContent, file: StaticString = #filePath, line: UInt = #line) {
         let text = [content.identifier, content.title, content.body].joined(separator: "\n")
@@ -126,6 +131,26 @@ final class SessionNotificationsTests: XCTestCase {
         XCTAssertTrue(content.body.contains("Jane Doe"))
         XCTAssertTrue(content.body.contains("was transcribed"))
         XCTAssertFalse(content.body.contains("wasn't transcribed"))
+    }
+
+    func testEveryRecordingProblemHasItsOwnNotification() {
+        let contents = recordingProblems.compactMap(SessionNotifications.recordingProblem)
+        XCTAssertEqual(contents.count, recordingProblems.count)
+        XCTAssertEqual(Set(contents.map(\.identifier)).count, contents.count)
+        XCTAssertEqual(Set(contents.map(\.title)).count, contents.count)
+    }
+
+    func testNoticesAnInPersonSessionRaisesMakeNoSound() {
+        XCTAssertEqual(SessionNotifications.recordingProblem(.callAudioNotRecorded)?.playsSound, false)
+        XCTAssertEqual(SessionNotifications.recordingProblem(.callAudioSilent)?.playsSound, false)
+        XCTAssertEqual(SessionNotifications.recordingProblem(.callAudioStopped)?.playsSound, true)
+        XCTAssertEqual(SessionNotifications.recordingProblem(.recordingNotSaving)?.playsSound, true)
+    }
+
+    func testAlertsOnlyTheMainWindowShowsPostNothing() {
+        XCTAssertNil(SessionNotifications.recordingProblem(.recordingEncryptionDeferred))
+        XCTAssertNil(SessionNotifications.recordingProblem(.auditLogBroken(entry: 1)))
+        XCTAssertNil(SessionNotifications.recordingProblem(.lowDiskSpace))
     }
 
     func testPausedSummariesAlertNamesNoOne() {

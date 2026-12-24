@@ -142,6 +142,7 @@ struct RecordingMenuBar: View {
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             MenuBarLevels(levels: recorder.levels)
+            recordingWarnings
         }
 
         HStack(spacing: 8) {
@@ -168,6 +169,18 @@ struct RecordingMenuBar: View {
             }
             .buttonStyle(.themeRecording)
             .help("Stop recording and save this session")
+        }
+    }
+
+    /// What the main window's banners say is wrong with this recording. It
+    /// stays here after a banner is dismissed.
+    private var recordingWarnings: some View {
+        ForEach(recorder.warnings) { warning in
+            Label(warning.message, systemImage: "exclamationmark.triangle")
+                .font(Theme.Typography.caption)
+                .foregroundStyle(Theme.text.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
         }
     }
 

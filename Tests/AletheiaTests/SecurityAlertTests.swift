@@ -8,6 +8,12 @@ final class SecurityAlertTests: XCTestCase {
         .auditLogBroken(entry: 42),
         .recordingEncryptionDeferred,
         .microphoneRestartFailed,
+        .microphoneSilent,
+        .callAudioNotRecorded,
+        .callAudioStopped,
+        .callAudioSilent,
+        .recordingNotSaving,
+        .lowDiskSpace,
     ]
 
     func testEveryAlertHasADistinctStableIdentity() {
@@ -41,6 +47,18 @@ final class SecurityAlertTests: XCTestCase {
         let message = SecurityAlert.recordingEncryptionDeferred.message
         XCTAssertTrue(message.contains("saved"))
         XCTAssertTrue(message.contains("next time it opens"))
+    }
+
+    func testTheSavingNoticeDoesNotClaimTheMicrophoneIsFine() {
+        let message = SecurityAlert.recordingNotSaving.message
+        XCTAssertTrue(message.contains("couldn't be saved"))
+        XCTAssertFalse(message.localizedCaseInsensitiveContains("only your microphone"))
+    }
+
+    func testCallAudioNoticesThatInPersonSessionsRaiseSayTheyCanBeIgnored() {
+        for alert in [SecurityAlert.callAudioNotRecorded, .callAudioSilent] {
+            XCTAssertTrue(alert.message.contains("In person, you can ignore this"), alert.id)
+        }
     }
 
     func testTheMicrophoneNoticeSaysTheMicIsNoLongerRecordingAndWhatToDo() {

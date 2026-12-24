@@ -72,6 +72,42 @@ enum SessionNotifications {
         )
     }
 
+    /// Something is wrong with the recording under way, for a therapist who is in
+    /// the call window. Generic: it never names the patient. Nil for alerts that
+    /// only the main window shows. The two that also come up when no call was
+    /// meant to be recorded make no sound.
+    static func recordingProblem(_ alert: SecurityAlert) -> AppNotificationContent? {
+        let title: String
+        let body: String
+        var playsSound = true
+        switch alert {
+        case .microphoneRestartFailed:
+            title = "Microphone stopped"
+            body = "Your microphone changed and is no longer being recorded. Open Aletheia to see what to do."
+        case .microphoneSilent:
+            title = "No sound from your microphone"
+            body = "Nothing has been heard from your microphone in this recording. Check that it isn't muted."
+        case .callAudioNotRecorded:
+            title = "Call audio isn't being recorded"
+            body = "Only your microphone is being recorded. Open Aletheia to see what to do."
+            playsSound = false
+        case .callAudioStopped:
+            title = "Call audio stopped"
+            body = "Only your microphone is being recorded now. Open Aletheia to see what to do."
+        case .callAudioSilent:
+            title = "No call audio heard"
+            body = "If your client is on a call, make sure it plays through this Mac."
+            playsSound = false
+        case .recordingNotSaving:
+            title = "Recording isn't being saved"
+            body = "Some of this recording couldn't be saved. Open Aletheia to see what to do."
+        case .repeatedUnlockFailures, .auditLogBroken, .recordingEncryptionDeferred, .lowDiskSpace:
+            return nil
+        }
+        return AppNotificationContent(
+            identifier: "recording-problem-\(alert.id)", title: title, body: body, playsSound: playsSound)
+    }
+
     /// The records export finished. Deliberately generic: a notification can show
     /// on a locked screen, so it never names the patient or the contents.
     static func exportReady() -> AppNotificationContent {

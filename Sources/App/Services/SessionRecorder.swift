@@ -62,7 +62,8 @@ struct RecordingClock: Equatable {
     }
 }
 
-/// Notices a call track that never carries sound. System-audio capture can open
+/// Notices a track that never carries sound: the call's, and with a second one
+/// the microphone's (muted, or the wrong input). System-audio capture can open
 /// without error and still deliver only silence (the call is played by a
 /// process the stream can't see, or the output route isn't the one captured),
 /// so nothing else would tell the therapist the other side isn't being
@@ -83,7 +84,7 @@ struct CallAudioWatch: Equatable {
     /// True once `grace` seconds have been listened to with no sound at all.
     var isSilent: Bool { !heardSound && listened >= grace }
 
-    /// Feed the latest raw call level every poll; `dt` is the time it covers.
+    /// Feed the latest raw level every poll; `dt` is the time it covers.
     mutating func observe(level: Float, dt: TimeInterval) {
         guard !heardSound, dt > 0 else { return }
         if level.isFinite, level > Self.audibleLevel {
@@ -162,6 +163,7 @@ final class SessionRecorder: ObservableObject {
     /// `CallAudioWatch`), so the UI can say the other side isn't being captured.
     @Published private(set) var callAudioSilent = false
     private var callWatch = CallAudioWatch()
+    private var micWatch = CallAudioWatch()
     /// Called after a recording has been stopped and saved (not when sealing it
     /// failed), with the session it belonged to.
     var onStopped: ((ActiveRecording) -> Void)?
@@ -172,6 +174,16 @@ final class SessionRecorder: ObservableObject {
     /// recording screen: a finished recording that couldn't be encrypted yet, or a
     /// microphone that couldn't be restarted. The app shows it as a banner.
     var onNotice: ((SecurityAlert) -> Void)?
+    /// Called with a notice that no longer applies: sound was heard after all, or
+    /// a new recording began.
+    var onNoticeCleared: ((SecurityAlert) -> Void)?
+    /// Called with a notice that must also reach someone whose main window isn't
+    /// in front (they are in the call). The app posts a system notification.
+    var onUrgentNotice: ((SecurityAlert) -> Void)?
+    /// What has gone wrong with the current recording, for the menu bar panel.
+    /// Each is raised once; dismissing the banner leaves it here. Kept after a
+    /// stop, until the next recording begins.
+    @Published private(set) var warnings: [SecurityAlert] = []
     /// Why call audio isn't being captured for the current recording (it never
     /// started, or stopped part-way), or nil when it's fine. Shown on the
     /// recording screen so a mic-only session is never a silent surprise.
@@ -223,7 +235,76 @@ final class SessionRecorder: ObservableObject {
 
     /// The microphone changed mid-recording and capture couldn't be restarted.
     func micRestartFailed() {
-        onNotice?(.microphoneRestartFailed)
+        recordingHealth.recordWriteFailure("The microphone changed and couldn't be restarted.")
+        raise(.microphoneRestartFailed)
+    }
+
+    /// The microphone's audio couldn't be written (full disk, I/O error).
+    func micWriteFailed(_ message: String) {
+        recordingHealth.recordWriteFailure(message)
+        noteNotSaving()
+    }
+
+    /// The call's audio couldn't be written. The stream still runs, so this isn't
+    /// a missing call track, and the microphone's file is likely failing too.
+    func callAudioWriteFailed(_ error: Error) {
+        recordingHealth.recordSystemAudioDisruption(error.localizedDescription)
+        noteNotSaving()
+    }
+
+    private func noteNotSaving() {
+        guard !warnings.contains(.recordingNotSaving) else { return }
+        raise(.recordingNotSaving)
+    }
+
+    /// Call audio didn't start for this recording. `expected` is false on a Mac
+    /// where it has never worked: someone who only sees clients in person may
+    /// have left it off on purpose, so they get the banner and nothing more.
+    func callAudioDidNotStart(_ reason: String, expected: Bool) {
+        recordingHealth.recordSystemAudioDisruption(reason)
+        callAudioProblem = reason
+        raise(.callAudioNotRecorded, urgent: expected)
+    }
+
+    /// The call stream ended by itself. Not fatal to the session while the
+    /// microphone is still recording.
+    func callAudioStopped(_ error: Error) {
+        recordingHealth.recordSystemAudioDisruption(error.localizedDescription)
+        if callAudioProblem == nil { callAudioProblem = error.localizedDescription }
+        if isRecording, stopping == nil, !warnings.contains(.callAudioStopped) {
+            raise(.callAudioStopped)
+        }
+        if !mic.isRunning {
+            state = .error("Recording interrupted: \(error.localizedDescription)")
+        }
+    }
+
+    /// Free space below which a recording might not fit: an hour with call
+    /// audio is staged as about 2 GB.
+    static let lowSpaceThreshold: Int64 = 3_000_000_000
+    /// Free space on the volume holding a folder, or nil when it can't be read.
+    var freeSpace: (URL) -> Int64? = { url in
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage
+    }
+
+    /// Said as the recording begins, while there is still time to make room.
+    func warnIfLowOnSpace() {
+        // 0 is what a volume that doesn't report this answers.
+        guard let free = freeSpace(stagingDirectoryURL), free > 0, free < Self.lowSpaceThreshold else { return }
+        raise(.lowDiskSpace, urgent: false)
+    }
+
+    private func raise(_ alert: SecurityAlert, urgent: Bool = true) {
+        if !warnings.contains(alert) { warnings.append(alert) }
+        onNotice?(alert)
+        if urgent { onUrgentNotice?(alert) }
+    }
+
+    private func clear(_ alert: SecurityAlert) {
+        guard warnings.contains(alert) else { return }
+        warnings.removeAll { $0 == alert }
+        onNoticeCleared?(alert)
     }
 
     /// The Stop under way, so a second Stop (or the quit) waits for its seal
@@ -295,6 +376,9 @@ final class SessionRecorder: ObservableObject {
             return message
         }
 
+        // Whatever went wrong last time isn't about this recording.
+        for alert in warnings { clear(alert) }
+
         if let audioCaptureStartOverride {
             do {
                 try await audioCaptureStartOverride(stageMic, stageCall)
@@ -329,21 +413,11 @@ final class SessionRecorder: ObservableObject {
         }
 
         systemAudio.onError = { [weak self] error in
-            guard let self else { return }
-            self.recordingHealth.recordSystemAudioDisruption(error.localizedDescription)
-            if self.callAudioProblem == nil { self.callAudioProblem = error.localizedDescription }
-            // System audio stream disruption (DRM, permission yank, display disconnect)
-            // is non-fatal to the session if the microphone track is still recording.
-            if !self.mic.isRunning {
-                self.state = .error("Recording interrupted: \(error.localizedDescription)")
-            }
+            // For example DRM, a permission taken away or a display disconnected.
+            self?.callAudioStopped(error)
         }
-        mic.onDisruption = { [weak self] message in
-            guard let self else { return }
-            if !self.mic.isRunning && !self.systemAudio.isRunning {
-                self.state = .error(message)
-            }
-        }
+        systemAudio.onWriteFailure = { [weak self] error in self?.callAudioWriteFailed(error) }
+        mic.onDisruption = { [weak self] message in self?.micWriteFailed(message) }
 
         recordingHealth.reset()
         callAudioProblem = nil
@@ -353,10 +427,9 @@ final class SessionRecorder: ObservableObject {
             // System audio capture is best-effort — if system audio fails to start,
             // session recording still continues with the microphone track.
             let grantStore = CallAudioGrantStore.standard
-            if callAudioPolicy.shouldAttempt(
-                preflight: SystemAudioCapture.checkPermission(),
-                confirmedBefore: grantStore.isConfirmed
-            ) {
+            let preflight = SystemAudioCapture.checkPermission()
+            let callAudioExpected = preflight || callAudioPolicy.worked || grantStore.hasWorkedBefore
+            if callAudioPolicy.shouldAttempt(preflight: preflight, confirmedBefore: grantStore.isConfirmed) {
                 do {
                     try await systemAudio.start(to: stageCall)
                     callAudioPolicy.recordAttempt(succeeded: true)
@@ -365,16 +438,14 @@ final class SessionRecorder: ObservableObject {
                 } catch {
                     callAudioPolicy.recordAttempt(succeeded: false)
                     lastCallAudioStart = .failed(CallAudioDiagnostics.describe(error))
-                    callAudioProblem = error.localizedDescription
                     if let captureError = error as? SystemAudioCaptureError, captureError == .permissionDenied {
                         grantStore.clear()
                     }
-                    recordingHealth.recordSystemAudioDisruption(error.localizedDescription)
+                    callAudioDidNotStart(error.localizedDescription, expected: callAudioExpected)
                 }
             } else {
                 lastCallAudioStart = .skipped
-                callAudioProblem = CallAudioStartPolicy.skippedMessage
-                recordingHealth.recordSystemAudioDisruption(CallAudioStartPolicy.skippedMessage)
+                callAudioDidNotStart(CallAudioStartPolicy.skippedMessage, expected: callAudioExpected)
             }
             self.protector = protector
             self.currentStagingDir = stagingDir
@@ -389,8 +460,10 @@ final class SessionRecorder: ObservableObject {
             state = .recording(startedAt: started)
             startReminderTimer()
             callWatch.reset()
+            micWatch.reset()
             callAudioSilent = false
             startLevelPolling()
+            warnIfLowOnSpace()
             return nil
         } catch {
             mic.stop()
@@ -454,6 +527,7 @@ final class SessionRecorder: ObservableObject {
         reminderTask = nil
         stopLevelPolling()
         callWatch.reset()
+        micWatch.reset()
         callAudioSilent = false
         mic.stop()
         await systemAudio.stop()
@@ -553,7 +627,7 @@ final class SessionRecorder: ObservableObject {
     }
 
     /// Paused shows the meters at zero; otherwise smooths the latest raw levels
-    /// and feeds `CallAudioWatch` with the unpaused poll interval.
+    /// and feeds both silence watches with the unpaused poll interval.
     func updateLevels(dt: Float, rawMicLevel: Float? = nil, rawCallLevel: Float? = nil) {
         guard isRecording else {
             // Recording ended some other way (e.g. a capture error): stop polling.
@@ -565,13 +639,32 @@ final class SessionRecorder: ObservableObject {
             return
         }
         let callTarget = rawCallLevel ?? systemAudio.levelSource.latest()
-        callWatch.observe(level: callTarget, dt: TimeInterval(dt))
-        if callAudioSilent != callWatch.isSilent { callAudioSilent = callWatch.isSilent }
+        // The watches go by what reached the files, so sound that moves a meter
+        // but isn't being saved still counts as silence.
+        callWatch.observe(level: rawCallLevel ?? systemAudio.writtenLevel.latest(), dt: TimeInterval(dt))
+        micWatch.observe(level: rawMicLevel ?? mic.writtenLevel.latest(), dt: TimeInterval(dt))
+        updateSilenceWarnings()
         let micValue = micSmoother.update(target: rawMicLevel ?? mic.levelSource.latest(), dt: dt)
         let callValue = callSmoother.update(target: callTarget, dt: dt)
         // Skip identical values (e.g. steady silence) so idle meters don't republish.
         if levels.mic != micValue { levels.mic = micValue }
         if levels.call != callValue { levels.call = callValue }
+    }
+
+    /// Raises or clears the two "nothing heard" notices, unless one that says
+    /// more about the same track is already up.
+    private func updateSilenceWarnings() {
+        if callAudioSilent != callWatch.isSilent { callAudioSilent = callWatch.isSilent }
+        let isSaving = !warnings.contains(.recordingNotSaving)
+        setWarning(.callAudioSilent, callWatch.isSilent && callAudioProblem == nil && isSaving)
+        setWarning(
+            .microphoneSilent,
+            micWatch.isSilent && isSaving && !warnings.contains(.microphoneRestartFailed))
+    }
+
+    private func setWarning(_ alert: SecurityAlert, _ isOn: Bool) {
+        guard warnings.contains(alert) != isOn else { return }
+        if isOn { raise(alert) } else { clear(alert) }
     }
 
     /// Test seam: enters the `.recording` state without opening hardware audio
@@ -599,6 +692,7 @@ final class SessionRecorder: ObservableObject {
         clock = RecordingClock(startedAt: startedAt)
         state = .recording(startedAt: startedAt)
         callWatch = CallAudioWatch(grace: grace)
+        micWatch = CallAudioWatch(grace: grace)
         callAudioSilent = false
         resetLevels()
     }

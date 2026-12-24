@@ -36,6 +36,12 @@ enum SecurityAlert: Equatable, Identifiable {
     case auditLogBroken(entry: Int64)
     case recordingEncryptionDeferred
     case microphoneRestartFailed
+    case microphoneSilent
+    case callAudioNotRecorded
+    case callAudioStopped
+    case callAudioSilent
+    case recordingNotSaving
+    case lowDiskSpace
 
     var id: String {
         switch self {
@@ -43,6 +49,12 @@ enum SecurityAlert: Equatable, Identifiable {
         case .auditLogBroken: return "auditLogBroken"
         case .recordingEncryptionDeferred: return "recordingEncryptionDeferred"
         case .microphoneRestartFailed: return "microphoneRestartFailed"
+        case .microphoneSilent: return "microphoneSilent"
+        case .callAudioNotRecorded: return "callAudioNotRecorded"
+        case .callAudioStopped: return "callAudioStopped"
+        case .callAudioSilent: return "callAudioSilent"
+        case .recordingNotSaving: return "recordingNotSaving"
+        case .lowDiskSpace: return "lowDiskSpace"
         }
     }
 
@@ -56,6 +68,18 @@ enum SecurityAlert: Equatable, Identifiable {
             return "Your recording was saved, but it couldn't be encrypted yet. Aletheia will encrypt it and add it to the session the next time it opens."
         case .microphoneRestartFailed:
             return "The microphone changed during the recording and Aletheia couldn't restart it, so the microphone is no longer being recorded. Stop the recording, check your microphone, and start again."
+        case .microphoneSilent:
+            return "Nothing has been heard from your microphone in this recording. Check that it isn't muted and is the input chosen in System Settings > Sound."
+        case .callAudioNotRecorded:
+            return "Call audio isn't being recorded, only your microphone. If your client is on a call, stop the recording, allow Call audio capture in Settings > Setup Assistant, and record in a new session. In person, you can ignore this."
+        case .callAudioStopped:
+            return "Call audio stopped during the recording, so only your microphone is being recorded now. If your client is on a call, stop the recording and record the rest in a new session."
+        case .callAudioSilent:
+            return "No call audio has been heard in this recording. If your client is on a call, make sure it plays through this Mac. In person, you can ignore this."
+        case .recordingNotSaving:
+            return "Some of this recording couldn't be saved, and the rest may not be either. The disk may be full. Stop the recording to keep what was saved, free up space, and record the rest in a new session."
+        case .lowDiskSpace:
+            return "This Mac is low on storage, so a long recording may not fit. An hour takes about 2 GB. Free up some space before the session goes on much longer."
         }
     }
 }
