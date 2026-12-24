@@ -96,7 +96,7 @@ enum SecurityPosture {
         let auditDetail: String
         if !auditLogActive {
             auditLevel = .informational
-            auditDetail = "Choose a data folder to begin recording the on-device audit log."
+            auditDetail = "No data folder is open. Actions are recorded in the audit log inside the data folder once it is."
         } else if auditWriteFailed {
             auditLevel = .actionRecommended
             auditDetail = Self.auditWriteFailedDetail
