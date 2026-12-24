@@ -34,6 +34,18 @@ protocol NetworkHelperConnection: Sendable {
     ) async throws
 }
 
+/// Keeps the Mac from idling to sleep while a file downloads. The screen may
+/// still turn off. A seam, so a test can see when it is held.
+struct DownloadActivity: Sendable {
+    var begin: @Sendable () -> NSObjectProtocol
+    var end: @Sendable (NSObjectProtocol) -> Void
+
+    static let system = DownloadActivity(
+        begin: { ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Downloading a file") },
+        end: { ProcessInfo.processInfo.endActivity($0) }
+    )
+}
+
 /// The app side of the helper: creates the destination file in the app's own
 /// container, hands the helper a write-only handle to it, and then — in the app,
 /// not the helper — verifies the pinned digest, deleting the file on a mismatch.
@@ -42,9 +54,11 @@ struct NetworkHelperClient: NetworkHelping {
     static let shared = NetworkHelperClient(connection: XPCNetworkHelperConnection())
 
     private let connection: NetworkHelperConnection
+    private let activity: DownloadActivity
 
-    init(connection: NetworkHelperConnection) {
+    init(connection: NetworkHelperConnection, activity: DownloadActivity = .system) {
         self.connection = connection
+        self.activity = activity
     }
 
     func fetchAppcast() async throws -> Data {
@@ -61,6 +75,9 @@ struct NetworkHelperClient: NetworkHelping {
         to destination: URL,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws {
+        // Models take minutes to hours, and a sleeping Mac drops the transfer.
+        let awake = activity.begin()
+        defer { activity.end(awake) }
         let fm = FileManager.default
         try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
 

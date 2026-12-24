@@ -149,6 +149,26 @@ final class NetworkHelperClientTests: XCTestCase {
             XCTAssertTrue(error is ModelDownloadError, "got \(error)")
         }
     }
+
+    /// The Mac is kept awake for the whole transfer and let go afterwards,
+    /// also when the transfer fails.
+    func testTheMacStaysAwakeOnlyWhileAFileDownloads() async throws {
+        for failure in [nil, ModelDownloadError.downloadFailed("boom")] {
+            let fake = FakeConnection()
+            fake.payload = Data(repeating: 3, count: 100)
+            fake.failure = failure
+            let held = Box()
+            let activity = DownloadActivity(begin: { held.add(1); return NSObject() }, end: { _ in held.add(-1) })
+            let during = Box()
+            try? await NetworkHelperClient(connection: fake, activity: activity)
+                .download(.whisperBaseEn, expectedSHA256: sha(fake.payload), to: dir.appendingPathComponent("m.bin")) { _ in
+                    during.add(held.values.reduce(0, +))
+                }
+            XCTAssertFalse(during.values.isEmpty)
+            XCTAssertTrue(during.values.allSatisfy { $0 == 1 }, "\(during.values)")
+            XCTAssertEqual(held.values, [1, -1])
+        }
+    }
 }
 
 private final class Box: @unchecked Sendable {
