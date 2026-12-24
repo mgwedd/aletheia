@@ -143,6 +143,52 @@ final class AudioResamplerTests: XCTestCase {
         let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false))
         let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 10))
         buffer.frameLength = 10
-        XCTAssertNil(AudioResampler.loudestChannelBuffer(from: buffer))
+        XCTAssertNil(AudioResampler.monoBuffer(from: buffer))
+    }
+
+    func testChannelsFarBelowTheLoudestCarryNoSignal() {
+        XCTAssertEqual(AudioResampler.channelsWithSignal(loudestSeconds: [100, 1, 0.01, 0]), [0, 1])
+        XCTAssertEqual(AudioResampler.channelsWithSignal(loudestSeconds: [0, 0]), [])
+        XCTAssertEqual(AudioResampler.channelsWithSignal(loudestSeconds: []), [])
+    }
+
+    /// Loudest sample around the middle of each second of the 16 kHz result.
+    private func peaks(_ samples: [Float]) -> [Float] {
+        stride(from: 4_000, to: samples.count - 8_000, by: 16_000).map { start in
+            samples[start..<(start + 8_000)].map { abs($0) }.max() ?? 0
+        }
+    }
+
+    /// One microphone per person: the therapist on the left for four seconds,
+    /// then the client, quieter, on the right for one.
+    func testBothPeopleAreHeardWhenEachHasAMicrophone() throws {
+        let rate = 48_000.0
+        let therapist = sine(seconds: 4, amplitude: 0.3, rate: rate) + [Float](repeating: 0, count: Int(rate))
+        let client = [Float](repeating: 0, count: Int(rate * 4)) + sine(seconds: 1, amplitude: 0.06, rate: rate)
+        let url = try writeStereo(left: therapist, right: client, rate: rate)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let heard = peaks(try AudioResampler.loadWhisperSamples(from: url))
+        XCTAssertEqual(heard.count, 5)
+        XCTAssertEqual(heard.first ?? 0, 0.3, accuracy: 0.05)
+        XCTAssertEqual(heard.last ?? 0, 0.06, accuracy: 0.02)
+    }
+
+    func testTheSameSoundOnBothChannelsKeepsItsLevel() throws {
+        let sound = sine(seconds: 2, amplitude: 0.8, rate: 48_000)
+        let url = try writeStereo(left: sound, right: sound, rate: 48_000)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let heard = peaks(try AudioResampler.loadWhisperSamples(from: url))
+        XCTAssertEqual(heard.max() ?? 0, 0.8, accuracy: 0.05)
+    }
+
+    func testChannelsInOppositePhaseDoNotCancel() throws {
+        let sound = sine(seconds: 2, amplitude: 0.3, rate: 48_000)
+        let url = try writeStereo(left: sound, right: sound.map { -$0 }, rate: 48_000)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let heard = peaks(try AudioResampler.loadWhisperSamples(from: url))
+        XCTAssertEqual(heard.max() ?? 0, 0.3, accuracy: 0.05)
     }
 }

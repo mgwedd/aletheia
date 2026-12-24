@@ -270,11 +270,11 @@ final class TranscribeSpec: AcceptanceCase {
         let waking = "I keep waking up at three and I can't get back to sleep."
         let work = "work has been really stressful lately."
         desk.modelWillHearBothTracks([
-            ("Call audio", 10, 15, waking),
-            ("You", 10, 15, waking),
-            ("Call audio", 18, 21, "And \(work)"),
-            ("You", 18, 23, "Take your time, there's no rush, and \(work)"),
-            ("You", 40, 44, "So you keep waking up at three and can't get back to sleep."),
+            ("Call audio", 10, 14, waking),
+            ("You", 10, 14, waking),
+            ("You", 15, 19, "So you keep waking up at three and can't get back to sleep."),
+            ("Call audio", 28, 31, "And \(work)"),
+            ("You", 28, 33, "Take your time, there's no rush, and \(work)"),
         ])
 
         _ = try await desk.transcribe(session)

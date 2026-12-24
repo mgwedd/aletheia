@@ -2,12 +2,17 @@ import XCTest
 @testable import Aletheia
 
 final class SpeakerLeakageFilterTests: XCTestCase {
+    /// Spoken at an ordinary pace (0.4 s a word), like a real segment.
     private func mic(_ text: String, at start: TimeInterval) -> TranscribedLine {
-        TranscribedLine(source: "Therapist", startTime: start, endTime: start + 1, text: text)
+        line("Therapist", text, from: start, to: start + 0.4 * Double(SpeakerLeakageFilter.words(in: text).count))
     }
 
     private func call(_ text: String, at start: TimeInterval) -> TranscribedLine {
-        TranscribedLine(source: "Call audio", startTime: start, endTime: start + 1, text: text)
+        line("Call audio", text, from: start, to: start + 0.4 * Double(SpeakerLeakageFilter.words(in: text).count))
+    }
+
+    private func line(_ source: String, _ text: String, from start: TimeInterval, to end: TimeInterval) -> TranscribedLine {
+        TranscribedLine(source: source, startTime: start, endTime: end, text: text)
     }
 
     private let spoken = "So I have been feeling really overwhelmed at work lately."
@@ -74,12 +79,42 @@ final class SpeakerLeakageFilterTests: XCTestCase {
         XCTAssertEqual(result, [line])
     }
 
-    func testTimeWindowBoundaryIsInclusive() {
-        let text = "so I have been feeling really overwhelmed at work lately"
-        let atEdge = SpeakerLeakageFilter.dropLeakedLines(mic: [mic(text, at: 15)], call: [call(spoken, at: 10)])
-        XCTAssertTrue(atEdge.isEmpty)
-        let pastEdge = SpeakerLeakageFilter.dropLeakedLines(mic: [mic(text, at: 15.1)], call: [call(spoken, at: 10)])
-        XCTAssertEqual(pastEdge.count, 1)
+    /// The call recording starts a moment after the mic's, so an echo can be
+    /// stamped later than its source.
+    func testEchoOnTracksThatStartedApartIsDropped() {
+        for offset in [0.0, 0.4, 0.8] {
+            let echo = mic("so I have been feeling really overwhelmed at work lately", at: 10 + offset)
+            XCTAssertTrue(SpeakerLeakageFilter.removeLeakage(mic: [echo], call: [call(spoken, at: 10)]).isEmpty, "\(offset) s apart")
+        }
+    }
+
+    // MARK: - Taking turns with the same words
+
+    func testTheTherapistRepeatingTheClientBackIsKept() {
+        let turns: [(client: TranscribedLine, therapist: TranscribedLine)] = [
+            (line("Call audio", "He said it was my fault.", from: 10, to: 12),
+             line("You", "He said it was your fault?", from: 12.8, to: 14.5)),
+            (line("Call audio", "I don't want to be here anymore.", from: 10, to: 12.5),
+             line("You", "You don't want to be here anymore?", from: 13.2, to: 15)),
+            // Answered at once, so the two segments touch.
+            (line("Call audio", "I don't want to be here anymore.", from: 10, to: 12.9),
+             line("You", "You don't want to be here anymore?", from: 12.7, to: 15)),
+        ]
+        for turn in turns {
+            XCTAssertEqual(SpeakerLeakageFilter.removeLeakage(mic: [turn.therapist], call: [turn.client]), [turn.therapist])
+        }
+    }
+
+    func testTheClientRepeatingTheTherapistKeepsBoth() {
+        let turns: [(therapist: TranscribedLine, client: TranscribedLine)] = [
+            (line("You", "Do you feel safe at home?", from: 20, to: 22),
+             line("Call audio", "Do I feel safe at home? No.", from: 22.6, to: 24)),
+            (line("You", "I am safe right now.", from: 40, to: 42),
+             line("Call audio", "I am safe right now.", from: 42.5, to: 44)),
+        ]
+        for turn in turns {
+            XCTAssertEqual(SpeakerLeakageFilter.removeLeakage(mic: [turn.therapist], call: [turn.client]), [turn.therapist])
+        }
     }
 
     func testNoCallLinesLeavesMicUntouched() {
@@ -106,8 +141,8 @@ final class SpeakerLeakageFilterTests: XCTestCase {
         let result = SpeakerLeakageFilter.dropLeakedLines(
             mic: [mic("so I have been feeling really overwhelmed at work lately and I cannot sleep", at: 10)],
             call: [
-                call("So I have been feeling really overwhelmed", at: 9),
-                call("at work lately and I cannot sleep.", at: 13),
+                call("So I have been feeling really overwhelmed", at: 9.8),
+                call("at work lately and I cannot sleep.", at: 12.8),
             ]
         )
         XCTAssertTrue(result.isEmpty)
@@ -123,22 +158,22 @@ final class SpeakerLeakageFilterTests: XCTestCase {
     /// few words ("ECMA 335" / "ECMA335", "12" / "12th", an extra "Well").
     func testRealSpeakerBleedIsDroppedAndTherapistSpeechOverItIsKept() {
         let callLines = [
-            call("binaries you can get your hands on. We're talking stripped-elf, PE and mako executables, JVM bytecode with obfuscated constant pools,", at: 15),
-            call("ECMA335-compliant .NET assemblies, bare-metal firmware with architecture-specific instruction", at: 22),
-            call("sets, and even OCI container layers entangled in declarative infrastructure manifests.", at: 28),
-            call("It is October 12th, 2026, and you're watching The Code Report.", at: 45),
-            call("So is it really true that one person plus Claude made the entire Adobe suite obsolete", at: 48),
-            call("overnight? On the surface, yes, as you can see on the website, you can download a Rust-based version", at: 53),
+            line("Call audio", "binaries you can get your hands on. We're talking stripped-elf, PE and mako executables, JVM bytecode with obfuscated constant pools,", from: 15, to: 22),
+            line("Call audio", "ECMA335-compliant .NET assemblies, bare-metal firmware with architecture-specific instruction", from: 22, to: 28),
+            line("Call audio", "sets, and even OCI container layers entangled in declarative infrastructure manifests.", from: 28, to: 33),
+            line("Call audio", "It is October 12th, 2026, and you're watching The Code Report.", from: 45, to: 48),
+            line("Call audio", "So is it really true that one person plus Claude made the entire Adobe suite obsolete", from: 48, to: 53),
+            line("Call audio", "overnight? On the surface, yes, as you can see on the website, you can download a Rust-based version", from: 53, to: 58),
         ]
-        let therapist = mic("Sorry to interrupt, can you tell me more about that", at: 25)
+        let therapist = line("You", "Sorry to interrupt, can you tell me more about that", from: 25, to: 27)
         let result = SpeakerLeakageFilter.dropLeakedLines(
             mic: [
-                mic("PE and Mako executables, JVM bytecode with obfuscated constant pools, ECMA 335 compliant", at: 18),
-                mic(".NET assemblies, bare metal firmware with architecture-specific instruction sets,", at: 24),
+                line("You", "PE and Mako executables, JVM bytecode with obfuscated constant pools, ECMA 335 compliant", from: 18, to: 24),
+                line("You", ".NET assemblies, bare metal firmware with architecture-specific instruction sets,", from: 24, to: 28),
                 therapist,
-                mic("and even OCI container layers entangled in declarative infrastructure manifests.", at: 28),
-                mic("It is October 12, 2026, and you're watching the code report. So is it really true that", at: 44),
-                mic("one person plus Claude made the entire Adobe suite obsolete overnight? Well, on the surface,", at: 50),
+                line("You", "and even OCI container layers entangled in declarative infrastructure manifests.", from: 28, to: 33),
+                line("You", "It is October 12, 2026, and you're watching the code report. So is it really true that", from: 44, to: 50),
+                line("You", "one person plus Claude made the entire Adobe suite obsolete overnight? Well, on the surface,", from: 50, to: 55),
             ],
             call: callLines
         )
@@ -146,10 +181,6 @@ final class SpeakerLeakageFilterTests: XCTestCase {
     }
 
     // MARK: - Echoes inside mixed lines
-
-    private func line(_ source: String, _ text: String, from start: TimeInterval, to end: TimeInterval) -> TranscribedLine {
-        TranscribedLine(source: source, startTime: start, endTime: end, text: text)
-    }
 
     func testEchoInsideAMixedLineIsCutAndTheTherapistsWordsKept() {
         let mixed = line("You", "Take your time. So I have been feeling really overwhelmed at work lately", from: 9, to: 14)
