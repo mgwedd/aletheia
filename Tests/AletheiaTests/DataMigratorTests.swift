@@ -435,6 +435,21 @@ final class DataMigratorTests: XCTestCase {
         try assertStillSealed([dir.appendingPathComponent("transcript.txt")])
     }
 
+    /// The top of a disk has system folders nobody can list.
+    func testAFolderThatIsNotAletheiasDoesNotStopTheDisable() throws {
+        try XCTSkipIf(getuid() == 0, "root can list any folder")
+        _ = try seedPlaintextFolder()
+        let manager = try encryptedFolder()
+        let foreign = root.appendingPathComponent(".SystemFolder", isDirectory: true)
+        try FileManager.default.createDirectory(at: foreign, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: foreign.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: foreign.path) }
+
+        XCTAssertEqual(DataMigrator.scanForSealedItems(root: root).uncheckedElsewhere, [".SystemFolder"])
+        try manager.disable()
+        XCTAssertEqual(manager.state, .disabled)
+    }
+
     func testDisableIsRefusedWhileARecordingOrTranscriptionRuns() throws {
         let (patient, session, _) = try seedPlaintextFolder()
         let manager = try encryptedFolder()

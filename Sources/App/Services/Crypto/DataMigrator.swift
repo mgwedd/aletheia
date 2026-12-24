@@ -181,21 +181,12 @@ enum DataMigrator {
     struct SealedScan {
         /// Files, and the database, that hold something sealed.
         var sealed: [String] = []
-        /// Folders and files that couldn't be read, so may hold something sealed.
+        /// Aletheia's own folders, and files, that couldn't be read, so may hold
+        /// something sealed.
         var unchecked: [String] = []
-
-        /// `unchecked`, without folders that aren't Aletheia's (the system's own
+        /// Folders that aren't Aletheia's and couldn't be listed (the system's own
         /// hidden ones, say, when the data folder is the top of a disk).
-        var uncheckedRecords: [String] {
-            let own: Set<String> = [
-                "Patients", BackupLayout.rootName,
-                BackupLayout.legacyMigrationsFolderName, BackupLayout.legacySnapshotsFolderName,
-            ]
-            return unchecked.filter { path in
-                let parts = path.split(separator: "/")
-                return parts.count <= 1 || own.contains(String(parts[0]))
-            }
-        }
+        var uncheckedElsewhere: [String] = []
     }
 
     /// Looks through every file under `root`, not only the ones the pass knows,
@@ -230,7 +221,19 @@ enum DataMigrator {
                 scan.unchecked.append(label(url, in: base))
             }
         }
-        scan.unchecked += unlisted.map { label($0, in: base) }
+        let own: Set<String> = [
+            "Patients", BackupLayout.rootName,
+            BackupLayout.legacyMigrationsFolderName, BackupLayout.legacySnapshotsFolderName,
+        ]
+        for folder in unlisted {
+            // The data folder itself has no path inside it, and counts as Aletheia's.
+            let top = path(of: folder, in: base)?.split(separator: "/").first.map(String.init)
+            if let top, !own.contains(top) {
+                scan.uncheckedElsewhere.append(label(folder, in: base))
+            } else {
+                scan.unchecked.append(label(folder, in: base))
+            }
+        }
 
         let dbURL = CommentStore.databaseURL(root: base)
         if fm.fileExists(atPath: dbURL.path) {
@@ -329,9 +332,13 @@ enum DataMigrator {
 
     /// `url` as a path inside `root`, or its name when it isn't under it.
     private static func label(_ url: URL, in root: URL) -> String {
+        path(of: url, in: root) ?? url.lastPathComponent
+    }
+
+    private static func path(of url: URL, in root: URL) -> String? {
         let base = root.standardizedFileURL.path + "/"
-        let path = url.standardizedFileURL.path
-        return path.hasPrefix(base) ? String(path.dropFirst(base.count)) : url.lastPathComponent
+        let full = url.standardizedFileURL.path
+        return full.hasPrefix(base) ? String(full.dropFirst(base.count)) : nil
     }
 
     private static func convert(_ item: Item, from: FileProtector, to: FileProtector) throws {

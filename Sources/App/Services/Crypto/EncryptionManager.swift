@@ -171,7 +171,7 @@ final class EncryptionManager: ObservableObject {
               !Keystore.exists(at: root),
               !FileManager.default.fileExists(atPath: markerURL(root).path) else { return }
         let scan = DataMigrator.scanForSealedItems(root: root)
-        guard scan.sealed.isEmpty, scan.unchecked.isEmpty else { return }
+        guard scan.sealed.isEmpty, scan.unchecked.isEmpty, scan.uncheckedElsewhere.isEmpty else { return }
         defaults.removeObject(forKey: markerDefaultsKey(root))
         defaults.removeObject(forKey: sealCheckedDefaultsKey(root))
     }
@@ -367,7 +367,7 @@ final class EncryptionManager: ObservableObject {
             // Revoked before the last look, so nothing can be sealed behind it.
             dek = nil
             let scan = DataMigrator.scanForSealedItems(root: root)
-            let left = scan.sealed + scan.uncheckedRecords
+            let left = scan.sealed + scan.unchecked
             guard left.isEmpty else { throw ManagerError.decryptionIncomplete(left) }
             try clearMarker(at: root) // before the keystore goes, so a half-finished disable never looks like a lost keystore
             try FileManager.default.removeItem(at: root.appendingPathComponent(Keystore.fileName))
