@@ -10,6 +10,13 @@ final class DataFolderAvailabilityTests: XCTestCase {
         func clear() {}
     }
 
+    /// Counts the times the names in Spotlight were taken out.
+    private final class CountingSpotlight: SpotlightIndexing {
+        private(set) var emptied = 0
+        func replaceIndex(with entries: [SpotlightEntry]) { if entries.isEmpty { emptied += 1 } }
+        func clear() { emptied += 1 }
+    }
+
     private final class MemoryDeviceKeys: DeviceKeyStoring {
         private var keys: [String: SymmetricKey] = [:]
         func save(_ key: SymmetricKey, for id: String) throws { keys[id] = key }
@@ -41,12 +48,12 @@ final class DataFolderAvailabilityTests: XCTestCase {
             makeBookmark: { _ in Data() })
     }
 
-    private func makeModel(_ settings: AppSettings) -> AppModel {
+    private func makeModel(_ settings: AppSettings, spotlight: SpotlightIndexing = NoopSpotlight()) -> AppModel {
         AppModel(
             settings: settings,
             encryption: EncryptionManager(
                 dataRootProvider: { settings.dataRootURL }, deviceKeys: MemoryDeviceKeys(), defaults: defaults),
-            spotlightIndexer: NoopSpotlight())
+            spotlightIndexer: spotlight)
     }
 
     // MARK: - A folder that can't be reached
@@ -110,7 +117,8 @@ final class DataFolderAvailabilityTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let settings = AppSettings(defaults: defaults)
         settings.dataRootURL = folder
-        let model = makeModel(settings)
+        let spotlight = CountingSpotlight()
+        let model = makeModel(settings, spotlight: spotlight)
         _ = try model.encryption.enable(passphrase: "correct horse battery", iterations: 100_000)
         _ = try XCTUnwrap(model.store).createPatient(name: "Test Patient")
         model.refreshPatients()
@@ -120,9 +128,11 @@ final class DataFolderAvailabilityTests: XCTestCase {
         // As on a Mac: an app can't make a folder where a disk was.
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: disk.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: disk.path) }
+        let emptiedBefore = spotlight.emptied
         model.encryption.lock()
 
         XCTAssertTrue(model.patients.isEmpty)
+        XCTAssertGreaterThan(spotlight.emptied, emptiedBefore, "nor in Spotlight")
         XCTAssertEqual(model.encryption.state, .keystoreMissing)
         XCTAssertEqual(DataFolderUnavailable.keystoreCover(folderIsThere: false).title, DataFolderUnavailable.title)
         XCTAssertEqual(DataFolderUnavailable.keystoreCover(folderIsThere: true).title, "The encryption keystore is missing")

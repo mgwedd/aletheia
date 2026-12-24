@@ -185,10 +185,16 @@ enum UnsavedCommentDrafts {
         return kept.draft
     }
 
-    /// Another format with a remembered comment for the session, when `format` has none.
-    static func otherFormat(than format: ProgressNoteFormat, for sessionID: UUID) -> ProgressNoteFormat? {
+    /// Another format with a remembered comment for the session that can come back
+    /// (`note` gives each format's note as it is now), when `format` has none.
+    static func otherFormat(
+        than format: ProgressNoteFormat, for sessionID: UUID, note: (ProgressNoteFormat) -> String
+    ) -> ProgressNoteFormat? {
         guard drafts[Key(sessionID: sessionID, format: format)] == nil else { return nil }
-        return ProgressNoteFormat.allCases.first { drafts[Key(sessionID: sessionID, format: $0)] != nil }
+        return ProgressNoteFormat.allCases.first { other in
+            guard let kept = drafts[Key(sessionID: sessionID, format: other)] else { return false }
+            return kept.textDigest == digest(of: note(other))
+        }
     }
 
     #if DEBUG

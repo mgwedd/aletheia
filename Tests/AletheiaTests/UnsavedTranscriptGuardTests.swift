@@ -106,9 +106,13 @@ final class UnsavedTranscriptGuardTests: XCTestCase {
         let id = UUID()
         let typed = UnsavedCommentDrafts.Draft(quote: "calm", start: nil, body: "check")
         UnsavedCommentDrafts.stash(typed, for: id, format: .soap, on: "S: calm")
-        XCTAssertEqual(UnsavedCommentDrafts.otherFormat(than: .dap, for: id), .soap)
-        XCTAssertNil(UnsavedCommentDrafts.otherFormat(than: .soap, for: id))
-        XCTAssertNil(UnsavedCommentDrafts.otherFormat(than: .dap, for: UUID()))
+        let notes: (ProgressNoteFormat) -> String = { $0 == .soap ? "S: calm" : "" }
+        XCTAssertEqual(UnsavedCommentDrafts.otherFormat(than: .dap, for: id, note: notes), .soap)
+        XCTAssertNil(UnsavedCommentDrafts.otherFormat(than: .soap, for: id, note: notes))
+        XCTAssertNil(UnsavedCommentDrafts.otherFormat(than: .dap, for: UUID(), note: notes))
+        XCTAssertNil(
+            UnsavedCommentDrafts.otherFormat(than: .dap, for: id, note: { _ in "S: written again" }),
+            "it can't come back over that note, so the session opens on its usual format")
         XCTAssertEqual(UnsavedCommentDrafts.take(for: id, format: .soap, on: "S: calm"), typed)
     }
 
@@ -142,6 +146,16 @@ final class UnsavedTranscriptGuardTests: XCTestCase {
         let loading = try XCTUnwrap(view.components(separatedBy: "private func load() {").dropFirst().first)
         XCTAssertTrue(loading.contains("restoreTypedComment()"))
         XCTAssertTrue(loading.contains("restoreTypedNoteComment()"))
+        // The format picker, "Open Note" and a changed comment all reload the note's comments.
+        let reloading = try XCTUnwrap(
+            view.components(separatedBy: "private func reloadNoteComments() {").dropFirst().first?
+                .components(separatedBy: "\n    }\n").first)
+        let kept = try XCTUnwrap(reloading.range(of: "keepTypedNoteComment()"))
+        let closed = try XCTUnwrap(reloading.range(of: "showNoteComposer = false"))
+        let restored = try XCTUnwrap(reloading.range(of: "restoreTypedNoteComment()"))
+        XCTAssertTrue(kept.lowerBound < closed.lowerBound && closed.lowerBound < restored.lowerBound)
+        XCTAssertTrue(
+            view.contains("showNoteComposer = false\n        reloadNoteComments()"), "a saved comment isn't kept as a typed one")
         XCTAssertTrue(leaving.contains("detach(owner: guardOwner)"))
         XCTAssertTrue(view.contains("if note.hasUnsavedEdit { edits.insert(.note) }"))
         XCTAssertTrue(view.contains("help: \"Save your edits to the note\""), "Command-S saves the note")
