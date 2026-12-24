@@ -193,7 +193,7 @@ extension When {
 
     func unlock(_ locked: LockedApp) async { await locked.lock.unlock() }
 
-    /// Searches while the app is locked, as far as the search itself can tell.
+    /// Runs the app's search while it is locked, as a query left in the box does.
     func searchWhileLocked(for text: String) throws -> LockedSearch {
         LockedSearch(matches: try XCTUnwrap(app.appModel.store).globalSearch(query: text).total)
     }
@@ -280,7 +280,8 @@ private struct AlwaysUnlocks: UnlockAuthenticator {
     func saysNoResults() {
         expectEqual(subject.hits.count, 0, "number of results")
         expectEqual(
-            GlobalSearchRow.emptyMessage(query: subject.query, results: subject.results),
+            GlobalSearchRow.emptyMessage(
+                query: subject.query, results: subject.results, isSearching: subject.model.isSearching),
             Copy.noResults(for: subject.query), "what the results say")
     }
 

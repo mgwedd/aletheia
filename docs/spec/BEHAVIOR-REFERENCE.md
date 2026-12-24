@@ -1502,7 +1502,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SearchHomeView.swift, Sources/App/Services/Search/GlobalSearchModel.swift` · `qa: SEARCH-02`
 - **SRC-007** When a query is present, results show over the detail pane, and when it is cleared the previous screen returns.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchResultsView.swift, Sources/App/Views/SearchHomeView.swift` · `qa: SEARCH-02`
-- **SRC-008** When the therapist types in the sidebar or home search field, the search runs after a brief pause once typing stops, off the main thread, and a newer query cancels the older one.
+- **SRC-008** When the therapist types in the sidebar or home search field, the search runs after a brief pause once typing stops, off the main thread, and a newer query cancels the older one; until it finishes, "Searching…" shows where there are no results to list.
   `surface: background` · `evidence: Sources/App/Services/Search/GlobalSearchModel.swift, Sources/App/Views/RootView.swift` · `qa: SEARCH-02`
 - **SRC-009** When results are shown, they are grouped as Patients, Sessions, Psychotherapy notes, Progress notes, Comments and Transcripts, in that order, with empty groups left out and each group's match count in a chip beside its heading.
   `surface: ui` · `evidence: Sources/App/Models/SearchHit.swift, Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-03`
@@ -1514,7 +1514,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Search/GlobalSearchEngine.swift` · `qa: SEARCH-03`
 - **SRC-013** When the therapist presses the up or down arrow in the search field, the selection moves through the results and the list scrolls to keep it visible.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchField.swift, Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-05`
-- **SRC-014** When the therapist presses Return with a result selected, that result opens; on a "Show more" row it reveals more results instead.
+- **SRC-014** When the therapist presses Return with a result selected, that result opens; on a "Show more" row it reveals more results instead; while the results are still those of an earlier query, Return does nothing.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchField.swift, Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-05`
 - **SRC-015** When the therapist clicks a result, it is selected and opened.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-05`
@@ -1522,7 +1522,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchField.swift` · `qa: SEARCH-05`
 - **SRC-017** When a query is present, an x button labelled "Clear search" appears in the field and clears the query.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchField.swift` · `qa: SEARCH-05`
-- **SRC-018** When nothing matches, the results show "No results for “query”", or "No results yet for “query”" while the index is still incomplete, instead of an empty list.
+- **SRC-018** When nothing matches, the results show "No results for “query”", or "No results yet for “query”" while the index is still incomplete, instead of an empty list, and only once the search for that query has finished.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-08`
 - **SRC-019** When results change, VoiceOver is told the number of results and groups, and whether they may be incomplete, once per change.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchResultsView.swift, Sources/App/Services/Search/GlobalSearchModel.swift` · `qa: SEARCH-08`
@@ -1560,7 +1560,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/TextSearch.swift` · `qa: SEARCH-10`
 - **SRC-036** When the index is still being checked or built, or a transcript has changed since it was indexed, a line above the results says "Checking the search index; results may be incomplete." or "Indexing N sessions; results may be incomplete." ("Indexing 1 session" for one).
   `surface: ui` · `evidence: Sources/App/Services/Search/GlobalSearch.swift, Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-09`
-- **SRC-037** When sessions finish indexing, an open search runs again by itself and its results fill in and the indexing count counts down.
+- **SRC-037** When sessions finish indexing, an open search runs again by itself, at most about once a second and without interrupting a search in progress, and its results fill in and the indexing count counts down.
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndexSweep.swift, Sources/App/Views/RootView.swift` · `qa: SEARCH-09`
 - **SRC-038** When the app launches, unlocks, the data folder changes or the index starts over, a background sweep indexes sessions whose transcripts are new or changed, stale ones first and newest first.
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndexSweep.swift, Sources/App/Services/AppModel.swift` · `qa: SEARCH-09`

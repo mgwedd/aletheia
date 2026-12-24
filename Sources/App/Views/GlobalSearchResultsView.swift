@@ -60,7 +60,7 @@ struct GlobalSearchResultsView: View {
     }
 
     private var emptyMessage: some View {
-        Text(GlobalSearchRow.emptyMessage(query: model.query, results: model.results))
+        Text(GlobalSearchRow.emptyMessage(query: model.query, results: model.results, isSearching: model.isSearching))
             .font(Theme.Typography.body)
             .foregroundStyle(Theme.muted.color)
             .multilineTextAlignment(.center)
@@ -142,6 +142,7 @@ struct GlobalSearchResultsView: View {
     private var summary: String {
         let total = model.results.total
         guard total > 0 else { return "" }
+        if model.isSearching { return GlobalSearchRow.searchingMessage }   // the rows are an earlier query's
         return total == 1 ? "1 result" : "\(total) results"
     }
 
