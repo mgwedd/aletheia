@@ -100,7 +100,15 @@ final class AppModel: ObservableObject {
     /// The protector the stores are currently using — for callers that seal or
     /// open PHI outside the stores (the recorder's audio; transcription's
     /// decrypt-to-temp).
-    var currentProtector: FileProtector { encryption.protector }
+    var currentProtector: FileProtector {
+        isFolderFromNewerApp ? encryption.protector.readOnly : encryption.protector
+    }
+
+    /// The data folder was written by a newer Aletheia: this one only reads it.
+    private var isFolderFromNewerApp: Bool {
+        if case .needsNewerApp? = store?.schemaCompatibility { return true }
+        return false
+    }
 
     /// Whether at-rest encryption is set up (a keystore exists on disk),
     /// regardless of whether it's currently unlocked. Audio retention is gated on
@@ -191,19 +199,25 @@ final class AppModel: ObservableObject {
         newStore.finishInterruptedDeletions()
         store = newStore
         startSearchSync()
-        if case let .needsNewerApp(dataVersion, appVersion) = newStore.schemaCompatibility {
-            schemaWarning = """
-            This folder's data was created by a newer version of Aletheia \
-            (data format v\(dataVersion); this copy understands v\(appVersion)). \
-            Please update Aletheia before adding or changing anything here, \
-            so none of your notes are lost.
-            """
+        if let warning = newerFolderWarning {
+            schemaWarning = warning
         } else if case .migrationFailed = newStore.schemaCompatibility {
             schemaWarning = "The patient folder upgrade could not finish. The original records and migration backup were kept. Resolve the folder issue and reopen Aletheia before editing records."
         } else {
             schemaWarning = nil
         }
         refreshPatients()
+    }
+
+    /// What the "Update Aletheia" alert says; nil unless a newer version wrote the folder.
+    private var newerFolderWarning: String? {
+        guard case let .needsNewerApp(dataVersion, appVersion)? = store?.schemaCompatibility else { return nil }
+        return """
+        This folder's data was created by a newer version of Aletheia \
+        (data format v\(dataVersion); this copy understands v\(appVersion)). \
+        Please update Aletheia before adding or changing anything here, \
+        so none of your notes are lost.
+        """
     }
 
     /// Brings the index up to date in the background (launch, unlock, folder change, the index starting
@@ -553,9 +567,15 @@ final class AppModel: ObservableObject {
     }
 
     /// The gate for creating a patient, starting a session or starting a
-    /// recording. False (with `fileVaultNotice` set) only when the disk is known
-    /// to be unencrypted; an unknown state proceeds, warning once per launch.
+    /// recording. False only when the disk is known to be unencrypted (with
+    /// `fileVaultNotice` set) or a newer version wrote the folder (the "Update
+    /// Aletheia" alert is shown again); an unknown disk state proceeds, warning
+    /// once per launch.
     func authorizeNewPHI() -> Bool {
+        if let warning = newerFolderWarning {
+            schemaWarning = warning
+            return false
+        }
         refreshDiskEncryption()
         if !PHIEntryGate.allowsNewPHI(diskEncrypted: diskEncrypted) {
             fileVaultNotice = .blocked

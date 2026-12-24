@@ -159,9 +159,14 @@ final class Store {
     init(root: URL, protector: FileProtector = .passthrough, commentStore: CommentStore? = nil, openDatabaseIfMissing: Bool = true, searchIndex: SearchIndex? = nil) {
         self.root = root
         self.searchIndex = searchIndex
-        self.protector = protector
         self.commentStore = commentStore ?? (openDatabaseIfMissing ? CommentStore(root: root, protector: protector) : nil)
-        self.schemaCompatibility = Store.reconcileSchema(at: root, protector: protector)
+        let compatibility = Store.reconcileSchema(at: root, protector: protector)
+        self.schemaCompatibility = compatibility
+        if case .needsNewerApp = compatibility {
+            self.protector = protector.readOnly
+        } else {
+            self.protector = protector
+        }
         self.commentStore?.onRecordDecodeFailure = { [weak self] in
             guard let self else { return }
             self.recordStoredDamage(folder: root, file: "Aletheia.sqlite", reason: .undecodable)
@@ -236,6 +241,18 @@ final class Store {
         if let data = try? encoder.encode(meta) {
             try? SecureFS.write(data, to: url)
         }
+    }
+
+    /// Whether a newer version of Aletheia wrote this folder. This one shows what is
+    /// in it and changes nothing: `protector` refuses every write, and what doesn't
+    /// go through it calls `requireNotFromNewerApp`.
+    private var isFromNewerApp: Bool {
+        if case .needsNewerApp = schemaCompatibility { return true }
+        return false
+    }
+
+    private func requireNotFromNewerApp() throws {
+        if isFromNewerApp { throw FileProtector.ProtectorError.folderNeedsNewerApp }
     }
 
     private var patientsDir: URL { root.appendingPathComponent("Patients", isDirectory: true) }
@@ -332,6 +349,7 @@ final class Store {
     }
 
     func createPatient(name: String) throws -> Patient {
+        try requireNotFromNewerApp()
         guard schemaCompatibility != .migrationFailed else { throw StoreError.patientFolderMigrationIncomplete }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw StoreError.blankPatientName }
         try SecureFS.createDirectory(at: patientsDir)
@@ -347,6 +365,7 @@ final class Store {
     }
 
     func save(_ patient: Patient) throws {
+        try requireNotFromNewerApp()
         guard schemaCompatibility != .migrationFailed else { throw StoreError.patientFolderMigrationIncomplete }
         let data = try JSONEncoder.aletheia.encode(patient)
         try SecureFS.createDirectory(at: patientDir(for: patient))
@@ -413,6 +432,7 @@ final class Store {
         Store.deletionLock.lock()
         defer { Store.deletionLock.unlock() }
         guard !protector.isLocked else { throw FileProtector.ProtectorError.locked }
+        try requireNotFromNewerApp()
         let dir = try recordedFolder(of: patient)
         // Without the database the patient's notes, comments and chats would stay in it for good.
         guard let commentStore else { throw PatientDeletionError.databaseUnavailable }
@@ -670,6 +690,7 @@ final class Store {
     }
 
     func createSession(for patient: Patient, on date: Date = Date()) throws -> SessionRecord {
+        try requireNotFromNewerApp()
         let dir = patientDir(for: patient)
         let dayString = dateFolderFormatter.string(from: date)
         // Build the folder, identity file included, under a hidden name and then
@@ -753,6 +774,7 @@ final class Store {
     }
 
     private func writeSessionMetadata(_ meta: SessionMetadata, to url: URL) throws {
+        try requireNotFromNewerApp()
         let data = try JSONEncoder.aletheia.encode(meta)
         try SecureFS.write(data, to: url)
     }
@@ -833,6 +855,7 @@ final class Store {
     /// Clearing up after a transcription passes `includingStaged: false`: audio
     /// still in the staging folder hasn't been in any transcript.
     func deleteRecordings(for patient: Patient, session: SessionRecord, includingStaged: Bool = true) throws {
+        try requireNotFromNewerApp()
         var failed = false
         var removed = false
         for url in [micRecordingURL(for: patient, session: session), callRecordingURL(for: patient, session: session)] {
@@ -1485,6 +1508,7 @@ final class Store {
     /// The note text at that moment is kept as the previous version first, then
     /// the signature record is removed, and the activity log records it.
     func reopenSignedNote(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws {
+        try requireNotFromNewerApp()
         guard try signatureRecord(for: patient, session: session, format: format) != nil else { return }
         let url = sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: format))
         let current: String?
@@ -1574,7 +1598,7 @@ final class Store {
     /// interrupted run re-imports rather than losing anything (the upsert is keyed
     /// by session key). An empty `chat.json` is just retired.
     private func migrateLegacySessionChat(for patient: Patient, session: SessionRecord) {
-        guard let commentStore else { return }
+        guard let commentStore, !isFromNewerApp else { return }
         let legacyFile = sessionDir(for: patient, session: session).appendingPathComponent("chat.json")
         guard fileManager.fileExists(atPath: legacyFile.path) else { return }
         guard let legacy = loadChat(at: legacyFile) else { return }
@@ -1665,7 +1689,7 @@ final class Store {
     /// content is safely written to the DB, so an interrupted run re-imports
     /// rather than losing anything (the DB upsert is keyed by thread id).
     private func migrateLegacyChatThreads(for patient: Patient) {
-        guard let commentStore else { return }
+        guard let commentStore, !isFromNewerApp else { return }
         let threadsDir = chatThreadsDir(for: patient)
         let legacyChatFile = patientDir(for: patient).appendingPathComponent("patient_chat.json")
         let hasThreadFiles = fileManager.fileExists(atPath: threadsDir.path)

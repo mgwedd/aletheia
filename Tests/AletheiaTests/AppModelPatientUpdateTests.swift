@@ -159,6 +159,23 @@ final class AppModelPatientUpdateTests: XCTestCase {
         XCTAssertEqual(deleteEvent?.subjectID, created.id.uuidString)
         XCTAssertEqual(deleteEvent?.detail, "patient")
     }
+
+    func testAFolderFromANewerVersionAsksForTheUpdateAgainInsteadOfAddingRecords() throws {
+        let existing = try XCTUnwrap(appModel.addPatient(name: "Jane Doe"))
+        let stamp = StoreMetadata(schemaVersion: DataSchema.currentVersion + 1, lastWrittenBy: "test")
+        try JSONEncoder().encode(stamp).write(to: tempRoot.appendingPathComponent(DataSchema.metadataFileName))
+        appModel.rebuildStore()
+        XCTAssertNotNil(appModel.schemaWarning)
+        XCTAssertTrue(appModel.currentProtector.isReadOnly)
+
+        appModel.schemaWarning = nil
+        XCTAssertNil(appModel.addPatient(name: "John Roe"))
+        XCTAssertNotNil(appModel.schemaWarning)
+        appModel.schemaWarning = nil
+        XCTAssertNil(try appModel.pressNewSession(for: existing))
+        XCTAssertNotNil(appModel.schemaWarning)
+        XCTAssertEqual(appModel.patients.map(\.name), ["Jane Doe"], "what is there still shows")
+    }
 }
 
 final class BlankPatientNameTests: XCTestCase {

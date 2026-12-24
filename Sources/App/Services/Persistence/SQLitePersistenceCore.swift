@@ -23,6 +23,8 @@ final class SQLitePersistenceCore: PersistenceCore {
     /// beside it before a schema upgrade transforms the data.
     private let url: URL
     private let migrations: [SchemaMigrator.Migration]
+    /// The database is only read: every write fails, and the schema stays as it is.
+    private let readOnly: Bool
 
     // SQLite needs to know whether a bound value outlives the call; TRANSIENT
     // tells it to copy, which is always safe here.
@@ -44,18 +46,24 @@ final class SQLitePersistenceCore: PersistenceCore {
     ///
     /// `migrations` is the schema history to apply; it is only ever anything but
     /// the shipped list in tests, which need a step that fails.
-    init(opening url: URL, migrations: [SchemaMigrator.Migration] = SchemaMigrator.migrations) throws {
+    ///
+    /// `readOnly` is for a data folder a newer version wrote: an existing database
+    /// is opened for reading, and nothing is created, upgraded or written.
+    init(
+        opening url: URL, migrations: [SchemaMigrator.Migration] = SchemaMigrator.migrations, readOnly: Bool = false
+    ) throws {
         self.url = url
         self.migrations = migrations
+        self.readOnly = readOnly
+        if readOnly, !FileManager.default.fileExists(atPath: url.path) { throw Self.newerFolderFailure }
         do {
             try SecureFS.createDirectory(at: url.deletingLastPathComponent())
         } catch {
             throw DatabaseOpenFailure(kind: .cannotOpen, reason: "The data folder couldn't be created.")
         }
         var handle: OpaquePointer?
-        let openCode = sqlite3_open_v2(url.path, &handle,
-                                       SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
-                                       nil)
+        let create = readOnly ? 0 : SQLITE_OPEN_CREATE
+        let openCode = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE | create | SQLITE_OPEN_FULLMUTEX, nil)
         guard openCode == SQLITE_OK else {
             // SQLite may hand back a handle even when the open fails; it must
             // still be closed.
@@ -74,6 +82,7 @@ final class SQLitePersistenceCore: PersistenceCore {
         // adapter-sealed when encryption is on, but a defence in depth for the
         // plaintext (`.passthrough`) case costs nothing here.
         _ = exec("PRAGMA secure_delete = ON;")
+        if readOnly { _ = exec("PRAGMA query_only = ON;") }
         if let failure = migrateSchema() {
             sqlite3_close(db)
             db = nil
@@ -82,6 +91,11 @@ final class SQLitePersistenceCore: PersistenceCore {
     }
 
     deinit { sqlite3_close(db) }
+
+    /// The data folder was written by a newer version, and its database can't be
+    /// used as it is.
+    private static let newerFolderFailure = DatabaseOpenFailure(
+        kind: .schemaNewerThanApp, reason: "The data folder was written by a newer version of Aletheia.")
 
     // MARK: - Schema
 
@@ -113,6 +127,8 @@ final class SQLitePersistenceCore: PersistenceCore {
                 dataVersion: dataVersion,
                 appVersion: appVersion
             )
+        case .migrate where readOnly:
+            return Self.newerFolderFailure
         case .migrate(let steps, let target):
             // Never transform existing data without a recoverable pre-image.
             // For a database that already holds data (current > 0), snapshot it
@@ -426,7 +442,7 @@ final class SQLitePersistenceCore: PersistenceCore {
             rows.append(row(stmt))
             code = sqlite3_step(stmt)
         }
-        return result
+        return (rows, code == SQLITE_DONE ? nil : currentFailure(fallback: .unknown))
     }
 
     /// Builds a `PersistedRecord` from the 7-column projection used by every read.

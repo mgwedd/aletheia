@@ -127,15 +127,17 @@ final class CommentStore {
     }
 
     /// Opens the database in `root`, or throws a `DatabaseOpenFailure` (newer
-    /// schema, refused/failed migration, corrupt or locked file, …).
+    /// schema, refused/failed migration, corrupt or locked file, …). In a folder a
+    /// newer version wrote it is only read: every save returns false.
     init(opening root: URL, protector: FileProtector = .passthrough) throws {
-        let core = try SQLitePersistenceCore(opening: Self.databaseURL(root: root))
+        let readOnly = DataSchema.isFromNewerApp(root: root)
+        let core = try SQLitePersistenceCore(opening: Self.databaseURL(root: root), readOnly: readOnly)
         self.root = root
         self.core = core
         self.protector = protector
         self.annotations = AnnotationRepository(core: core, protector: protector)
         self.chats = ChatRepository(core: core, protector: protector)
-        annotations.migrateLegacyNotes()
+        if !readOnly { annotations.migrateLegacyNotes() }
     }
 
     // MARK: - Comments

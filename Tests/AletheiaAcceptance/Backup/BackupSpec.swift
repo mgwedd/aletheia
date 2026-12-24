@@ -49,6 +49,11 @@ final class BackupSpec: AcceptanceCase {
 
         then(opened).askedForANewerApp()
         then(opened).leftFilesUntouched()
+
+        let after = when.closeTheAlertAndAddRecords(to: opened, sessionFor: jane)
+        then(after).askedForANewerApp()
+        then(after).leftFilesUntouched()
+        then(after).addedNoFiles()
     }
 
     func test_BACKUP_07() async throws {

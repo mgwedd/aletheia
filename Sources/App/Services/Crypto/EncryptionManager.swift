@@ -195,7 +195,8 @@ final class EncryptionManager: ObservableObject {
     /// this Mac hasn't checked before.
     private func sealLeftovers(at root: URL) {
         let converting = (try? Data(contentsOf: markerURL(root))) == Self.convertingMark
-        guard dek != nil, converting || !defaults.bool(forKey: sealCheckedDefaultsKey(root)) else { return }
+        guard dek != nil, converting || !defaults.bool(forKey: sealCheckedDefaultsKey(root)),
+              !DataSchema.isFromNewerApp(root: root) else { return }
         guard DataMigrator.sealPlaintext(root: root, using: protector).isComplete else { return }
         noteEverythingSealed(at: root)
     }
@@ -321,6 +322,7 @@ final class EncryptionManager: ObservableObject {
         guard !Keystore.exists(at: root) else { throw ManagerError.alreadyEnabled }
         // A new key here would orphan whatever the lost keystore sealed.
         guard !markerPresent(at: root) else { throw ManagerError.keystoreMissing }
+        guard !DataSchema.isFromNewerApp(root: root) else { throw FileProtector.ProtectorError.folderNeedsNewerApp }
         guard PassphraseStrength.meetsRequirement(passphrase) else { throw ManagerError.passphraseTooShort }
         let (keystore, dek) = try Keystore.create(
             passphrase: passphrase, recoveryKey: recoveryKey, iterations: iterations
@@ -357,6 +359,7 @@ final class EncryptionManager: ObservableObject {
         guard let root = dataRoot, Keystore.exists(at: root) else { throw ManagerError.notEnabled }
         guard let key = dek else { throw ManagerError.locked }
         guard !isWritingInBackground() else { throw ManagerError.busy }
+        guard !DataSchema.isFromNewerApp(root: root) else { throw FileProtector.ProtectorError.folderNeedsNewerApp }
         let unreadable = DataMigrator.unreadableItems(root: root, using: protector)
         guard unreadable.isEmpty else { throw ManagerError.decryptionIncomplete(unreadable) }
         let rememberedID = Keystore.load(from: root)?.id
