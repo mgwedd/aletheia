@@ -365,7 +365,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/TranscriptCleaner.swift:77-98` · `qa: TRANSCRIBE-07`
 - **TRN-035** When the same speaker has consecutive lines within 3 seconds and no other-speaker line between them, they are merged into one line no longer than 45 seconds.
   `surface: background` · `evidence: Sources/App/Services/TranscriptCleaner.swift:159-186` · `qa: TRANSCRIBE-07`
-- **TRN-036** When transcribing, voice-activity detection skips non-speech stretches using the bundled detector with no download.
+- **TRN-036** When transcribing, voice-activity detection skips non-speech stretches using the bundled detector with no download. Speech as short as a tenth of a second is kept, with 0.2 seconds around it, and a line beside a skipped stretch is stamped where its words are spoken.
   `surface: background` · `evidence: Sources/WhisperEngine/WhisperEngine.swift:116-125` · `qa: BUILD-05`
 - **TRN-037** When transcribing, the language is English only, even if the multilingual Large v3 model is chosen.
   `surface: invariant` · `evidence: Sources/WhisperEngine/WhisperEngine.swift:86, Sources/App/Services/WhisperTranscriber.swift:131, Sources/App/Services/AppSettings.swift:17` · `qa: TRANSCRIBE-07`
