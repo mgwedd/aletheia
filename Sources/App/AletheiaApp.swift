@@ -140,6 +140,7 @@ struct AletheiaApp: App {
         let integrations = Integrations(settings: settings)
         #endif
         _integrations = StateObject(wrappedValue: integrations)
+        appModel.folderWillClose = { [weak integrations] in integrations?.chats.closeAll() }
         let license = LicenseState(settings: settings)
         _license = StateObject(wrappedValue: license)
         revocations = RevocationRefresher(settings: settings, license: license)

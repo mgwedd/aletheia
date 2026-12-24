@@ -104,9 +104,11 @@ struct SessionDetailView: View {
     /// `nil` where there is nothing to close back to.
     var onClose: (() -> Void)? = nil
 
+    /// `chats` hands back this session's chat if it is still being answered.
     init(
         patient: Patient,
         session: SessionRecord,
+        chats: RunningChats,
         onSessionUpdated: @escaping () -> Void = {},
         editGuard: UnsavedTranscriptGuard? = nil,
         initialTab: SessionTab = .transcript,
@@ -128,6 +130,7 @@ struct SessionDetailView: View {
         self.initialShowingMyNotes = initialShowingMyNotes
         self.navigationToken = navigationToken
         self.onClose = onClose
+        self._chat = StateObject(wrappedValue: chats.chat(session: session.id))
         self._selectedTab = State(initialValue: initialTab)
         self._showingMyNotes = State(initialValue: initialShowingMyNotes)
         self._focusedCommentID = State(initialValue: initialFocusedCommentID)
@@ -147,7 +150,7 @@ struct SessionDetailView: View {
     /// comments: what notes and answers are written from.
     @StateObject private var material = SessionInputs()
     @StateObject private var note = SessionNoteModel()
-    @StateObject private var chat = SessionChatModel()
+    @StateObject private var chat: SessionChatModel
     /// The transcript as saved on disk. Generated notes, chat and staleness all
     /// key off this, never off the draft.
     private var transcriptText: String {

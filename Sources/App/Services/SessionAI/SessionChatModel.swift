@@ -10,8 +10,8 @@ final class SessionChatModel: ObservableObject {
     @Published var messages: [ChatMessage] = []
     /// A question held for a compaction that failed or was stopped; the
     /// composer takes it back so nothing typed is lost.
-    @Published var returnedQuestion: String?
-    @Published var isSending = false
+    @Published var returnedQuestion: String? { didSet { holdWhileBusy() } }
+    @Published private(set) var isSending = false { didSet { holdWhileBusy() } }
     /// How much this chat's answers say: starts at the Settings default
     /// (`AppSettings.askDepth`) and is changed from the Ask bar.
     @Published var depth: AnswerDepth = .default
@@ -20,6 +20,9 @@ final class SessionChatModel: ObservableObject {
 
     /// The answer the last run wrote, so a notice about it shows only under it.
     private var lastAnswerID: UUID?
+    /// The conversation as it is saved if the run under way has to end before
+    /// it is answered: everything asked, the unanswered question last.
+    private var messagesIfClosed: [ChatMessage] = []
     private var bag = Set<AnyCancellable>()
     private var appModel: AppModel!
     private var integrations: Integrations!
@@ -32,6 +35,8 @@ final class SessionChatModel: ObservableObject {
         runner.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
     }
 
+    /// Sets the chat up for the screen showing it. One picked up again with its
+    /// answer still coming keeps the depth chosen for it.
     func configure(
         appModel: AppModel, integrations: Integrations, settings: AppSettings,
         patient: Patient, session: SessionRecord, material: SessionInputs
@@ -39,16 +44,43 @@ final class SessionChatModel: ObservableObject {
         self.appModel = appModel
         self.integrations = integrations
         self.settings = settings
-        depth = settings.askDepth
+        if !isSending { depth = settings.askDepth }
         self.patient = patient
         self.session = session
         self.material = material
     }
 
-    /// Loads the saved conversation.
+    /// Loads the saved conversation. One with a question under way is ahead of
+    /// what is saved, so it stays as it is.
     func load() {
-        guard let store = appModel.store else { return }
+        guard !isSending, let store = appModel.store else { return }
         messages = store.loadSessionChat(for: patient, session: session)
+    }
+
+    /// Saves the conversation as it now stands.
+    private func save() {
+        appModel.attemptSave("chat") {
+            guard let store = appModel.store else { throw DatabaseWriteError.databaseUnavailable }
+            try store.saveSessionChat(messages, for: patient, session: session)
+        }
+    }
+
+    /// Keeps this chat for its session while anything typed isn't saved yet.
+    private func holdWhileBusy() {
+        guard let integrations, let session else { return }
+        integrations.chats.keep(self, session: session.id, while: isSending || returnedQuestion != nil)
+    }
+
+    /// The data folder is about to lock or change: ends the run and saves the
+    /// question without an answer. The part already written is not kept, since
+    /// nothing would say it was cut short.
+    func close() {
+        runner.abandon()
+        messages = messagesIfClosed
+        messagesIfClosed = []
+        returnedQuestion = nil
+        isSending = false
+        if messages.last?.role == .user { save() }
     }
 
     /// Caveats about the last answer, shown above the composer.
@@ -80,10 +112,15 @@ final class SessionChatModel: ObservableObject {
         // Past ChatMemory's budget, compact first so the answer still has the
         // whole conversation, the earlier part in summary.
         if ChatMemory.needsCompaction(messages, window: integrations.makeAssistantService().budget) {
-            compact("", then: { [weak self] in self?.send(question) }, otherwise: { [weak self] in self?.returnedQuestion = question })
+            compact("", then: { [weak self] in
+                // Closed meanwhile: the question is already saved.
+                guard let self, self.isSending else { return }
+                self.send(question)
+            }, otherwise: { [weak self] in self?.returnedQuestion = question }, holding: question)
             return
         }
         messages.append(userMessage)
+        messagesIfClosed = messages
         isSending = true
         let assistantID = UUID()
         lastAnswerID = assistantID
@@ -145,10 +182,11 @@ final class SessionChatModel: ObservableObject {
                 } else {
                     alert(.message(error.localizedDescription))
                 }
+                save()
             },
             onFinish: { [self] _ in
                 isSending = false
-                appModel.attemptSave("chat") { try store.saveSessionChat(messages, for: patient, session: session) }
+                save()
             },
             // Cancelled while waiting: the question never ran, so take it back
             // out of the conversation rather than leave it unanswered.
@@ -173,15 +211,18 @@ final class SessionChatModel: ObservableObject {
     /// (`/compact`, the Compact button, or a send past the budget), then runs
     /// `next`, or `abandoned` if it doesn't finish. A stopped or failed summary
     /// is discarded: a partial one would stand in for messages it doesn't cover.
-    func compact(_ focus: String, then next: (() -> Void)? = nil, otherwise abandoned: (() -> Void)? = nil) {
-        guard let store = appModel.store, !messages.isEmpty else { return }
+    /// `question` is the one waiting on it, if any.
+    func compact(
+        _ focus: String, then next: (() -> Void)? = nil, otherwise abandoned: (() -> Void)? = nil,
+        holding question: String? = nil
+    ) {
+        guard appModel.store != nil, !messages.isEmpty else { return }
+        messagesIfClosed = messages + (question.map { [ChatMessage(role: .user, text: $0)] } ?? [])
         isSending = true
         lastAnswerID = nil
         let summaryID = UUID()
         let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
         let history = messages
-        let patient = patient!
-        let session = session!
         runner.start(
             queue: integrations.inferenceQueue,
             kind: .sessionChat,
@@ -208,7 +249,7 @@ final class SessionChatModel: ObservableObject {
                     return
                 }
                 if let at = messages.firstIndex(where: { $0.id == summaryID }) { messages.removeSubrange(..<at) }
-                appModel.attemptSave("chat") { try store.saveSessionChat(messages, for: patient, session: session) }
+                save()
                 if let next {
                     DispatchQueue.main.async { next() }
                 } else {

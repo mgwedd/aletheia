@@ -105,6 +105,8 @@ final class ChatStreamRunner: ObservableObject {
     /// Identifies the current run; cleared by `stop()` while queued so a job
     /// that is already scheduled becomes a no-op.
     private var jobToken: UUID?
+    /// The run `abandon()` ended: nothing more of it reaches the caller.
+    private var abandonedToken: UUID?
     private var onCancelledWhileQueued: (() -> Void)?
     private var titles = (read: "Reading", write: "Writing")
     /// When the work behind this run began (an Ask's search), so the status
@@ -191,6 +193,16 @@ final class ChatStreamRunner: ObservableObject {
         wasStopped = true
     }
 
+    /// Ends the run, waiting or writing, without telling the caller: no more
+    /// text and no callback, and what the model wrote so far is dropped.
+    func abandon() {
+        guard isQueued || isStreaming else { return }
+        abandonedToken = jobToken
+        onCancelledWhileQueued = nil
+        stop()
+        target = ""
+    }
+
     /// Drops a job that has not started: it never runs and the queue moves on.
     private func cancelQueued() {
         if let jobID { queue?.cancel(jobID) }
@@ -252,7 +264,7 @@ final class ChatStreamRunner: ObservableObject {
         let revealer = Task { [weak self] in
             guard let self else { return }
             var displayed = 0
-            while !Task.isCancelled {
+            while !Task.isCancelled && self.abandonedToken != token {
                 let next = StreamSmoother.nextCount(displayed: displayed, target: self.target)
                 if next != displayed {
                     displayed = next
@@ -266,7 +278,8 @@ final class ChatStreamRunner: ObservableObject {
                 try? await Task.sleep(nanoseconds: self.tickNanos)
             }
             // Snap to the complete text so no trailing characters are dropped.
-            onReveal(self.target)
+            let abandoned = self.abandonedToken == token
+            if !abandoned { onReveal(self.target) }
             self.isStreaming = false
             self.producer = nil
             self.revealer = nil
@@ -274,6 +287,7 @@ final class ChatStreamRunner: ObservableObject {
                 self.jobToken = nil
                 self.jobID = nil
             }
+            if abandoned { return }
             // Quitting: keep the saved note or thread as it was rather than
             // saving a half-written answer, and raise nothing.
             if self.queue?.isShutDown == true { return }

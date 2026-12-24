@@ -77,6 +77,8 @@ struct DataFolderMoveView: View {
         let usesStandard = alternateDestination == nil
         holdsOriginalAccess = source.startAccessingSecurityScopedResource()
         isMoving = true
+        // Before the copy, so a chat still being answered is saved in it.
+        appModel.folderWillClose?()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try DataFolderMove.copyAndRebind(source: source, destination: target) { _ in

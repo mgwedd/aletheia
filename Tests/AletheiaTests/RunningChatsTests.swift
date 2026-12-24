@@ -1,0 +1,190 @@
+#if DEBUG
+import XCTest
+@testable import Aletheia
+
+private struct NoSpotlight: SpotlightIndexing {
+    func replaceIndex(with entries: [SpotlightEntry]) {}
+    func clear() {}
+}
+
+/// A chat left while it is being answered: it is handed back until it is done,
+/// and ends, with its question saved, before the data folder locks or changes.
+@MainActor
+final class RunningChatsTests: XCTestCase {
+    private var root: URL!
+    private var otherRoot: URL!
+    private var suite = ""
+    private var settings: AppSettings!
+    private var encryption: EncryptionManager!
+    private var appModel: AppModel!
+    private var engine: ScriptedModel!
+    private var integrations: Integrations!
+    private var patient: Patient!
+    private var session: SessionRecord!
+    private let passphrase = "test-passphrase-1"
+    private let question = "What about sleep?"
+
+    override func setUp() async throws {
+        try XCTSkipUnless(LlamaRuntime.isBuilt, "llama runtime not linked")
+        root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        otherRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        for folder in [root!, otherRoot!] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        suite = "running-chats-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let settings = AppSettings(defaults: defaults)
+        settings.dataRootURL = root
+        self.settings = settings
+        encryption = EncryptionManager(
+            dataRootProvider: { settings.dataRootURL }, deviceKeys: ProcessMemoryDeviceKeyStore(), defaults: defaults)
+        appModel = AppModel(
+            settings: settings, encryption: encryption, spotlightIndexer: NoSpotlight(),
+            featureRegistry: .compose(tier: .dev, from: FeatureRegistry.allModules))
+        engine = ScriptedModel()
+        let integrations = Integrations(settings: settings, engine: engine)
+        self.integrations = integrations
+        appModel.folderWillClose = { [weak integrations] in integrations?.chats.closeAll() }
+        let store = try XCTUnwrap(appModel.store)
+        patient = try store.createPatient(name: "Dana Cole")
+        session = try store.createSession(for: patient)
+        try store.saveTranscript("[00:01] You: How was the week?\n[00:05] Client: Busy.", for: patient, session: session)
+    }
+
+    override func tearDown() async throws {
+        guard root != nil else { return }
+        engine?.releaseEverything()
+        await integrations?.inferenceQueue.shutDown()
+        settings?.dataRootURL = nil
+        SessionSearch.setEncryptionLocked(false)
+        SessionSearch.index = SearchIndex()   // AppModel pointed it at this test's folder
+        integrations = nil
+        appModel = nil
+        encryption = nil
+        UserDefaults().removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.removeItem(at: otherRoot)
+    }
+
+    // MARK: Helpers
+
+    /// The session's Ask tab as opening it finds it.
+    private func openAsk() -> SessionChatModel {
+        let inputs = SessionInputs()
+        inputs.transcriptText = "[00:01] You: How was the week?\n[00:05] Client: Busy."
+        let chat = integrations.chats.chat(session: session.id)
+        chat.configure(
+            appModel: appModel, integrations: integrations, settings: settings,
+            patient: patient, session: session, material: inputs)
+        chat.load()
+        return chat
+    }
+
+    private func openPatientChat() -> PatientChatModel {
+        let chat = integrations.chats.chat(patient: patient.id)
+        chat.configure(appModel: appModel, integrations: integrations, settings: settings, patient: patient)
+        chat.reloadThreads()
+        return chat
+    }
+
+    private func holdTheAnswer(after text: String) {
+        engine.add(.init(marker: nil, answer: .writesThenHolds(text), once: true))
+    }
+
+    private func wait(_ what: String, until condition: () -> Bool) async throws {
+        for _ in 0..<1_000 where !condition() { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(condition(), "never happened: \(what)")
+    }
+
+    private func savedAsk() throws -> [String] {
+        try XCTUnwrap(appModel.store).loadSessionChat(for: patient, session: session).map(\.text)
+    }
+
+    private func savedPatientChats() throws -> [[String]] {
+        try XCTUnwrap(appModel.store).loadChatThreads(for: patient).map { $0.messages.map(\.text) }
+    }
+
+    // MARK: Leaving and coming back
+
+    func testAChatIsHandedBackWhileItIsAnsweredAndLetGoAfterwards() async throws {
+        holdTheAnswer(after: "She is sleeping")
+        let chat = openAsk()
+        XCTAssertFalse(integrations.chats.chat(session: session.id) === chat, "nothing is under way yet")
+        chat.depth = .detailed
+        chat.send(question)
+        try await wait("the answer to start") { chat.messages.last?.text == "She is sleeping" }
+
+        let back = openAsk()
+        XCTAssertTrue(back === chat)
+        XCTAssertEqual(back.messages.map(\.text), [question, "She is sleeping"])
+        XCTAssertEqual(back.depth, .detailed)
+        XCTAssertFalse(integrations.chats.chat(session: UUID()) === chat)
+
+        engine.release()
+        try await wait("the answer to finish") { !chat.isSending }
+        XCTAssertFalse(integrations.chats.chat(session: session.id) === chat)
+        XCTAssertEqual(try savedAsk(), [question, "She is sleeping"])
+    }
+
+    func testAQuestionThatFailsWhileAwayIsSaved() async throws {
+        engine.add(.init(marker: nil, answer: .fails(LocalLLMEngineError.modelNotDownloaded), once: true))
+        let chat = openAsk()
+        chat.send(question)
+        try await wait("the question to fail") { !chat.isSending }
+
+        XCTAssertEqual(openAsk().messages.map(\.text), [question])
+    }
+
+    // MARK: The folder locks or changes
+
+    func testLockingTheFolderSavesTheQuestionAndLetsTheChatGo() async throws {
+        try encryption.enable(passphrase: passphrase, iterations: 100_000)
+        holdTheAnswer(after: "She is sleeping")
+        let chat = openAsk()
+        chat.send(question)
+        try await wait("the answer to start") { chat.messages.last?.text == "She is sleeping" }
+
+        encryption.lock()
+
+        XCTAssertFalse(integrations.chats.chat(session: session.id) === chat)
+        XCTAssertFalse(chat.isSending)
+        try await wait("the run to end") { self.integrations.inferenceQueue.running == nil }
+        try encryption.unlock(passphrase: passphrase)
+        XCTAssertEqual(try savedAsk(), [question], "the question without half an answer")
+    }
+
+    func testLockingTheFolderSavesAPatientQuestionStillBeingSearchedFor() async throws {
+        try encryption.enable(passphrase: passphrase, iterations: 100_000)
+        let chat = openPatientChat()
+        chat.send(question)
+
+        encryption.lock()
+
+        XCTAssertFalse(integrations.chats.chat(patient: patient.id) === chat)
+        XCTAssertFalse(chat.isSending)
+        try encryption.unlock(passphrase: passphrase)
+        XCTAssertEqual(try savedPatientChats(), [[question]])
+        XCTAssertEqual(engine.startedCount, 0, "the model was asked after the lock")
+    }
+
+    func testOpeningAnotherFolderSavesTheQuestionInItsOwn() async throws {
+        holdTheAnswer(after: "She is sleeping")
+        let chat = openPatientChat()
+        settings.patientChatEffort = .fast
+        chat.send(question)
+        try await wait("the answer to start") { chat.messages.last?.text == "She is sleeping" }
+
+        settings.dataRootURL = otherRoot
+        appModel.rebuildStore()
+
+        XCTAssertFalse(integrations.chats.chat(patient: patient.id) === chat)
+        engine.releaseEverything()
+        try await wait("the run to end") { self.integrations.inferenceQueue.running == nil }
+        XCTAssertEqual(try savedPatientChats(), [], "nothing reaches the other folder")
+
+        settings.dataRootURL = root
+        appModel.rebuildStore()
+        XCTAssertEqual(try savedPatientChats(), [[question]])
+    }
+}
+#endif

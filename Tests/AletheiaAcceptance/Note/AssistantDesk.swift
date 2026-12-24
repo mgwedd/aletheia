@@ -130,6 +130,7 @@ final class AssistantDesk {
         let integrations = Integrations(
             settings: app.settings, transcriber: transcriber, engine: model, notifier: notifier, now: { clock.now })
         self.integrations = integrations
+        app.appModel.folderWillClose = { [weak integrations] in integrations?.chats.closeAll() }
         // At teardown: let held answers finish, then stop the scheduler and the
         // queue together (as quitting does) and wait for both.
         app.stopOnShutDown {
@@ -491,13 +492,14 @@ final class AskTab {
     private let desk: AssistantDesk
     private let stored: StoredSession
     private let inputs: SessionInputs
-    let model = SessionChatModel()
+    let model: SessionChatModel
     private(set) var alerts: [ShownAlert] = []
 
     fileprivate init(desk: AssistantDesk, stored: StoredSession) {
         self.desk = desk
         self.stored = stored
         inputs = (try? desk.material(of: stored)) ?? SessionInputs()
+        model = desk.integrations.chats.chat(session: stored.session.id)
         model.configure(
             appModel: desk.app.appModel, integrations: desk.integrations, settings: desk.settings,
             patient: stored.patient, session: stored.session, material: inputs)
@@ -604,12 +606,13 @@ final class AskTab {
 final class PatientChatTab {
     private let desk: AssistantDesk
     private let patient: Patient
-    let model = PatientChatModel()
+    let model: PatientChatModel
     private(set) var alerts: [ShownAlert] = []
 
     fileprivate init(desk: AssistantDesk, patient: Patient) {
         self.desk = desk
         self.patient = patient
+        model = desk.integrations.chats.chat(patient: patient.id)
         model.configure(
             appModel: desk.app.appModel, integrations: desk.integrations, settings: desk.settings, patient: patient)
         model.alert = { [weak self] in self?.alerts.append(AssistantDesk.shown($0)) }

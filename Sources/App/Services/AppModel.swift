@@ -59,6 +59,10 @@ final class AppModel: ObservableObject {
     /// The folder the stores were last built over. A page showing records from
     /// one folder is rebuilt when this changes.
     private(set) var lastDataRootPath: String?
+    /// Called while the open data folder can still be written, just before it
+    /// locks or another one opens in its place. The app ends chats still being
+    /// answered there.
+    var folderWillClose: (() -> Void)?
     /// The persistent search index (`<dataRoot>/search.sqlite`), reused while the data folder is unchanged.
     private var searchIndex: SearchIndex?
     private var searchSync: Task<Void, Never>?
@@ -94,6 +98,7 @@ final class AppModel: ObservableObject {
         // Rebuild the stores with a fresh protector whenever encryption is
         // enabled, unlocked, or locked, so reads/writes pick up the key change.
         encryption.onProtectionChanged = { [weak self] in self?.rebuildStore() }
+        encryption.onWillLock = { [weak self] in self?.folderWillClose?() }
         encryption.onPassphraseChanged = { [weak self] in self?.recordAudit(.encryptionPassphraseChanged) }
     }
 
@@ -114,6 +119,8 @@ final class AppModel: ObservableObject {
     var isEncryptionUnlocked: Bool { encryption.isUnlocked }
 
     func rebuildStore() {
+        // `store` is still the one for the folder being left.
+        if store != nil, settings.dataRootURL?.standardizedFileURL.path != lastDataRootPath { folderWillClose?() }
         searchSync?.cancel()
         searchSync = nil
         if let root = settings.dataRootURL, DataFolderPolicy.verdict(for: root) != .ok {
