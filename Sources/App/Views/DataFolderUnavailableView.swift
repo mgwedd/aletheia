@@ -55,23 +55,31 @@ struct DataFolderUnavailableView: View {
     }
 }
 
-/// Presents `DataFolderUnavailableView` on the main window until a folder is open.
-struct DataFolderUnavailableSheet: ViewModifier {
-    @ObservedObject var settings: AppSettings
-    let appModel: AppModel
-    /// Runs once a folder is open and the sheet has closed.
-    let onClosed: () -> Void
+/// What covers the main window until the app can be used: the notice above while
+/// the saved data folder can't be reached, otherwise setup. One sheet for both,
+/// so setup takes the notice's place when the terms still have to be accepted.
+struct LaunchSheet: View {
+    @EnvironmentObject private var settings: AppSettings
+    /// Whether setup is due, whatever the folder.
+    let setupIsDue: () -> Bool
+    /// Kept while the sheet closes, so the other one never flashes up in it.
+    @State private var showsNotice: Bool
 
-    func body(content: Content) -> some View {
-        content.sheet(
-            // The user can't close it: only opening a folder does.
-            isPresented: Binding(get: { settings.dataFolderUnavailable }, set: { _ in }),
-            onDismiss: onClosed
-        ) {
-            DataFolderUnavailableView()
-                .noWritingTools()
-                .environmentObject(settings)
-                .environmentObject(appModel)
+    init(folderUnavailable: Bool, setupIsDue: @escaping () -> Bool) {
+        self.setupIsDue = setupIsDue
+        _showsNotice = State(initialValue: folderUnavailable)
+    }
+
+    var body: some View {
+        Group {
+            if showsNotice {
+                DataFolderUnavailableView()
+            } else {
+                FirstRunView()
+            }
+        }
+        .onChange(of: settings.dataFolderUnavailable) { _, unavailable in
+            if !unavailable && setupIsDue() { showsNotice = false }
         }
     }
 }

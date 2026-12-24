@@ -51,7 +51,7 @@ extension When {
     func openWithTheDataFolderMissing() -> FolderNoticeOnScreen {
         app.ensureLaunched()
         let notice = FolderNoticeOnScreen(driver: app)
-        XCTAssertTrue(app.exists(notice.title), "nothing says the data folder can't be reached")
+        XCTAssertTrue(app.exists(notice.title), "nothing says the data folder can't be reached; on screen: \(app.wordsOnScreen)")
         return notice
     }
 
