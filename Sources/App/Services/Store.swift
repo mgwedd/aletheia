@@ -1496,6 +1496,24 @@ final class Store {
         return digest
     }
 
+    /// A session's transcript and stored summary as they are on disk, by time and
+    /// size: enough to tell whether either changed since, without reading them.
+    struct SummaryStamp: Equatable {
+        let transcript: String
+        /// `SearchIndexStaleness.noTranscript` when there is no summary file.
+        let digest: String
+
+        var hasDigest: Bool { digest != SearchIndexStaleness.noTranscript }
+    }
+
+    /// nil when either file is there and can't be stamped.
+    func summaryStamp(for patient: Patient, session: SessionRecord) -> SummaryStamp? {
+        let transcript = sessionDir(for: patient, session: session).appendingPathComponent("transcript.txt")
+        guard let read = Store.stamp(of: transcript),
+              let digest = Store.stamp(of: digestURL(for: patient, session: session)) else { return nil }
+        return SummaryStamp(transcript: read, digest: digest)
+    }
+
     // MARK: - Notes finished after a lock
 
     /// Fingerprint of the session's saved note in `format`, nil when it has none.
