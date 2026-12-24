@@ -32,7 +32,7 @@ final class SettingsSidebarPolishTests: XCTestCase {
         let settings = try source("Sources/App/Views/SettingsView.swift")
         XCTAssertFalse(settings.contains("Downloaded to this Mac"))
         // One shared row builder renders the mark for both the Whisper and language-model cards.
-        XCTAssertEqual(settings.components(separatedBy: "DownloadedMark()").count - 1, 1)
+        XCTAssertEqual(settings.components(separatedBy: "DownloadedMark()").count - 1, 2, "a model that can be downloaded again, and one that no longer can")
         XCTAssertEqual(settings.components(separatedBy: "modelRow(").count - 1, 3, "its definition, Whisper and the language model")
         XCTAssertTrue(settings.contains(#"Image(systemName: "checkmark.circle.fill")"#))
     }
