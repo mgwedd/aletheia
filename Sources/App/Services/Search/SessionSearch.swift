@@ -205,7 +205,11 @@ enum SessionSearch {
         ]
         private static let monthPattern = months.keys.sorted { $0.count > $1.count }.joined(separator: "|")
 
-        static func parse(_ question: String, now: Date, calendar: Calendar = .current) -> (range: DateRange?, remainder: String) {
+        /// `calendar` gives the time zone. The words are English month names and years,
+        /// so they are read in the Gregorian calendar whichever one the Mac is set to.
+        static func parse(_ question: String, now: Date, calendar local: Calendar = .current) -> (range: DateRange?, remainder: String) {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = local.timeZone
             let lower = question.lowercased()
 
             if let m = match(#"\b(?:past|last)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a|an)?\s*(day|week|month|year)s?\b"#, in: lower) {

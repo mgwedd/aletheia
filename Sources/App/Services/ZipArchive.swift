@@ -125,9 +125,9 @@ enum ZipArchive {
         return (8, Data(buffer[0..<written]))
     }
 
-    /// MS-DOS time and date, in local time, clamped to the format's 1980...2107 range.
+    /// MS-DOS time and date, in local time and the Gregorian calendar, clamped to the format's 1980...2107 range.
     private static func dosStamp(_ date: Date) -> (time: UInt16, date: UInt16) {
-        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         let year: Int = min(max(parts.year ?? 1980, 1980), 2107)
         let month: Int = parts.month ?? 1
         let day: Int = parts.day ?? 1
