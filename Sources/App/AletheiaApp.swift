@@ -175,6 +175,10 @@ struct AletheiaApp: App {
             integrations?.digestScheduler.recordingStopped()
             transcription?.startAfterRecording($0)
         }
+        // VoiceOver says how the recording and transcription get on: the menu bar
+        // can run them with no window open, so it isn't left to a screen.
+        recorder.onMoment = { SpokenNotice.post($0.spoken) }
+        transcription.onEnded = { if let words = $0.spoken { SpokenNotice.post(words) } }
         recorder.onNotice = { [weak appModel] in appModel?.noteRecordingProblem($0) }
         recorder.callAudioAbsence = CallAudioAbsence(defaults: UserDefaults.standard)
         recorder.onNoticeCleared = { [weak appModel] in appModel?.dismissSecurityAlert($0) }
@@ -245,10 +249,12 @@ struct AletheiaApp: App {
         self.windowShield = windowShield
         appLock.onUnlockFailed = { [weak appModel] reason in
             appModel?.noteUnlockFailure(reason)
+            SpokenNotice.post(reason)
         }
         appLock.onLocked = { [weak appModel] in
             appModel?.access.reset()
             appModel?.recordAudit(.appLocked)
+            SpokenNotice.post(MenuBarPanel.Strings.locked)
         }
         _appLock = StateObject(wrappedValue: appLock)
 
@@ -446,7 +452,7 @@ struct AletheiaApp: App {
                 .modifier(LockCover(appLock: appLock, encryption: encryption, settings: settings, appModel: appModel))
         }
 
-        MenuBarExtra("Aletheia Recording", systemImage: menuBarSymbol) {
+        MenuBarExtra(MenuBarPanel.iconName(isRecording: recorder.isRecording, isPaused: recorder.isPaused), systemImage: menuBarSymbol) {
             RecordingMenuBar()
                 .noWritingTools()
                 .environmentObject(recorder)

@@ -234,6 +234,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/SecurityAlerts.swift, Sources/App/Views/RecordingMenuBar.swift` · `qa: NOTIFY-09`
 - **REC-097** After five recordings in a row in which call audio didn't start or nothing was heard on it for the first 90 seconds, the "Call audio isn't being recorded" and "No call audio heard" notifications are no longer sent; the strip and the menu bar line still show. A recording that hears call audio in its first 90 seconds, or at least 30 seconds of it later on (a client who joins late), starts the count again. Shorter recordings with no call audio heard don't count. Only the count is stored, in the app's settings.
   `surface: background` · `evidence: Sources/App/Services/CallAudioAbsence.swift, Sources/App/Services/SessionRecorder.swift` · `qa: NOTIFY-10`
+- **REC-101** When a recording starts, pauses, resumes or ends, from any screen or the menu bar panel and whatever ended it, VoiceOver says "Recording started", "Recording paused", "Recording resumed" or "Recording stopped".
+  `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/AletheiaApp.swift, Sources/App/Views/SpokenNotice.swift` · `qa: RECORD-27`
 
 ## Set-aside recordings (SAR)
 
@@ -505,6 +507,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: TRANSCRIBE-25`
 - **TRN-101** When Save is pressed on transcript edits after a note in the session was signed, an alert says why they can't be saved and the edits stay.
   `surface: ui` · `evidence: Sources/App/Services/TranscriptEditBar.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-32`
+- **TRN-102** When a transcription ends, VoiceOver says "Transcript ready" (with the notice, when the session shows one), what a silent recording's notice says, or "Transcription needs attention"; one the user cancelled is not spoken, and no patient is named.
+  `surface: ui` · `evidence: Sources/App/Services/TranscriptionProgress.swift, Sources/App/Services/TranscriptionCoordinator.swift, Sources/App/AletheiaApp.swift` · `qa: TRANSCRIBE-09`
 
 ## Encryption at rest (ENC)
 
@@ -679,6 +683,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: LOCK-14`
 - **LCK-030** When an encrypted folder locks with a patient's page open, unlocking comes back to that patient and the session that was open. Only their ids are held meanwhile, in memory.
   `surface: ui` · `evidence: Sources/App/Services/PatientSelection.swift, Sources/App/Views/RootView.swift` · `qa: LOCK-15`
+- **LCK-031** When the app locks, VoiceOver says "Aletheia is locked", and when Touch ID or the password fails (not a cancel) it speaks the reason shown on the lock screen.
+  `surface: ui` · `evidence: Sources/App/AletheiaApp.swift, Sources/App/Services/MenuBarPanel.swift` · `qa: LOCK-03`
 
 ## Audit log (AUD)
 
@@ -1985,7 +1991,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 
 - **OSI-001** When the app is unlocked and the user presses "Start recording" in the menu-bar item with a patient selected, a new session starts for that patient and the main window opens on that patient with the new session open.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift, Sources/App/Services/MenuBarContentPolicy.swift` · `qa: MENUBAR-03`
-- **OSI-002** When a recording is running, the menu-bar icon changes to a record symbol, to a pause symbol when paused, and is a waveform when idle.
+- **OSI-002** When a recording is running, the menu-bar icon changes to a record symbol, to a pause symbol when paused, and is a waveform when idle; VoiceOver calls it "Aletheia, recording", "Aletheia, recording paused" and "Aletheia".
   `surface: ui` · `evidence: Sources/App/AletheiaApp.swift` · `qa: MENUBAR-01`
 - **OSI-003** When a system notification is shown with the default setting, its text is generic and carries no patient name or session date.
   `surface: background` · `evidence: Sources/App/Services/Notifications/SessionNotifications.swift, Sources/App/Services/AppSettings.swift:461` · `qa: NOTIFY-02`

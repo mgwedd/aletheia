@@ -71,4 +71,46 @@ final class SpokenNoticeTests: XCTestCase {
         show(SetAsideRecordingsStrip(count: 2, onReview: {}))
         XCTAssertEqual(heard, [SetAsideRecordings.warningText(count: 2)])
     }
+
+    // MARK: Recording and transcription
+
+    /// A pause is lifted while a Stop is still saving the files; that is not a resume.
+    func testStoppingAPausedRecordingIsSaidOnce() async {
+        let recorder = SessionRecorder()
+        var moments: [RecordingMoment] = []
+        recorder.onMoment = { moments.append($0) }
+        recorder.pause()
+        recorder.resume()
+        XCTAssertEqual(moments, [], "nothing is recording")
+        recorder.beginSimulatedRecordingForTesting()
+        recorder.pause()
+        await recorder.stop()
+        XCTAssertEqual(moments, [.started, .paused, .stopped])
+    }
+
+    func testHowATranscriptionEndedIsSaidUnlessItWasCancelled() {
+        XCTAssertEqual(TranscriptionOutcome.completed.spoken, "Transcript ready")
+        XCTAssertEqual(TranscriptionOutcome.completedOneSided(notice: "Only you.").spoken, "Transcript ready. Only you.")
+        XCTAssertEqual(TranscriptionOutcome.completedAudioKept(notice: "Still on disk.").spoken, "Transcript ready. Still on disk.")
+        XCTAssertEqual(TranscriptionOutcome.blank(notice: "No speech was detected.").spoken, "No speech was detected.")
+        XCTAssertEqual(TranscriptionOutcome.failed(message: "No model").spoken, "Transcription needs attention")
+        XCTAssertNil(TranscriptionOutcome.cancelled.spoken)
+    }
+
+    /// The recorder, the transcriber and the lock are wired to speak in one place,
+    /// so nothing depends on a window being open.
+    func testTheAppSpeaksForTheRecorderTheTranscriberAndTheLock() throws {
+        let app = try source("Sources/App/AletheiaApp.swift")
+        XCTAssertTrue(app.contains("recorder.onMoment = { SpokenNotice.post($0.spoken) }"))
+        XCTAssertTrue(app.contains("transcription.onEnded = { if let words = $0.spoken { SpokenNotice.post(words) } }"))
+        XCTAssertTrue(app.contains("SpokenNotice.post(MenuBarPanel.Strings.locked)"))
+        XCTAssertTrue(app.contains("SpokenNotice.post(reason)"))
+        XCTAssertTrue(app.contains("MenuBarExtra(MenuBarPanel.iconName("))
+    }
+
+    private func source(_ path: String) throws -> String {
+        let repo = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return try String(contentsOf: repo.appendingPathComponent(path), encoding: .utf8)
+    }
 }
