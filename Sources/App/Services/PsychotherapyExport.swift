@@ -60,7 +60,8 @@ enum PsychotherapyExport {
         return ExportDocument(
             title: title,
             subtitle: "\(patientName) · \(longDate.string(from: date))",
-            markdown: text
+            markdown: text,
+            asWritten: true
         )
     }
 
@@ -103,7 +104,7 @@ enum PsychotherapyExport {
         for index in PatientArchive.chronologicalOrder(present.map(\.date)) {
             let entry = present[index]
             let folder = "\(root)/Sessions/\(folders[index])"
-            let note = PatientArchive.plainText(fromMarkdown: entry.note)
+            let note = PatientArchive.plainText(fromMarkdown: entry.note, asWritten: true)
             if !note.isEmpty {
                 files.append(ArchiveFile(
                     path: "\(folder)/Psychotherapy note.txt", text: title + "\n\n" + note + "\n", modified: entry.date))

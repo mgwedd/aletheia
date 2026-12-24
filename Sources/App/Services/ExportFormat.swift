@@ -48,6 +48,8 @@ struct ExportDocument: Equatable {
     var title: String = ""
     var subtitle: String = ""
     var markdown: String
+    /// The therapist typed this text, so nothing in it is tidied away (see `NoteMarkdown`).
+    var asWritten = false
 }
 
 /// Turns an `ExportDocument` into the bytes of a file, entirely on this Mac.
@@ -56,10 +58,13 @@ enum ExportRenderer {
     static func data(for format: ExportFormat, document: ExportDocument) -> Data? {
         switch format {
         case .pdf:
-            return NotePDF.render(markdown: document.markdown, title: document.title, subtitle: document.subtitle)
+            return NotePDF.render(
+                markdown: document.markdown, title: document.title, subtitle: document.subtitle,
+                asWritten: document.asWritten)
         case .word:
             let text = NotePDF.attributedText(
-                markdown: document.markdown, title: document.title, subtitle: document.subtitle
+                markdown: document.markdown, title: document.title, subtitle: document.subtitle,
+                asWritten: document.asWritten
             )
             let attributes: [NSAttributedString.DocumentAttributeKey: Any] = [
                 .documentType: NSAttributedString.DocumentType.officeOpenXML,

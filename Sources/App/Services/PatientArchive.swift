@@ -222,8 +222,8 @@ enum PatientArchive {
 
 /// Plain text for an archive note: the headings and lists without Markdown symbols.
 extension PatientArchive {
-    static func plainText(fromMarkdown markdown: String) -> String {
-        NotePDF.attributedText(markdown: NoteMarkdown.tidy(markdown), title: "", subtitle: "")
+    static func plainText(fromMarkdown markdown: String, asWritten: Bool = false) -> String {
+        NotePDF.attributedText(markdown: markdown, title: "", subtitle: "", asWritten: asWritten)
             .string.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
