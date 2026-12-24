@@ -1809,7 +1809,7 @@ struct SessionDetailView: View {
                 .foregroundStyle(Theme.text.color)
             Text(transcriptText.isEmpty
                  ? "Transcribe the session first, then draft the note from it."
-                 : "Draft one from the transcript and your notes. You can edit it before it goes in the record.")
+                 : "Draft one from the transcript and your comments. The AI never reads My Notes. You can edit it before it goes in the record.")
                 .font(Theme.Typography.body)
                 .foregroundStyle(Theme.muted.color)
                 .multilineTextAlignment(.center)
