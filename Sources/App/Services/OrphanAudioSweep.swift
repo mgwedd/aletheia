@@ -350,7 +350,7 @@ enum OrphanAudioSweep {
         var errorDescription: String? {
             switch self {
             case .sessionHasRecording: return "That session already has a recording, or one is being saved. Choose another session."
-            case .nothingRecovered: return "The recording couldn't be encrypted into that session. It's still set aside."
+            case .nothingRecovered: return "The recording couldn't be saved into that session. It's still set aside."
             }
         }
     }

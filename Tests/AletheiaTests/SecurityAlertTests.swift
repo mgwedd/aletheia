@@ -7,6 +7,7 @@ final class SecurityAlertTests: XCTestCase {
         .repeatedUnlockFailures(attempts: 5, minutes: 10),
         .auditLogBroken(entry: 42),
         .recordingEncryptionDeferred,
+        .recordingNotInSession,
         .microphoneRestartFailed,
         .microphoneSilent,
         .callAudioNotRecorded,
@@ -47,6 +48,13 @@ final class SecurityAlertTests: XCTestCase {
         let message = SecurityAlert.recordingEncryptionDeferred.message
         XCTAssertTrue(message.contains("saved"))
         XCTAssertTrue(message.contains("next time it opens"))
+    }
+
+    func testTheNoticeForARecordingNotInItsSessionSaysNothingOfEncryption() {
+        let message = SecurityAlert.recordingNotInSession.message
+        XCTAssertTrue(message.contains("kept"))
+        XCTAssertTrue(message.contains("next time it opens"))
+        XCTAssertFalse(message.localizedCaseInsensitiveContains("encrypt"))
     }
 
     func testTheSavingNoticeDoesNotClaimTheMicrophoneIsFine() {

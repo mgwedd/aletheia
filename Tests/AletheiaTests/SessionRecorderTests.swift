@@ -238,6 +238,44 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertTrue(SecurityAlert.recordingEncryptionDeferred.message.contains("next time it opens"))
     }
 
+    func testAStopWithEncryptionOffNeverSaysTheRecordingWaitsToBeEncrypted() async {
+        let (recorder, tempRoot, stagingRoot, dest) = makeStagingRecorder()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        var notices: [SecurityAlert] = []
+        recorder.onNotice = { notices.append($0) }
+        let id = UUID()
+        _ = await recorder.start(
+            micURL: dest.appendingPathComponent("mic.caf"), callURL: dest.appendingPathComponent("call.caf"),
+            context: context(id))
+        // Its disk was unplugged, say, so the session's folder is gone by the stop.
+        try? FileManager.default.removeItem(at: dest)
+
+        await recorder.stop()
+
+        XCTAssertEqual(notices, [.recordingNotInSession])
+        let staged = stagingRoot.appendingPathComponent(id.uuidString).appendingPathComponent("mic.caf")
+        XCTAssertEqual(try? Data(contentsOf: staged), Data("live audio".utf8), "kept for the next launch")
+    }
+
+    func testAStopThatCannotWriteToTheSessionFolderSaysSoWithoutMentioningEncryption() async throws {
+        let (recorder, tempRoot, _, dest) = makeStagingRecorder()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        var notices: [SecurityAlert] = []
+        recorder.onNotice = { notices.append($0) }
+        _ = await recorder.start(
+            micURL: dest.appendingPathComponent("mic.caf"), callURL: dest.appendingPathComponent("call.caf"),
+            context: context(UUID()))
+        // Something else has taken the folder's place, so nothing can be put in it.
+        try FileManager.default.removeItem(at: dest)
+        try Data().write(to: dest)
+
+        await recorder.stop()
+
+        XCTAssertEqual(notices, [.recordingNotInSession])
+        guard case .error(let reason) = recorder.state else { return XCTFail("The failure must be surfaced") }
+        XCTAssertFalse(reason.contains("encrypt"), reason)
+    }
+
     func testASuccessfulStopRaisesNoNotice() async {
         let (recorder, tempRoot, _, dest) = makeStagingRecorder()
         defer { try? FileManager.default.removeItem(at: tempRoot) }
@@ -498,6 +536,13 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertEqual(recorder.callAudioAbsence.count, 0)
     }
 
+    func testAClientWhoJoinsLateCountsAsCallAudio() async {
+        let recorder = SessionRecorder()
+        for _ in 0..<CallAudioAbsence.limit { recorder.callAudioAbsence.note(hadCallAudio: false) }
+        await recordOnce(recorder, seconds: 60, heardAfter: 20)
+        XCTAssertEqual(recorder.callAudioAbsence.count, 0, "a call was heard, so its absence isn't usual")
+    }
+
     func testARecordingTooShortToTellIsNotCounted() async {
         let recorder = SessionRecorder()
         recorder.callAudioAbsence.note(hadCallAudio: false)
@@ -679,6 +724,19 @@ final class CallAudioWatchTests: XCTestCase {
         XCTAssertTrue(watch.isSilent)
         watch.observe(level: 0.3, dt: 0.07)
         XCTAssertFalse(watch.isSilent)
+    }
+
+    func testSoundIsACallOnceEnoughOfItWasHeardPausesLeftOut() {
+        var watch = CallAudioWatch(grace: 5)
+        listen(&watch, level: 0, seconds: 10)
+        listen(&watch, level: 0.4, seconds: 20)
+        XCTAssertFalse(watch.heardCall)
+        listen(&watch, level: 0, seconds: 600)
+        XCTAssertFalse(watch.heardCall, "silence adds nothing")
+        listen(&watch, level: 0.4, seconds: 10)
+        XCTAssertTrue(watch.heardCall)
+        watch.reset()
+        XCTAssertFalse(watch.heardCall)
     }
 
     func testAQuietPatientMidSessionNeverTripsIt() {

@@ -179,6 +179,29 @@ final class TranscriptCoverageEdgeTests: XCTestCase {
         )
     }
 
+    /// A summary a lookup opened counts like one that was in the context.
+    func testAnUnfinishedSummaryIsSaidOnceItIsRead() {
+        let days = [1, 2, 3, 4].map { Date(timeIntervalSince1970: Double($0) * 86_400 * 7) }
+        var c = TranscriptCoverage(transcriptSessions: 4, digestSessions: 1, digestTags: ["S1"])
+        c.layered = true
+        c.unfinishedSummaries = ["S2": days[2]]
+        XCTAssertEqual(c.label, "Read: summaries of 1 session")
+
+        c.addLookups(transcriptTags: [], digestTags: ["S2"])
+        XCTAssertEqual(
+            c.label,
+            "Read: summaries of 2 sessions · the summary of 1 session didn't finish, so something may be missing: \(Citations.shortDate(days[2]))"
+        )
+
+        c.unfinishedSummaries = ["S1": days[3], "S2": days[2], "S3": days[1], "S4": days[0]]
+        c.summarySectionTags = ["S3", "S4"]
+        let named = [days[3], days[2], days[1]].map { Citations.shortDate($0) }.joined(separator: "; ")
+        XCTAssertEqual(
+            c.label,
+            "Read: summaries of 2 sessions · the summaries of 4 sessions didn't finish, so something may be missing: \(named) and 1 more"
+        )
+    }
+
     func testLabelPluralsAndSearchCount() {
         let c = TranscriptCoverage(
             transcriptSessions: 22, sessionsWithPassages: 6, notesSessions: 22, unreadableSessions: 0,

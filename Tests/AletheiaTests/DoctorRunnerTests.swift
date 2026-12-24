@@ -74,6 +74,19 @@ final class DoctorRunnerTests: XCTestCase {
         XCTAssertNil(check("dataFolder.space", in: report))
     }
 
+    /// Choosing a folder would replace the one that only needs its disk.
+    func testASavedFolderThatCannotBeReachedIsNotReportedAsNeverChosen() async throws {
+        var probes = StubProbes()
+        probes.folder = DataFolderProbe(path: nil, savedFolderUnavailable: true)
+        let report = await run(probes)
+        let found = try XCTUnwrap(check("dataFolder.present", in: report))
+        XCTAssertEqual(found.status, .failed)
+        XCTAssertTrue(found.detail.contains(DataFolderUnavailable.title), found.detail)
+        XCTAssertTrue(found.nextStep?.contains(DataFolderUnavailable.tryAgainButton) ?? false)
+        XCTAssertNil(found.action)
+        XCTAssertNil(check("database.open", in: report))
+    }
+
     func testMissingFolderFails() async {
         var probes = StubProbes()
         probes.folder = DataFolderProbe(path: "/Volumes/Gone/Aletheia", exists: false)

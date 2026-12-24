@@ -223,6 +223,8 @@ struct SessionDetailView: View {
     @State private var pendingQuote = ""
     @State private var pendingQuoteStart: Int?
     @State private var showInlineComposer = false
+    /// The transcript the pending comment was begun on; any other closes its composer.
+    @State private var composingOn = ""
     /// "0:31": the time stamp of the line the pending comment is on.
     @State private var pendingTimeLabel: String?
     /// Where the pending passage's last line sits in the transcript pane, as
@@ -236,6 +238,9 @@ struct SessionDetailView: View {
     @State private var showNoteComposer = false
     @State private var notePendingQuote = ""
     @State private var notePendingQuoteStart: Int?
+    /// The note the pending note comment was begun on, and its format.
+    @State private var noteComposingOn = ""
+    @State private var noteComposingFormat = ProgressNoteFormat.soap
     @State private var noteComposerAnchor: CGRect?
     @State private var noteComposerHeight: CGFloat = 230
     @State private var noteInlineCommentBody = ""
@@ -394,6 +399,7 @@ struct SessionDetailView: View {
             // keep the unsaved edits for the next time this session opens.
             UnsavedTranscriptDrafts.stash(transcriptDraft, saved: transcriptText, for: session.id)
             note.keepUnsavedEdit()
+            keepTypedComments()
             editGuard?.detach(owner: guardOwner)
             // A note must not start after the user has left.
             note.cancelWaiter()
@@ -412,9 +418,11 @@ struct SessionDetailView: View {
         // rather than on the Notes pane so a change made while another tab (or
         // My Notes) is showing still swaps the note.
         .onChange(of: shownFormat) { _, newFormat in
+            // Note comments belong to one format, and so does one being typed.
+            keepTypedNoteComment()
             note.showSaved(for: newFormat)
-            // Note comments belong to one format.
             reloadNoteComments()
+            restoreTypedNoteComment()
         }
         .alert("Something went wrong", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
@@ -1057,7 +1065,7 @@ struct SessionDetailView: View {
         }
         // The composer is tied to the saved transcript's offsets, so new text
         // (a fresh transcription) or unsaved edits close it.
-        .onChange(of: transcriptText) { _, _ in showInlineComposer = false }
+        .onChange(of: transcriptText) { _, new in if new != composingOn { showInlineComposer = false } }
         .onChange(of: transcriptIsDirty) { _, dirty in if dirty { showInlineComposer = false } }
     }
 
@@ -1176,7 +1184,51 @@ struct SessionDetailView: View {
         pendingTimeLabel = anchorSeconds(quote: pendingQuote, start: pendingQuoteStart).map { TranscriptTimeline.format($0) }
         inlineCommentBody = ""
         composerAnchor = nil
+        composingOn = transcriptText
         showInlineComposer = true
+    }
+
+    /// Keeps the comments being typed for the next time this session is shown,
+    /// when it goes away by a route that can't ask first.
+    private func keepTypedComments() {
+        if hasTypedComment {
+            UnsavedCommentDrafts.stash(
+                .init(quote: pendingQuote, start: pendingQuoteStart, body: inlineCommentBody),
+                for: session.id, format: nil, on: composingOn)
+        }
+        keepTypedNoteComment()
+    }
+
+    private func keepTypedNoteComment() {
+        guard hasTypedNoteComment else { return }
+        UnsavedCommentDrafts.stash(
+            .init(quote: notePendingQuote, start: notePendingQuoteStart, body: noteInlineCommentBody),
+            for: session.id, format: noteComposingFormat, on: noteComposingOn)
+    }
+
+    private func restoreTypedComment() {
+        guard transcriptReadError == nil,
+              let kept = UnsavedCommentDrafts.take(for: session.id, format: nil, on: transcriptText) else { return }
+        pendingQuote = kept.quote
+        pendingQuoteStart = kept.start
+        pendingTimeLabel = anchorSeconds(quote: kept.quote, start: kept.start).map { TranscriptTimeline.format($0) }
+        inlineCommentBody = kept.body
+        composerAnchor = nil
+        composingOn = transcriptText
+        showInlineComposer = true
+    }
+
+    private func restoreTypedNoteComment() {
+        let format = shownFormat
+        guard !isEditingNote,
+              let kept = UnsavedCommentDrafts.take(for: session.id, format: format, on: summaryText) else { return }
+        notePendingQuote = kept.quote
+        notePendingQuoteStart = kept.start
+        noteInlineCommentBody = kept.body
+        noteComposerAnchor = nil
+        noteComposingOn = summaryText
+        noteComposingFormat = format
+        showNoteComposer = true
     }
 
     /// The time stamp (seconds) of the line a quote sits on: from the exact
@@ -1639,7 +1691,7 @@ struct SessionDetailView: View {
         } message: {
             Text("You edited this \(shownFormat.shortName) note. Regenerating replaces it; your edited version is kept and can be brought back with Restore Previous.")
         }
-        .onChange(of: summaryText) { _, _ in showNoteComposer = false }
+        .onChange(of: summaryText) { _, new in if new != noteComposingOn { showNoteComposer = false } }
         .onChange(of: isEditingNote) { _, editing in if editing { showNoteComposer = false } }
     }
 
@@ -1666,6 +1718,8 @@ struct SessionDetailView: View {
         }
         noteInlineCommentBody = ""
         noteComposerAnchor = nil
+        noteComposingOn = summaryText
+        noteComposingFormat = shownFormat
         showNoteComposer = true
     }
 
@@ -1888,7 +1942,8 @@ struct SessionDetailView: View {
             effort: $settings.sessionChatEffort,
             depth: $chat.depth,
             isSessionRecording: recorder.isRecording,
-            returnedQuestion: $chat.returnedQuestion
+            returnedQuestion: $chat.returnedQuestion,
+            draftID: session.id
         )
     }
 
@@ -2151,8 +2206,11 @@ struct SessionDetailView: View {
         // Edits kept from an earlier visit come back even when they were to a note in another format.
         if note.openedFormat == nil {
             note.openedFormat = UnsavedNoteDrafts.otherFormat(than: shownFormat, for: session.id)
+                ?? UnsavedCommentDrafts.otherFormat(than: shownFormat, for: session.id)
         }
         note.showSaved(for: shownFormat)
+        restoreTypedComment()
+        restoreTypedNoteComment()
         chat.load()
         material.loadAnnotations(sessionID: session.id, from: appModel)
     }

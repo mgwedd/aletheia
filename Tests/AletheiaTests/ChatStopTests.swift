@@ -62,6 +62,60 @@ final class ChatStopTests: XCTestCase {
         XCTAssertEqual(try pressEscape(isSending: false), 0)
     }
 
+    private final class Shown: ObservableObject { @Published var pane = true }
+
+    private struct ComingAndGoing: View {
+        @ObservedObject var shown: Shown
+        let draftID: UUID
+        @State var messages: [ChatMessage] = []
+        var body: some View {
+            VStack {
+                if shown.pane {
+                    ChatPaneView(
+                        title: "this session", messages: $messages, isSending: false, onSend: { _ in }, draftID: draftID)
+                }
+            }
+            .frame(width: 600, height: 500)
+        }
+    }
+
+    private func waitUntil(_ condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    }
+
+    /// Another tab, session or the app lock takes the box off screen.
+    func testAQuestionNotSentComesBackWithTheBox() throws {
+        let id = UUID()
+        UnsentQuestions.stash("What about sleep?", for: id)
+        let shown = Shown()
+        let hosting = NSHostingView(rootView: ComingAndGoing(shown: shown, draftID: id))
+        let window = TestWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        waitUntil { findTextView(in: hosting)?.string == "What about sleep?" }
+        XCTAssertEqual(findTextView(in: hosting)?.string, "What about sleep?")
+        XCTAssertNil(UnsentQuestions.take(for: id), "it is in the box now")
+
+        shown.pane = false
+        var kept: String?
+        waitUntil {
+            kept = UnsentQuestions.take(for: id)
+            return kept != nil
+        }
+        XCTAssertEqual(kept, "What about sleep?", "kept when the box goes")
+    }
+
+    func testBothAskSurfacesKeepWhatIsTyped() throws {
+        let views = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/App/Views")
+        for (file, id) in [("SessionDetailView.swift", "draftID: session.id"), ("PatientChatView.swift", "draftID: patient.id")] {
+            let source = try String(contentsOf: views.appendingPathComponent(file), encoding: .utf8)
+            XCTAssertTrue(source.contains(id), file)
+        }
+    }
+
     func testBothAskSurfacesWireStop() throws {
         let views = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

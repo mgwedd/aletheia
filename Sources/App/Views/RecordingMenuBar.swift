@@ -216,7 +216,8 @@ struct RecordingMenuBar: View {
         }
         .accessibilityElement(children: .combine)
         if appModel.patients.isEmpty {
-            Text(MenuBarPanel.Strings.noPatients)
+            Text(MenuBarPanel.Strings.nobodyListed(
+                folderIsOpen: !settings.dataFolderUnavailable && !(appModel.store?.isLocked ?? false)))
                 .font(Theme.Typography.body)
                 .foregroundStyle(Theme.muted.color)
                 .fixedSize(horizontal: false, vertical: true)

@@ -73,8 +73,11 @@ enum FileSaver {
     }
 
     /// Asks for one file with the given extension (a backup to restore).
-    static func chooseFile(prompt: String, message: String, fileExtension: String) -> URL? {
+    static func chooseFile(
+        prompt: String, message: String, fileExtension: String, showsHiddenFiles: Bool = false
+    ) -> URL? {
         let panel = NSOpenPanel()
+        panel.showsHiddenFiles = showsHiddenFiles
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
