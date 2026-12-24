@@ -116,6 +116,9 @@ enum ToolHealth {
         if let url = settings.dataRootURL {
             return ToolHealthCheck(kind: .dataFolder, title: "Data folder", status: .ok, detail: url.path)
         }
+        if settings.dataFolderUnavailable {
+            return ToolHealthCheck(kind: .dataFolder, title: "Data folder", status: .failed, detail: "\(DataFolderUnavailable.title). \(DataFolderUnavailable.detail)")
+        }
         return ToolHealthCheck(kind: .dataFolder, title: "Data folder", status: .failed, detail: "No folder chosen yet. Open Settings to pick one.")
     }
 

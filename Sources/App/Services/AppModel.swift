@@ -56,7 +56,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var securityAlerts: [SecurityAlert] = []
     private var failedUnlocks = FailedUnlockMonitor()
     private var didRunLaunchIntegrityCheck = false
-    private var lastDataRootPath: String?
+    /// The folder the stores were last built over. A page showing records from
+    /// one folder is rebuilt when this changes.
+    private(set) var lastDataRootPath: String?
     /// The persistent search index (`<dataRoot>/search.sqlite`), reused while the data folder is unchanged.
     private var searchIndex: SearchIndex?
     private var searchSync: Task<Void, Never>?
@@ -326,8 +328,23 @@ final class AppModel: ObservableObject {
         encryption.autoUnlockFromDevice()
     }
 
+    /// Tries the saved data folder again, once its disk is connected. False while
+    /// it still can't be reached.
+    func reconnectDataFolder() -> Bool {
+        guard settings.reconnectDataFolder() else { return false }
+        rebuildStore()
+        // As at launch: a key kept on this Mac opens the folder only behind the
+        // app lock. Without it the folder asks for its passphrase.
+        if settings.appLockEnabled { encryption.autoUnlockFromDevice() }
+        return true
+    }
+
     @discardableResult
     func chooseDataFolder() -> Bool {
+        if let refusal = settings.dataFolderChangeRefusal() {
+            errorMessage = refusal
+            return false
+        }
         guard let url = FolderPicker.choose() else { return false }
         do {
             try settings.setDataRoot(url)
@@ -576,6 +593,23 @@ final class AppModel: ObservableObject {
             errorMessage = error.localizedDescription
             return nil
         }
+    }
+
+    /// How long New session ignores a further press for the same patient, so a
+    /// double click doesn't leave an empty session in the record.
+    static let newSessionDebounce: TimeInterval = 10
+    private var lastNewSession: [UUID: Date] = [:]
+
+    /// **New session** on a patient's page. Nil when nothing was created: a press
+    /// within `newSessionDebounce` of the last one that made a session, or new
+    /// records are blocked (`fileVaultNotice` says so).
+    func pressNewSession(for patient: Patient, now: Date = Date()) throws -> SessionRecord? {
+        if let last = lastNewSession[patient.id],
+           (0..<Self.newSessionDebounce).contains(now.timeIntervalSince(last)) { return nil }
+        guard authorizeNewPHI(), let store else { return nil }
+        let session = try store.createSession(for: patient, on: now)
+        lastNewSession[patient.id] = now
+        return session
     }
 
     func savePatientNotes(_ patient: Patient) {

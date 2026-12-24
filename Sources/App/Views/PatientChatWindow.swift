@@ -24,7 +24,9 @@ struct PatientChatWindow: View {
         Group {
             if let patient {
                 PatientChatView(patient: patient) { NSApp.keyWindow?.performClose(nil) }
-                    .navigationTitle(ChatWords.windowTitle(patientName: patient.name))
+                    // Another data folder may hold the same patient: start over from it.
+                    .id(appModel.lastDataRootPath)
+                    .patientWindowTitle(ChatWords.windowTitle(patientName: patient.name))
             } else {
                 VStack(spacing: 10) {
                     Text(ChatWords.patientGone)
@@ -35,6 +37,7 @@ struct PatientChatWindow: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.window.color)
+                .patientWindowTitle("Ask About This Patient")
             }
         }
         .frame(minWidth: 640, minHeight: 440)

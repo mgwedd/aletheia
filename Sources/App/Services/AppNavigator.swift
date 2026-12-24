@@ -45,6 +45,15 @@ final class AppNavigator: ObservableObject {
 
     @Published var pendingSession: PendingSession?
 
+    /// The patient page on screen and the session open on it, by id only, so an
+    /// encrypted folder comes back where it was after a lock (`PatientSelection`).
+    struct OpenPage: Equatable {
+        let patientID: UUID
+        var sessionID: UUID? = nil
+    }
+
+    var openPage: OpenPage?
+
     /// Something to show inside Settings once its window is up (set by the
     /// Doctor's fix buttons). `SettingsView` consumes it.
     @Published var pendingSettings: SettingsRequest?
@@ -109,6 +118,12 @@ final class AppNavigator: ObservableObject {
         pendingPatientID = patientID
     }
 
+    /// Opens a patient at one of their sessions.
+    func requestOpen(patientID: UUID, sessionID: UUID) {
+        requestOpen(patientID: patientID)
+        requestOpenSession(patientID: patientID, sessionID: sessionID)
+    }
+
     /// Opens the target of a Spotlight hit. Session hits open the owning patient
     /// and request selecting the matched session; patient hits open the patient directly.
     func open(_ route: SpotlightRoute) {
@@ -119,6 +134,29 @@ final class AppNavigator: ObservableObject {
             requestOpen(patientID: patientID)
             requestOpenSession(patientID: patientID, sessionFolderName: folderName)
         }
+    }
+}
+
+extension AppNavigator.PendingSession {
+    /// The session this asks for, or nil when `sessions` doesn't hold it.
+    func target(in sessions: [SessionRecord]) -> SessionRecord? {
+        sessions.first { session in
+            if let sessionID, session.id == sessionID { return true }
+            if let sessionFolderName, session.folderName == sessionFolderName { return true }
+            return false
+        }
+    }
+}
+
+/// Where a navigation asked a session to open (its tab, note format, comment or
+/// match), kept with that session so no other one opens there.
+struct SessionTarget: Equatable {
+    let sessionID: UUID
+    let request: AppNavigator.PendingSession
+
+    static func request(_ target: SessionTarget?, for sessionID: UUID) -> AppNavigator.PendingSession? {
+        guard let target, target.sessionID == sessionID else { return nil }
+        return target.request
     }
 }
 

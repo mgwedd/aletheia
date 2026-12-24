@@ -9,6 +9,17 @@ enum DataFolderSelectionError: LocalizedError {
     }
 }
 
+/// When the data folder may be changed. A recording is saved to, and a
+/// transcript written into, the folder it was started in, so neither may lose it
+/// part-way.
+enum DataFolderChange {
+    static let busy = "A session is being recorded, saved or transcribed. Wait until it has finished, then change the data folder."
+
+    static func refusal(recording: Bool, transcribing: Bool) -> String? {
+        recording || transcribing ? busy : nil
+    }
+}
+
 enum DataFolderPolicy {
     struct ResourceFacts {
         var ubiquitous: Bool = false

@@ -94,12 +94,10 @@ extension When {
         try XCTUnwrap(app.appModel.startNewSession(for: patient), "New session did not create a session")
     }
 
-    /// Waits until the clock has moved on to a later second than `session` began in,
-    /// as it has between two human clicks. Waits on the condition, up to a deadline.
-    func waitUntilALaterSecondThan(_ session: SessionRecord) async throws {
-        try await eventually(within: 5, "the clock to pass the second \(session.date) began in") {
-            Date().timeIntervalSince1970.rounded(.down) > session.date.timeIntervalSince1970.rounded(.down)
-        }
+    /// Clicks **New session** on the patient's page that many seconds into the
+    /// check. Nil when the click made no session.
+    func clickNewSession(for patient: Patient, secondsIn seconds: TimeInterval) throws -> SessionRecord? {
+        try app.appModel.pressNewSession(for: patient, now: app.clock.now.addingTimeInterval(seconds))
     }
 
     /// The patient page's width in these checks: a typical window, less the sidebar.
@@ -272,6 +270,10 @@ extension Then where Subject == SessionList {
         expect(Set(subject.sessions.map(\.date)).count == subject.sessions.count,
                "expected each session to carry its own time, found duplicates")
     }
+}
+
+extension Then where Subject == SessionRecord? {
+    func wasIgnored() { expect(subject == nil, "expected the click to make no session") }
 }
 
 extension Then where Subject == SessionBadges {

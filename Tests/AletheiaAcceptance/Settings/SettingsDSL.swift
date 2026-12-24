@@ -410,6 +410,24 @@ extension When {
             .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Aletheia", isDirectory: true))
     }
 
+    /// A new folder on this Mac, which nothing but a busy session refuses.
+    func chooseAnotherDataFolder() -> FolderAttempt {
+        let folder = app.root.appendingPathComponent("another-folder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return chooseDataFolder(folder)
+    }
+
+    /// Restores a backup into a new folder, which would open that folder.
+    func restoreABackup() async -> FolderAttempt {
+        let before = app.settings.dataRootURL
+        let outcome = await app.appModel.restoreBackup(
+            archive: app.root.appendingPathComponent("a-backup"), passphrase: "correct horse battery staple",
+            into: app.root.appendingPathComponent("restored", isDirectory: true))
+        var message: String?
+        if case .failed(let reason) = outcome { message = reason }
+        return FolderAttempt(message: message, folderAfter: app.settings.dataRootURL, folderBefore: before)
+    }
+
     private func chooseDataFolder(_ url: URL) -> FolderAttempt {
         let before = app.settings.dataRootURL
         var message: String?
@@ -699,7 +717,23 @@ extension Then where Subject == LegalPane {
     }
 }
 
+extension Given {
+    /// Answers as the app does while its recorder is at work.
+    func aSessionIsBeingRecorded() {
+        app.settings.dataFolderChangeRefusal = { DataFolderChange.refusal(recording: true, transcribing: false) }
+    }
+
+    func theRecordingHasFinished() {
+        app.settings.dataFolderChangeRefusal = { DataFolderChange.refusal(recording: false, transcribing: false) }
+    }
+}
+
 extension Then where Subject == FolderAttempt {
+    func isInUse() {
+        expect(subject.message == nil, "expected the folder to be accepted, found \(subject.message ?? "")")
+        expect(subject.folderAfter != subject.folderBefore, "expected the chosen folder to be in use")
+    }
+
     func wasRefused(saying text: String) {
         expect(subject.message?.contains(text) == true, "expected a message with \"\(text)\", found \(subject.message ?? "none")")
         expectEqual(subject.folderAfter, subject.folderBefore, "the data folder after the refusal")

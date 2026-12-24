@@ -6,6 +6,9 @@ import SwiftUI
 /// Once up, it stays up until Finish setup, so completing a step never closes it.
 struct FirstRunGate: Equatable {
     let heldOpen: Bool
+    /// A folder was chosen but can't be reached: `DataFolderUnavailableView` is
+    /// up instead, since setup would read as a first launch.
+    let folderUnavailable: Bool
     let hasDataFolder: Bool
     let hasCompletedFirstRun: Bool
     let hasAcceptedCurrentTerms: Bool
@@ -14,12 +17,16 @@ struct FirstRunGate: Equatable {
     /// A license issued under the current terms counts as accepting them.
     init(settings: AppSettings, licenseCoversCurrentTerms: Bool = false) {
         heldOpen = settings.setupSheetHeldOpen
+        folderUnavailable = settings.dataFolderUnavailable
         hasDataFolder = settings.dataRootURL != nil
         hasCompletedFirstRun = settings.hasCompletedFirstRun
         hasAcceptedCurrentTerms = settings.hasAcceptedCurrentLegal || licenseCoversCurrentTerms
     }
 
-    var sheetShows: Bool { heldOpen || !hasDataFolder || !hasCompletedFirstRun || !hasAcceptedCurrentTerms }
+    var sheetShows: Bool {
+        guard !folderUnavailable else { return false }
+        return heldOpen || !hasDataFolder || !hasCompletedFirstRun || !hasAcceptedCurrentTerms
+    }
 
     /// The sheet is on screen: hold it there until Finish setup.
     @MainActor
@@ -97,6 +104,15 @@ enum FirstRunSummaryStep {
     static let detail = "Summaries take a while on this Mac. With this on, Aletheia writes each session's summary as a draft once its recording is transcribed, and sends a notification when it's ready to review."
 
     static func isOffered(isAppleSilicon: Bool) -> Bool { !isAppleSilicon }
+}
+
+/// What the app says when the data folder it was using can't be reached.
+enum DataFolderUnavailable {
+    static let title = "Your data folder can't be reached"
+    static let detail = "It may be on a disk that isn't connected or is still locked. Connect the disk, then try again."
+    static let moved = "If you moved the folder, choose it where it is now. Choosing a different folder opens that one instead and moves nothing."
+    static let tryAgainButton = "Try Again"
+    static let stillMissing = "The folder still can't be reached."
 }
 
 /// What the Data folder step of setup says.

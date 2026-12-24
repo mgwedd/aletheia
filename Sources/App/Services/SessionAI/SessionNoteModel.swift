@@ -11,6 +11,13 @@ final class SessionNoteModel: ObservableObject {
     /// The Copy button's "Copied" feedback.
     let copyFeedback = CopyFeedback()
 
+    /// The format a search hit or a note-ready notice opened this session at.
+    /// It is for this session only: the app-wide choice changes when the
+    /// therapist picks a format, which also ends this.
+    @Published var openedFormat: ProgressNoteFormat?
+    /// The format the pane shows.
+    var shownFormat: ProgressNoteFormat { openedFormat ?? settings.progressNoteFormat }
+
     /// The note shown for the chosen format.
     @Published var summaryText = ""
     /// Fingerprint of the transcript the shown note was written from.
@@ -105,7 +112,7 @@ final class SessionNoteModel: ObservableObject {
 
     func refreshHasPreviousNote() {
         guard let store = appModel.store else { hasPreviousNote = false; return }
-        hasPreviousNote = store.previousNote(for: patient, session: session, format: settings.progressNoteFormat) != nil
+        hasPreviousNote = store.previousNote(for: patient, session: session, format: shownFormat) != nil
         refreshNoteStatus()
     }
 
@@ -116,7 +123,7 @@ final class SessionNoteModel: ObservableObject {
 
     func refreshNoteStatus() {
         guard let store = appModel.store else { return }
-        let format = settings.progressNoteFormat
+        let format = shownFormat
         sessionHasSigned = store.hasSignedNote(for: patient, session: session)
         do {
             noteStatus = try store.noteLifecycle(for: patient, session: session, format: format)
@@ -137,7 +144,7 @@ final class SessionNoteModel: ObservableObject {
     func sign() {
         guard let store = appModel.store else { return }
         do {
-            try store.signNote(for: patient, session: session, format: settings.progressNoteFormat)
+            try store.signNote(for: patient, session: session, format: shownFormat)
             refreshNoteStatus()
             sessionUpdated()
         } catch {
@@ -148,7 +155,7 @@ final class SessionNoteModel: ObservableObject {
     func reopen() {
         guard let store = appModel.store else { return }
         do {
-            try store.reopenSignedNote(for: patient, session: session, format: settings.progressNoteFormat)
+            try store.reopenSignedNote(for: patient, session: session, format: shownFormat)
             refreshNoteStatus()
             refreshHasPreviousNote()
             sessionUpdated()
@@ -177,7 +184,7 @@ final class SessionNoteModel: ObservableObject {
 
     func beginEditing() {
         noteDraft = summaryText
-        editingFormat = settings.progressNoteFormat
+        editingFormat = shownFormat
         isEditingNote = true
     }
 
@@ -225,7 +232,7 @@ final class SessionNoteModel: ObservableObject {
         }
         guard canSaveEdit else { return false }
         do {
-            try store.saveEditedNote(noteDraft, for: patient, session: session, format: settings.progressNoteFormat)
+            try store.saveEditedNote(noteDraft, for: patient, session: session, format: shownFormat)
             summaryText = noteDraft
             isEditingNote = false
             sessionUpdated()
@@ -239,7 +246,7 @@ final class SessionNoteModel: ObservableObject {
     func restorePrevious() {
         guard let store = appModel.store else { return }
         do {
-            if let restored = try store.restorePreviousNote(for: patient, session: session, format: settings.progressNoteFormat) {
+            if let restored = try store.restorePreviousNote(for: patient, session: session, format: shownFormat) {
                 summaryText = restored
                 sessionUpdated()
             }
@@ -255,7 +262,7 @@ final class SessionNoteModel: ObservableObject {
     /// edited text as the previous version either way.)
     func requestGenerate() {
         guard let store = appModel.store, !noteLocked else { return }
-        let state = store.noteEditState(for: patient, session: session, format: settings.progressNoteFormat)
+        let state = store.noteEditState(for: patient, session: session, format: shownFormat)
         if state == .unreadable {
             alert(.message(StoreError.noteUnreadable.localizedDescription))
         } else if NoteEditing.shouldArchiveBeforeReplacing(state) {
@@ -312,7 +319,7 @@ final class SessionNoteModel: ObservableObject {
         // Cancel any background digest in flight for this session so this note
         // doesn't wait behind it, and builds the digest inline with live progress.
         integrations.digests.cancel(session.id)
-        let format = settings.progressNoteFormat
+        let format = shownFormat
         generatingFormat = format
         noteHighWater = ProgressHighWater()
         let depth = settings.noteDepth
@@ -345,7 +352,7 @@ final class SessionNoteModel: ObservableObject {
             makeStream: { [self] in
                 // The job has started: drop the old note so the pane can show
                 // progress until the first token.
-                if settings.progressNoteFormat == format { summaryText = ""; noteCoverage = nil }
+                if shownFormat == format { summaryText = ""; noteCoverage = nil }
                 return LongSessionNote.stream(
                     format: format,
                     transcript: transcript,
@@ -369,13 +376,13 @@ final class SessionNoteModel: ObservableObject {
                     live: { started, change in runner.update(started: started, change) },
                     coverage: { [self] in
                         produced.text = $0
-                        if settings.progressNoteFormat == format { noteCoverage = $0 }
+                        if shownFormat == format { noteCoverage = $0 }
                     }
                 )
             },
             onReveal: { [self] text in
                 // Scrub speaker codes as it writes, so "Y:" never shows mid-note.
-                if settings.progressNoteFormat == format { summaryText = SpeakerCodes.scrub(text, clientName: patient.name) }
+                if shownFormat == format { summaryText = SpeakerCodes.scrub(text, clientName: patient.name) }
             },
             onError: { [self] error in
                 if let incident = AIEngineIncident.from(error: error) {
@@ -384,14 +391,14 @@ final class SessionNoteModel: ObservableObject {
                     alert(.message(error.localizedDescription))
                 }
                 // The reveal blanked the pane; put back what is actually saved.
-                if settings.progressNoteFormat == format {
+                if shownFormat == format {
                     summaryText = savedNote(for: format)
                     noteCoverage = savedCoverage(for: format)
                 }
             },
             onFinish: { [self] raw in
                 if noteStopping, discardsStoppedNote {
-                    if settings.progressNoteFormat == format {
+                    if shownFormat == format {
                         summaryText = savedNote(for: format)
                         noteCoverage = savedCoverage(for: format)
                     }
@@ -403,23 +410,23 @@ final class SessionNoteModel: ObservableObject {
                 // Stopped part-way: say the saved note is only what was written so far.
                 if noteStopping, !final.isEmpty, !(produced.text ?? "").contains(LongSessionNote.CheckOutcome.stopped.text) {
                     produced.text = [produced.text, LongSessionNote.stoppedEarlyText].compactMap { $0 }.joined(separator: " ")
-                    if settings.progressNoteFormat == format { noteCoverage = produced.text }
+                    if shownFormat == format { noteCoverage = produced.text }
                 }
                 guard !final.isEmpty else {
                     // Stopped before the first token, or empty output: the pane
                     // was cleared at start, so put back what is saved.
-                    if settings.progressNoteFormat == format {
+                    if shownFormat == format {
                         summaryText = savedNote(for: format)
                         noteCoverage = savedCoverage(for: format)
                     }
                     return
                 }
-                if settings.progressNoteFormat == format { summaryText = final }
+                if shownFormat == format { summaryText = final }
                 do {
                     try store.saveGeneratedNote(final, for: patient, session: session, format: format, generatedFromTranscript: transcript, coverage: produced.text)
                 } catch {
                     alert(.message(error.localizedDescription))
-                    if settings.progressNoteFormat == format {
+                    if shownFormat == format {
                         summaryText = savedNote(for: format)
                         noteCoverage = savedCoverage(for: format)
                     }
@@ -427,7 +434,7 @@ final class SessionNoteModel: ObservableObject {
                 }
                 // Record which transcript this note came from (the snapshot the
                 // request used, not whatever the transcript is by now).
-                if settings.progressNoteFormat == format {
+                if shownFormat == format {
                     refreshHasPreviousNote()
                     noteFingerprint = NoteFreshness.fingerprint(of: transcript)
                     // The format may have been switched away and back during the run.

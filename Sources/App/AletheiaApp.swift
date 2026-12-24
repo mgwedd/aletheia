@@ -217,6 +217,11 @@ struct AletheiaApp: App {
         encryption.isWritingInBackground = { [weak recorder, weak transcription] in
             (recorder.map { $0.isBusy || $0.hasOpenRecording } ?? false) || (transcription?.isBusy ?? false)
         }
+        settings.dataFolderChangeRefusal = { [weak recorder, weak transcription] in
+            DataFolderChange.refusal(
+                recording: recorder.map { $0.isBusy || $0.hasOpenRecording } ?? false,
+                transcribing: transcription?.isBusy ?? false)
+        }
         // A recording, transcription or AI job means the model is about to be
         // needed (the note follows the recording), so each holds it loaded.
         let modelUnloader = ModelIdleUnloader(settings: settings, isBusy: {
@@ -298,6 +303,9 @@ struct AletheiaApp: App {
                     .environmentObject(appModel)
                     .noWritingTools()
             }
+            .modifier(DataFolderUnavailableSheet(settings: settings, appModel: appModel) {
+                showDataFolderMove = settings.dataRootURL != nil && settings.dataRootVerdict != .ok
+            })
             .frame(minWidth: 900, minHeight: 600)
             .onAppear {
                 showDataFolderMove = settings.dataRootURL != nil && settings.dataRootVerdict != .ok
@@ -477,6 +485,7 @@ private struct LockCover: ViewModifier {
         let interactive = LockCoverPolicy.contentInteractionEnabled(isLocked: appLock.isLocked)
         return content
             .environment(\.lockGeneration, appLock.lockGeneration)
+            .environment(\.isPatientContentCovered, !covers.isEmpty)
             // While locked the cover is only a picture: take away hit testing,
             // keyboard focus and Accessibility from what is underneath it.
             .allowsHitTesting(interactive)

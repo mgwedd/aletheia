@@ -75,6 +75,15 @@ final class SettingsSpec: AcceptanceCase {
         then(when.chooseDataFolderInCloudSyncedFolder()).wasRefused(saying: Copy.staysOnThisMac)
     }
 
+    func test_SETTINGS_22() async throws {
+        given.aSessionIsBeingRecorded()
+        then(when.chooseAnotherDataFolder()).wasRefused(saying: Copy.sessionStillBusy)
+        then(await when.restoreABackup()).wasRefused(saying: Copy.sessionStillBusy)
+
+        given.theRecordingHasFinished()
+        then(when.chooseAnotherDataFolder()).isInUse()
+    }
+
     func test_SETTINGS_14() async throws {
         let move = try when.moveSyncedFolderToThisMac()
 

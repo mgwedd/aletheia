@@ -3,7 +3,9 @@ import Foundation
 /// How the data folder row in General reads.
 enum DataFolderDisplay {
     static let chooseButton = "Choose…"
-    static func text(for folder: URL?) -> String { folder?.path ?? "Not chosen yet" }
+    static func text(for folder: URL?, unavailable: Bool = false) -> String {
+        folder?.path ?? (unavailable ? "Can't be reached" : "Not chosen yet")
+    }
 }
 
 /// What the General pane's Legal card holds, left to right.

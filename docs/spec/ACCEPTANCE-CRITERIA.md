@@ -21,6 +21,7 @@ Before you start: a Release build and a throwaway data folder, with no earlier A
 - **SETUP-13** Read the Data folder step → it recommends the standard location on this Mac and says any other folder must be on this Mac, not in iCloud Drive, Dropbox, Google Drive, OneDrive or Box or on a network drive, and on an encrypted disk if external.
 - **SETUP-14** With the terms already accepted, click **Use the standard location** → the sheet stays up and says where client records will be kept until you click **Finish setup**.
 - **SETUP-15** A fresh install on an Intel Mac → the setup sheet suggests "After recording, write the summary automatically", says summaries take a while on this Mac and a notification comes when one is ready, and leaves it off until you turn it on. Apple silicon Macs don't see the suggestion.
+- **SETUP-16** Open Aletheia while the disk holding the data folder is disconnected → it says **Your data folder can't be reached** in place of the setup sheet and keeps the choice of folder; connect the disk and click **Try Again** → the same folder opens.
 
 ## 2. Add a patient (PATIENT)
 Before you start: setup finished, a data folder chosen, and the disk encrypted with FileVault.
@@ -256,6 +257,7 @@ Before you start: a Mac that can authenticate with Touch ID or a password.
 - **LOCK-12** Quit and reopen with the key kept, then unlock with Touch ID → patients appear with no passphrase asked, and none showed before.
 - **LOCK-13** On a fresh install, open **Settings** > **Security** → "Lock when Aletheia is hidden" is on; an install that turned it off keeps it off.
 - **LOCK-14** Delete a session's recording whose temporary audio folder can't be removed → the app says the recording wasn't deleted.
+- **LOCK-15** With an encrypted folder and a session open, let Aletheia lock, then unlock → the same patient and session are open again.
 
 ## 13. Encryption at rest (ENCRYPT)
 Before you start: a developer build, or a data folder that is already encrypted; Privacy & Security shows the encryption controls only then.
@@ -307,6 +309,7 @@ Before you start: setup finished.
 - **SETTINGS-19** An Intel Mac whose processor lacks AVX2 (older than 2013) → **AI and models** says this Mac can't run speech recognition or the AI, and transcribing or asking the AI gives that reason instead of crashing. Other Macs see no such notice.
 - **SETTINGS-20** A fresh install on any Mac, Intel or Apple silicon → **Write the summary after recording** in **General** is off.
 - **SETTINGS-21** Open **AI and models** > **Built-in model** → **Free memory after** offers 5, 10 and 15 minutes, 10 on a fresh install, and the choice stays after relaunch. The model is unloaded only once Aletheia has sat that long with no use, no recording, no transcription and no AI work queued or running; a long recording or answer never loses it partway.
+- **SETTINGS-22** While a session is being recorded, saved or transcribed, change the data folder with **Choose…**, a restore or a move → it is refused with the reason and the current folder is kept; once the work has finished, the folder can be changed.
 
 ## 16. Security panel, activity log and Doctor (SECURITY)
 Before you start: a data folder with some activity (unlock, export, delete a patient).

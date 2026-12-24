@@ -22,6 +22,16 @@ final class SetupUITests: AcceptanceCase {
         then(sheet).isGone()
     }
 
+    func test_SETUP_16_aDisconnectedDataFolderIsNotSetup() {
+        given.theDataFolderDiskIsNotConnected()
+
+        let notice = when.openWithTheDataFolderMissing()
+
+        then(notice).takesThePlaceOfSetup()
+        when.tryAgain(on: notice)
+        then(notice).saysItIsStillMissing()
+    }
+
     func test_SETUP_15_intelSetupSuggestsWritingTheSummaryAfterRecording() {
         given.setupOnAnIntelMac(true)
         then(when.lookAtSetup()).suggestsWritingTheSummaryAfterRecording()
