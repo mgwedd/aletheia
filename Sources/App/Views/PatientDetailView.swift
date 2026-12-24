@@ -28,13 +28,15 @@ struct PatientDetailView: View {
     /// refresh() a stored copy would no longer equal the row's tag and the
     /// highlight would be lost.
     @State private var selectedSessionID: UUID?
-    /// Asks the open session whether it has unsaved transcript edits before the
+    /// Asks the open session whether it has unsaved edits before the
     /// selection moves to another session.
     @StateObject private var editGuard = UnsavedTranscriptGuard()
     /// The selection the user asked for while edits were unsaved, held while the
     /// Save / Discard / Cancel prompt is up.
     @State private var pendingSelection: SessionSelection?
     @State private var showUnsavedPrompt = false
+    /// What was unsaved when the prompt went up, for its wording.
+    @State private var promptedEdits: UnsavedEdits = .transcript
     @State private var sessionInitialTab: SessionTab = .transcript
     @State private var sessionInitialNoteFormat: ProgressNoteFormat?
     @State private var sessionInitialShowingMyNotes = false
@@ -111,7 +113,7 @@ struct PatientDetailView: View {
         } message: {
             Text(errorMessage ?? "")
         }
-        .confirmationDialog("Save your transcript edits?", isPresented: $showUnsavedPrompt, titleVisibility: .visible) {
+        .confirmationDialog(promptedEdits.promptTitle, isPresented: $showUnsavedPrompt, titleVisibility: .visible) {
             Button("Save") {
                 if editGuard.save() { applyPendingSelection() } else { pendingSelection = nil }
             }
@@ -121,7 +123,7 @@ struct PatientDetailView: View {
             }
             Button("Cancel", role: .cancel) { pendingSelection = nil }
         } message: {
-            Text("This session's transcript has changes you haven't saved.")
+            Text(promptedEdits.promptMessage)
         }
     }
 
@@ -218,7 +220,7 @@ struct PatientDetailView: View {
     }
 
     /// The session list's selection, routed through `requestSelection` so a
-    /// click on another session can't silently drop unsaved transcript edits.
+    /// click on another session can't silently drop unsaved edits.
     /// A click on the list's empty space reports `nil`; that is ignored so it
     /// doesn't close the open session (it closes from the session's own Close
     /// button, or when the session itself disappears, see `refresh`).
@@ -236,6 +238,7 @@ struct PatientDetailView: View {
         guard id != selectedSessionID else { return }
         if editGuard.hasUnsavedEdits {
             pendingSelection = SessionSelection(id: id)
+            promptedEdits = editGuard.unsavedEdits
             showUnsavedPrompt = true
         } else {
             selectedSessionID = id
@@ -323,7 +326,7 @@ struct PatientDetailView: View {
     }
 
     /// The session list. Selection is by id and goes through `guardedSelection`,
-    /// so the unsaved-transcript prompt still guards every switch.
+    /// so the unsaved-edits prompt still guards every switch.
     private var sessionList: some View {
         List(sessions, selection: guardedSelection) { session in
             SessionRow(
@@ -405,7 +408,7 @@ struct PatientDetailView: View {
     }
 
     /// Selects the session global search or Spotlight asked for, if it belongs
-    /// to this patient. Goes through `requestSelection`, so unsaved transcript edits
+    /// to this patient. Goes through `requestSelection`, so unsaved edits
     /// are still guarded.
     private func openPendingSession() {
         guard let pending = navigator.pendingSession, pending.patientID == patient.id else { return }

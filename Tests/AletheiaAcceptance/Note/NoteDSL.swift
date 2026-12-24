@@ -99,6 +99,36 @@ extension Then where Subject == NotePane {
                     "the instructions in effect")
     }
 
+    func asksBeforeSwitching(_ question: String) {
+        expectEqual(subject.questionBeforeSwitching, question, "the question before another session opens")
+    }
+
+    func switchesWithoutAsking() {
+        expectEqual(subject.questionBeforeSwitching, nil, "the question before another session opens")
+    }
+
+    func hasInTheEditor(_ text: String) {
+        expectEqual(subject.textInEditor, text, "the unsaved text in the editor")
+    }
+
+    func isNotBeingEdited() {
+        expectEqual(subject.textInEditor, nil, "the unsaved text in the editor")
+    }
+
+    func hasSaved(_ text: String, as format: NoteFormat) {
+        expectEqual(subject.savedNote(format.progress), text, "the saved note")
+    }
+
+    func asksAboutTheTranscriptBeforeSigning() {
+        expect(subject.asksAboutTheTranscriptBeforeSigning, "Sign note did not ask about the unsaved transcript edits")
+        expect(!subject.asksToConfirmSigning, "Sign note went on to sign with unsaved transcript edits")
+    }
+
+    func asksToConfirmSigning() {
+        expect(subject.asksToConfirmSigning, "Sign note did not ask to confirm signing")
+        expect(!subject.asksAboutTheTranscriptBeforeSigning, "Sign note asked about a transcript with nothing unsaved")
+    }
+
     func keepsMyNotesAs(_ text: String) {
         expectEqual(subject.myNotesOnDisk, text, "My Notes on disk")
     }

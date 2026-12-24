@@ -324,6 +324,29 @@ final class NotesTab {
         model.saveEdited()
     }
 
+    /// Clicks Edit and changes the note to `text`, without saving.
+    func typeInEditor(_ text: String) {
+        model.beginEditing()
+        model.noteDraft = text
+    }
+
+    /// Goes to another patient, which can't ask about unsaved edits first.
+    func leaveWithoutBeingAsked() { model.keepUnsavedEdit() }
+
+    /// The question asked when another session is clicked now; nil when it just opens.
+    var questionBeforeSwitching: String? { model.hasUnsavedEdit ? UnsavedEdits.note.promptTitle : nil }
+
+    /// The text in the open editor, nil when the note is not being edited.
+    var textInEditor: String? { model.isEditingNote ? model.noteDraft : nil }
+
+    /// Clicks Sign note…, with or without unsaved edits in the transcript.
+    func clickSign(transcriptHasUnsavedEdits: Bool) {
+        model.requestSign(transcriptHasUnsavedEdits: transcriptHasUnsavedEdits)
+    }
+
+    var asksAboutTheTranscriptBeforeSigning: Bool { model.confirmingTranscriptBeforeSigning }
+    var asksToConfirmSigning: Bool { model.confirmingSign }
+
     func changeTranscript(to text: String) throws {
         try desk.store.saveTranscript(text, for: stored.patient, session: stored.session)
         try desk.reload(inputs, of: stored)

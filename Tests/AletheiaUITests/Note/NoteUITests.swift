@@ -354,4 +354,32 @@ final class NoteUITests: AcceptanceCase {
 
         then(session).writesNoSummary()
     }
+
+    func test_NOTE_31_unsavedNoteEditsAreAskedAboutBeforeAnotherSession() {
+        given.aSession(transcript: SessionContent.shortTranscript, replies: [Copy.soapReply])
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+        _ = when.generateNote(on: tab, until: "Follow up next week.")
+        tab.driver.button(Copy.edit).click()
+        tab.editor.click()
+        tab.editor.typeText(" My own edit.")
+
+        tab.driver.tap(Copy.newSession)
+
+        then(tab).asksToSaveTheNoteBeforeSwitching()
+    }
+
+    func test_NOTE_32_signingAsksAboutUnsavedTranscriptEdits() {
+        given.aSession(transcript: SessionContent.shortTranscript, replies: [Copy.soapReply])
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+        _ = when.generateNote(on: tab, until: "Follow up next week.")
+        when.openTheTranscript()
+        let transcript = when.readTranscript().transcript
+        transcript.textView.click()
+        transcript.textView.typeText("later ")
+        when.openNotesTab().driver.tap(Copy.signNote)
+
+        then(tab).asksAboutTheTranscriptBeforeSigning()
+    }
 }

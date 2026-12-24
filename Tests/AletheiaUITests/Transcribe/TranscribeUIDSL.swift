@@ -4,6 +4,9 @@ extension Copy {
     static let transcribingTitle = "Transcribing…"
     static let transcriptTab = "Transcript"
     static let importAudio = "Import Audio…"
+    static let transcribe = "Transcribe"
+    static let replaceTranscript = "Replace this transcript?"
+    static let transcribeAgain = "Transcribe Again"
     static let callAudio = "Call audio"
     static let onlyYourMicrophone = "Only your microphone was recorded"
     static let dismissNotice = "Dismiss"
@@ -42,6 +45,16 @@ extension Given {
         }
     }
 
+    /// A transcribed session whose recording was kept.
+    func aTranscribedSessionWithItsRecording() {
+        app.seed {
+            $0.license = "test"
+            $0.fileVault = "on"
+            $0.patients = [.init(name: "Jane Doe", sessions: 1, transcript: SessionContent.shortTranscript, recording: true)]
+            $0.open = "Jane Doe"
+        }
+    }
+
     /// A session with a recording being transcribed, never finishing.
     func aSessionBeingTranscribed() {
         app.seed {
@@ -56,6 +69,12 @@ extension Given {
 }
 
 extension When {
+    func pressTranscribe() -> TranscriptOnScreen {
+        app.ensureLaunched()
+        app.tap(Copy.transcribe)
+        return TranscriptOnScreen(driver: app)
+    }
+
     func importARecording() {
         app.ensureLaunched()
         app.tap(Copy.importAudio)
@@ -83,6 +102,12 @@ extension Then where Subject == TranscriptOnScreen {
         let lines = subject.text.components(separatedBy: "\n").filter { $0.contains(words) }
         expect(lines.count == 1, "\"\(words)\" should appear once: \(lines)")
         expect(lines.allSatisfy { $0.contains("] \(speaker)") }, "\"\(words)\" is not under \(speaker): \(lines)")
+    }
+
+    func asksBeforeReplacing() {
+        expect(subject.driver.exists(subject.driver.anything(containing: Copy.replaceTranscript)),
+               "Transcribe did not ask \"\(Copy.replaceTranscript)\"")
+        expect(subject.driver.exists(subject.driver.button(Copy.transcribeAgain)), "no \"\(Copy.transcribeAgain)\" button")
     }
 
     func clientTurnStartsWithFirstName(_ name: String) {

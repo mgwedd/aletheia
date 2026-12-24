@@ -109,6 +109,7 @@ Before you start: a session that has a recording and no transcript.
 - **TRANSCRIBE-22** Transcribe a session where only your microphone held speech → the transcript is saved, the tab says only your microphone was recorded and every line is labeled "You", with **Dismiss**, and an "Only your microphone was transcribed" notification arrives instead of "Transcript ready".
 - **TRANSCRIBE-23** Transcribe a call whose call recording has sound but no speech that could be found → the transcript is saved, the recording is kept, and the tab says so.
 - **TRANSCRIBE-24** Click **Transcribe** when part of the recording couldn't be saved to the session after **Stop** → that part is saved first and included; if it still can't be saved, an alert says so, nothing is transcribed and no audio is deleted.
+- **TRANSCRIBE-25** Click **Transcribe** on a session that already has a transcript → "Replace this transcript?" asks before the new transcript replaces it.
 
 ## 6. Comment on the transcript (COMMENT)
 Before you start: a session with a saved transcript and no comments.
@@ -149,6 +150,8 @@ Before you start: a session with a transcript, the AI model downloaded, and a co
 - **NOTE-25** Generate a Summary at Focus on a session over 30 minutes when the check sends back transcript lines instead of a note → the note keeps its draft with no transcript lines, and the coverage line says the check returned the session material.
 - **NOTE-26** Generate a Summary at Concise, Natural or Detailed → after the session, the AI is asked last for a summary of the whole session at that depth's length (about 80–150, 150–300 or 300–600 words).
 - **NOTE-27** Generate a Summary at Concise when the AI writes more than 150 words → the note keeps its whole sentences up to 150 words and ends on a full sentence, and a later sentence with a risk phrase stays in.
+- **NOTE-31** Edit a note, then click another session without saving → "Save your note edits?" offers **Save**, **Discard Edits** and **Cancel**; if you go to another patient or the note's format changes instead, the edits are still in the editor when you open that note again.
+- **NOTE-32** Edit the transcript, then click **Sign note…** without saving → "Save your transcript edits first?" asks before you can sign.
 
 ## 8. Chat and Q&A (CHAT)
 Before you start: a patient with at least two sessions that have transcripts, and the AI model downloaded.

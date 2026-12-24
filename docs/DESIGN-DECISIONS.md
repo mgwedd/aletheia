@@ -140,16 +140,15 @@ flowchart TD
   TX -.read live.-> SE["search, export, patient-chat context"]
 ```
 
-### An existing hazard, independent of this feature
+### Replacing a transcript asks first
 
 `Transcribe` is enabled whenever `mic.caf` or `call.caf` exists
-(`hasAnyRecording`), with no check for an existing transcript and no
-confirmation. Whenever audio is retained (opt-in with encryption, or kept
-because the first transcript was blank), tapping Transcribe again already
-overwrites `transcript.txt` through `saveTranscript` with no history. Hand
-edits and any deliberate removal of identifying text are lost silently. A
-retranscribe feature would formalise this path, so fix the silent overwrite
-first.
+(`hasAnyRecording`). Whenever audio is retained (opt-in with encryption, kept
+because the first transcript was blank, or because it couldn't be deleted),
+tapping Transcribe again overwrites `transcript.txt` with no history, so hand
+edits and any deliberate removal of identifying text are lost. It asks
+"Replace this transcript?" first (`SessionActionPolicy.asksBeforeTranscribing`),
+and the editor is read-only until the run ends.
 
 ### What is keyed to the transcript
 

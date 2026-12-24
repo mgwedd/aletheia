@@ -90,7 +90,7 @@ struct SessionDetailView: View {
     /// time in the split view) can refresh its "has recording/transcript/
     /// summary" badges without the therapist needing to click away and back.
     var onSessionUpdated: () -> Void = {}
-    /// Lets the session list ask this view about unsaved transcript edits before
+    /// Lets the session list ask this view about unsaved edits before
     /// switching to another session.
     var editGuard: UnsavedTranscriptGuard? = nil
     var initialTab: SessionTab = .transcript
@@ -200,6 +200,9 @@ struct SessionDetailView: View {
     /// changed" sync below replace it.
     @State private var restoredDraft = false
     @State private var showDiscardConfirm = false
+    @State private var confirmingReplaceTranscript = false
+    /// Marks this view as the one attached to `editGuard`.
+    @State private var guardOwner = UUID()
     @State private var editingInstructions = false
     /// The note text as last read from / written to the store. `load()` assigns
     /// `sessionNote` programmatically, which fires `onChange`; comparing against
@@ -388,7 +391,8 @@ struct SessionDetailView: View {
             // Navigation that couldn't ask first (another patient, a search hit):
             // keep the unsaved edits for the next time this session opens.
             UnsavedTranscriptDrafts.stash(transcriptDraft, saved: transcriptText, for: session.id)
-            editGuard?.detach()
+            note.keepUnsavedEdit()
+            editGuard?.detach(owner: guardOwner)
             // A note must not start after the user has left.
             note.cancelWaiter()
         }
@@ -588,6 +592,12 @@ struct SessionDetailView: View {
         .background(Theme.panel.color)
         .themeDivider(.top)
         .themeDivider(.bottom)
+        .confirmationDialog(SessionActionPolicy.replaceTranscriptTitle, isPresented: $confirmingReplaceTranscript, titleVisibility: .visible) {
+            Button("Transcribe Again", role: .destructive) { startTranscribing() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(SessionActionPolicy.replaceTranscriptMessage)
+        }
     }
 
     private var actionControls: some View {
@@ -654,8 +664,7 @@ struct SessionDetailView: View {
             // (the progress itself is the band under the tab bar).
             if offersTranscribe {
                 Button {
-                    noSpeechNotice = nil
-                    transcription.start(patient: patient, session: session)
+                    requestTranscribe()
                 } label: {
                     Label("Transcribe", systemImage: "waveform")
                 }
@@ -995,7 +1004,7 @@ struct SessionDetailView: View {
                 ) {
                     TranscriptTextView(
                         text: $transcriptDraft,
-                        isEditable: transcriptReadError == nil && !note.sessionHasSigned,
+                        isEditable: transcriptReadError == nil && !note.sessionHasSigned && !isTranscribing && !isQueued,
                         comments: activeAnchors,
                         selection: $transcriptSelection,
                         selectionRange: $transcriptSelectionRange,
@@ -1068,7 +1077,7 @@ struct SessionDetailView: View {
                     quote: pendingQuote,
                     text: $inlineCommentBody,
                     onCancel: { showInlineComposer = false },
-                    onSave: saveInlineComment
+                    onSave: { saveInlineComment() }
                 )
                 .frame(width: max(300, proxy.size.width - Self.composerLeading - Self.composerTrailing))
                 .background(
@@ -1169,11 +1178,13 @@ struct SessionDetailView: View {
         return TranscriptTimeline.seconds(forQuote: quote, in: transcriptText)
     }
 
-    private func saveInlineComment() {
-        guard let commentStore = appModel.commentStore else { return }
+    /// Returns whether the comment was saved.
+    @discardableResult
+    private func saveInlineComment() -> Bool {
+        guard let commentStore = appModel.commentStore else { return false }
         let quote = pendingQuote
         let body = inlineCommentBody.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !quote.isEmpty, !body.isEmpty else { return }
+        guard !quote.isEmpty, !body.isEmpty else { return false }
         let anchorSecs = anchorSeconds(quote: quote, start: pendingQuoteStart)
         let created = appModel.addComment(
             sessionID: session.id,
@@ -1184,10 +1195,11 @@ struct SessionDetailView: View {
         )
         allComments = commentStore.comments(sessionID: session.id)
         // Keep the composer (and the typed comment) open when the save failed.
-        guard let created else { return }
+        guard let created else { return false }
         showInlineComposer = false
         // Bring the new card into view in the rail.
         focusComment(created.id)
+        return true
     }
 
     /// Requests focus on a comment: highlights its card, scrolls the card into
@@ -1280,7 +1292,11 @@ struct SessionDetailView: View {
     /// and the error is shown; nothing is lost. Returns whether it was saved.
     @discardableResult
     private func saveTranscriptDraft() -> Bool {
-        guard transcriptReadError == nil, !note.sessionHasSigned else { return false }
+        guard transcriptReadError == nil else { return false }
+        if let refusal = TranscriptEditBar.saveRefusal(isSigned: note.sessionHasSigned, hasDataFolder: appModel.store != nil) {
+            errorMessage = refusal
+            return false
+        }
         guard let store = appModel.store else { return false }
         let text = transcriptDraft
         do {
@@ -1298,6 +1314,41 @@ struct SessionDetailView: View {
 
     private func discardTranscriptEdits() {
         transcriptDraft = transcriptText
+    }
+
+    /// A comment is being written on the transcript and has words in it.
+    private var hasTypedComment: Bool {
+        showInlineComposer && !inlineCommentBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The same for a comment on the note.
+    private var hasTypedNoteComment: Bool {
+        showNoteComposer && !noteInlineCommentBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// What `editGuard` asks about before another session replaces this one.
+    private var unsavedEdits: UnsavedEdits {
+        var edits: UnsavedEdits = []
+        if transcriptIsDirty { edits.insert(.transcript) }
+        if note.hasUnsavedEdit { edits.insert(.note) }
+        if hasTypedComment || hasTypedNoteComment { edits.insert(.comment) }
+        return edits
+    }
+
+    /// Saves all of `unsavedEdits`, stopping at the first that fails.
+    private func saveUnsavedEdits() -> Bool {
+        if transcriptIsDirty, !saveTranscriptDraft() { return false }
+        if note.hasUnsavedEdit, !note.saveEdited() { return false }
+        if hasTypedComment, !saveInlineComment() { return false }
+        if hasTypedNoteComment, !saveNoteInlineComment() { return false }
+        return true
+    }
+
+    private func discardUnsavedEdits() {
+        discardTranscriptEdits()
+        note.cancelEditing()
+        showInlineComposer = false
+        showNoteComposer = false
     }
 
     private var myNotesView: some View {
@@ -1343,9 +1394,10 @@ struct SessionDetailView: View {
     }
 
     /// The Notes tab: one picker across the drafted formats and the therapist's
-    /// own notes. Switching is locked while a note is generating or being edited.
+    /// own notes. Switching is locked while a note is generating or being edited
+    /// (not from My Notes, which a search result can open over the editor).
     private var notesTab: some View {
-        let locked = noteRunner.isStreaming || noteRunner.isQueued || isEditingNote
+        let locked = noteRunner.isStreaming || noteRunner.isQueued || (isEditingNote && !showingMyNotes)
         return VStack(alignment: .leading, spacing: 14) {
             // Scrolls sideways when the column is too narrow for every format,
             // rather than widening the column past the window.
@@ -1362,6 +1414,13 @@ struct SessionDetailView: View {
             } else {
                 generatedNoteView
             }
+        }
+        .confirmationDialog("Save your transcript edits first?", isPresented: $note.confirmingTranscriptBeforeSigning, titleVisibility: .visible) {
+            Button("Save") { saveTranscriptDraft() }
+            Button("Discard Edits", role: .destructive) { discardTranscriptEdits() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Signing makes this session's transcript read-only, and it has changes you haven't saved. Save or discard them, then sign the note.")
         }
     }
 
@@ -1441,7 +1500,7 @@ struct SessionDetailView: View {
                             }
                             .disabled(noteRunner.isQueued)
                             .help("Edit this note before it goes in the record")
-                            Button { note.confirmingSign = true } label: {
+                            Button { note.requestSign(transcriptHasUnsavedEdits: transcriptIsDirty) } label: {
                                 Label(NoteLifecycle.signButton, systemImage: "signature")
                             }
                             .disabled(noteRunner.isQueued)
@@ -1488,8 +1547,8 @@ struct SessionDetailView: View {
                         .buttonStyle(.themed)
                     Button("Save") { note.saveEdited() }
                         .buttonStyle(.themePrimary)
-                        .keyboardShortcut(.defaultAction)
                         .disabled(!note.canSaveEdit)
+                        .shortcut(AppHotkey.saveEdits, help: "Save your edits to the note")
                 }
                 .padding(.horizontal, 20)
                 RichNoteEditor(markdown: $note.noteDraft, fonts: .serif, minHeight: 200, fills: true, label: "Edit note")
@@ -1593,10 +1652,12 @@ struct SessionDetailView: View {
         showNoteComposer = true
     }
 
-    private func saveNoteInlineComment() {
+    /// Returns whether the comment was saved.
+    @discardableResult
+    private func saveNoteInlineComment() -> Bool {
         let quote = notePendingQuote
         let body = noteInlineCommentBody.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !quote.isEmpty, !body.isEmpty else { return }
+        guard !quote.isEmpty, !body.isEmpty else { return false }
         let format = settings.progressNoteFormat
         let created = appModel.addComment(
             sessionID: session.id,
@@ -1607,10 +1668,11 @@ struct SessionDetailView: View {
             format: format
         )
         // Keep the composer (and the typed comment) open when the save failed.
-        guard let created else { return }
+        guard let created else { return false }
         reloadNoteComments()
         showNoteComposer = false
         focusNoteComment(created.id)
+        return true
     }
 
     private func focusNoteComment(_ id: String) {
@@ -1656,7 +1718,7 @@ struct SessionDetailView: View {
                     quote: notePendingQuote,
                     text: $noteInlineCommentBody,
                     onCancel: { showNoteComposer = false },
-                    onSave: saveNoteInlineComment
+                    onSave: { saveNoteInlineComment() }
                 )
                 .frame(width: max(300, proxy.size.width - Self.composerLeading - Self.composerTrailing))
                 .background(
@@ -1926,6 +1988,22 @@ struct SessionDetailView: View {
         transcription.isWaiting(session.id)
     }
 
+    /// Transcribes, asking first when that would replace a transcript.
+    private func requestTranscribe() {
+        if SessionActionPolicy.asksBeforeTranscribing(
+            transcript: transcriptText, hasUnsavedEdits: transcriptIsDirty, isUnreadable: transcriptReadError != nil
+        ) {
+            confirmingReplaceTranscript = true
+        } else {
+            startTranscribing()
+        }
+    }
+
+    private func startTranscribing() {
+        noSpeechNotice = nil
+        transcription.start(patient: patient, session: session)
+    }
+
     private var offersRecord: Bool {
         SessionActionPolicy.offersRecord(
             hasTranscript: !transcriptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -1967,9 +2045,9 @@ struct SessionDetailView: View {
         case .completed:
             noSpeechNotice = nil
             reloadTranscript()
-            // Re-transcribing was the user's choice: the new text wins over any
-            // unsaved edits to the old one, so a later Save can't put the old
-            // text back.
+            // Re-transcribing was the user's choice (`requestTranscribe` asked):
+            // the new text wins over any unsaved edits to the old one, so a
+            // later Save can't put the old text back.
             transcriptDraft = transcriptText
             onSessionUpdated()
         case .blank(let notice):
@@ -2039,9 +2117,10 @@ struct SessionDetailView: View {
             restoredDraft = true
         }
         editGuard?.attach(
-            dirty: { transcriptIsDirty },
-            save: { saveTranscriptDraft() },
-            discard: { discardTranscriptEdits() }
+            owner: guardOwner,
+            edits: { unsavedEdits },
+            save: { saveUnsavedEdits() },
+            discard: { discardUnsavedEdits() }
         )
         note.configure(
             appModel: appModel, integrations: integrations, settings: settings,

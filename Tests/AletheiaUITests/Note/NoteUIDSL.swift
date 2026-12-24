@@ -35,6 +35,11 @@ extension Copy {
     static let waitingForChat = "Waiting for the chat answer to finish"
     static let myNotes = "My Notes"
     static let editNoteLabel = "Edit note"
+    static let saveNoteEdits = "Save your note edits?"
+    static let discardEdits = "Discard Edits"
+    static let newSession = "New session"
+    static let signNote = "Sign note…"
+    static let saveTranscriptFirst = "Save your transcript edits first?"
     static let soapPromptEdit = "Edit SOAP Prompt"
     static let soapPromptSheet = "SOAP prompt instructions"
     static let resetToDefault = "Reset to Default"
@@ -257,6 +262,17 @@ extension Then where Subject == NotesTabOnScreen {
     func announcesTheNoteIsReady() {
         expect(subject.driver.waitFor(subject.driver.element(id: "noteReady"), timeout: 60), "no note-ready notice")
         expect(subject.driver.exists(subject.driver.anything(containing: Copy.noteReadyTitle)), "the notice does not say \"\(Copy.noteReadyTitle)\"")
+    }
+
+    func asksToSaveTheNoteBeforeSwitching() {
+        expect(subject.driver.waitFor(subject.driver.anything(containing: Copy.saveNoteEdits), timeout: 30),
+               "another session opened without asking \"\(Copy.saveNoteEdits)\"")
+        expect(subject.driver.exists(subject.driver.button(Copy.discardEdits)), "no \"\(Copy.discardEdits)\" button")
+    }
+
+    func asksAboutTheTranscriptBeforeSigning() {
+        expect(subject.driver.waitFor(subject.driver.anything(containing: Copy.saveTranscriptFirst), timeout: 30),
+               "Sign note did not ask \"\(Copy.saveTranscriptFirst)\"")
     }
 
     func asksBeforeReplacing() {

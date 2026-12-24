@@ -20,6 +20,8 @@ final class SessionNoteModel: ObservableObject {
     @Published var noteHighWater = ProgressHighWater()
     @Published var isEditingNote = false
     @Published var noteDraft = ""
+    /// Asks what to do with unsaved transcript edits before signing.
+    @Published var confirmingTranscriptBeforeSigning = false
     @Published var confirmRegenerate = false
     @Published var hasPreviousNote = false
     /// Where the displayed format's note stands: draft, signed or altered.
@@ -45,6 +47,8 @@ final class SessionNoteModel: ObservableObject {
     var sessionUpdated: () -> Void = {}
 
     private var noteWaiter: Task<Void, Never>?
+    /// The format of the note being edited; the chosen format can change under the editor.
+    private var editingFormat: ProgressNoteFormat?
     private var bag = Set<AnyCancellable>()
 
     private var appModel: AppModel!
@@ -75,13 +79,16 @@ final class SessionNoteModel: ObservableObject {
 
     // MARK: - Showing the saved note
 
-    /// Shows what is saved for `format`.
+    /// Shows what is saved for `format`. Unsaved edits to the note that was on
+    /// screen are kept aside, and any kept for `format` come back in the editor.
     func showSaved(for format: ProgressNoteFormat) {
+        keepUnsavedEdit()
         isEditingNote = false
         summaryText = savedNote(for: format)
         noteFingerprint = savedFingerprint(for: format)
         noteCoverage = savedCoverage(for: format)
         refreshHasPreviousNote()
+        resumeUnsavedEdit(for: format)
     }
 
     func savedNote(for format: ProgressNoteFormat) -> String {
@@ -170,6 +177,7 @@ final class SessionNoteModel: ObservableObject {
 
     func beginEditing() {
         noteDraft = summaryText
+        editingFormat = settings.progressNoteFormat
         isEditingNote = true
     }
 
@@ -177,16 +185,54 @@ final class SessionNoteModel: ObservableObject {
 
     var canSaveEdit: Bool { NoteEditing.canSave(draft: noteDraft, original: summaryText) }
 
-    func saveEdited() {
-        guard let store = appModel.store else { return }
-        guard canSaveEdit else { return }
+    /// The editor is open with changes that would be lost if it just closed.
+    var hasUnsavedEdit: Bool { isEditingNote && canSaveEdit }
+
+    /// Keeps the open editor's unsaved text in memory (`UnsavedNoteDrafts`), for
+    /// when the note goes off screen by a route that can't ask first.
+    func keepUnsavedEdit() {
+        guard isEditingNote, let editingFormat else { return }
+        UnsavedNoteDrafts.stash(noteDraft, saved: summaryText, for: session.id, format: editingFormat)
+    }
+
+    /// Reopens the editor on text kept by `keepUnsavedEdit`. A note that can't
+    /// be edited right now (signed, or not readable) leaves it kept.
+    private func resumeUnsavedEdit(for format: ProgressNoteFormat) {
+        guard !noteLocked, !summaryText.isEmpty,
+              let draft = UnsavedNoteDrafts.take(for: session.id, format: format),
+              NoteEditing.canSave(draft: draft, original: summaryText) else { return }
+        noteDraft = draft
+        editingFormat = format
+        isEditingNote = true
+    }
+
+    /// Sign note… asks first when the transcript has unsaved edits: signing
+    /// makes the transcript read-only, and the note is signed against it.
+    func requestSign(transcriptHasUnsavedEdits: Bool) {
+        if transcriptHasUnsavedEdits {
+            confirmingTranscriptBeforeSigning = true
+        } else {
+            confirmingSign = true
+        }
+    }
+
+    /// Saves the edited note. False if it wasn't saved; the edits are then kept.
+    @discardableResult
+    func saveEdited() -> Bool {
+        guard let store = appModel.store else {
+            alert(.message("Couldn't save the note because the data folder isn't available. Your edits are still here."))
+            return false
+        }
+        guard canSaveEdit else { return false }
         do {
             try store.saveEditedNote(noteDraft, for: patient, session: session, format: settings.progressNoteFormat)
             summaryText = noteDraft
             isEditingNote = false
             sessionUpdated()
+            return true
         } catch {
             alert(.message(error.localizedDescription))
+            return false
         }
     }
 

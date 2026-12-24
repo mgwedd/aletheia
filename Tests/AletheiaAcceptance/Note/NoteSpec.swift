@@ -375,4 +375,42 @@ final class NoteSpec: AcceptanceCase {
         then(result).isNotWaitingToBeWritten()
         then(result).announcedNoSummary()
     }
+
+    func test_NOTE_31() async throws {
+        let desk = given.assistantDesk()
+        let session = try desk.session(of: try await given.patient(named: "Jane Doe"), saying: [.you("Hello."), .client("Hi.")])
+        let notes = desk.notesTab(of: session)
+        notes.pick(.soap)
+        notes.edit(to: "Subjective: Saved words.")
+        then(notes).switchesWithoutAsking()
+
+        notes.typeInEditor("Subjective: Words not saved yet.")
+        then(notes).asksBeforeSwitching(Copy.saveNoteEdits)
+
+        notes.leaveWithoutBeingAsked()
+        let reopened = desk.notesTab(of: session)
+        then(reopened).hasInTheEditor("Subjective: Words not saved yet.")
+        then(reopened).asksBeforeSwitching(Copy.saveNoteEdits)
+
+        reopened.pick(.dap)
+        then(reopened).isNotBeingEdited()
+        reopened.pick(.soap)
+        then(reopened).hasInTheEditor("Subjective: Words not saved yet.")
+        then(reopened).hasSaved("Subjective: Saved words.", as: .soap)
+    }
+
+    func test_NOTE_32() async throws {
+        let desk = given.assistantDesk()
+        let session = try desk.session(of: try await given.patient(named: "Jane Doe"), saying: [.you("Hello."), .client("Hi.")])
+        let notes = desk.notesTab(of: session)
+        notes.pick(.soap)
+        notes.edit(to: "Subjective: The client's week was hard.")
+
+        notes.clickSign(transcriptHasUnsavedEdits: true)
+        then(notes).asksAboutTheTranscriptBeforeSigning()
+
+        let settled = desk.notesTab(of: session)
+        settled.clickSign(transcriptHasUnsavedEdits: false)
+        then(settled).asksToConfirmSigning()
+    }
 }
