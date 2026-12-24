@@ -2399,7 +2399,8 @@ final class Store {
         var datedDigests: [PatientDigestMerger.DatedDigest] = []
         var sessionDigests: [ZoomSessionMaterial] = []
         var notesDates = Set<Date>()
-        var unreadable = 0
+        var unreadableDates: [Date] = []
+        var unfinishedSummaries: [String: Date] = [:]
         var index = 1
         for session in sessions {
             let parts = sessionMaterialParts(for: patient, session: session)
@@ -2420,7 +2421,7 @@ final class Store {
             do {
                 transcript = try readTranscript(for: patient, session: session)
             } catch {
-                unreadable += 1
+                unreadableDates.append(session.date)
                 material.insert(Store.unreadableTranscriptMarker, at: 0)
             }
             let transcriptText = transcript ?? ""
@@ -2447,6 +2448,7 @@ final class Store {
                         folderName: session.folderName,
                         digest: storedDigest.sessionDigest
                     ))
+                    if storedDigest.incomplete == true { unfinishedSummaries[tag] = session.date }
                 }
                 sessionDigests.append(ZoomSessionMaterial(
                     id: session.id, tag: tag, date: session.date, transcript: transcriptText, digest: storedDigest))
@@ -2476,6 +2478,7 @@ final class Store {
         // unreadable is not counted as read.
         let transcriptDates = Set(documents.map { $0.date }.filter { search.dateRange?.contains($0) ?? true })
         let notesCoverage = (sessions: notesDates.count, cut: notesCut)
+        let unreadable = unreadableDates.count
         guard selection.whole else {
             // Too long to send whole: read it by zoom level instead.
             return zoomedPatientContext(
@@ -2483,7 +2486,7 @@ final class Store {
                     background: background, room: remainingAfterExtras, search: search, documents: documents,
                     labels: labels, dates: dates, firstFolder: firstFolder, extras: extras,
                     digests: filteredDigests, sessionDigests: sessionDigests, transcriptDates: transcriptDates,
-                    notes: notesCoverage, unreadable: unreadable
+                    notes: notesCoverage, unreadableDates: unreadableDates, unfinishedSummaries: unfinishedSummaries
                 )
             )
         }
@@ -2526,6 +2529,7 @@ final class Store {
             notesCutSessions: notesCut,
             passageTags: passageTags
         )
+        coverage.unreadableDates = unreadableDates
         coverage.noteSearch(search)
         return PatientContext(
             text: text, sources: sources, unreadableSessions: unreadable, coverage: coverage, sessionTags: labels)
@@ -2551,7 +2555,9 @@ final class Store {
         /// Dates in range with a readable transcript.
         let transcriptDates: Set<Date>
         let notes: (sessions: Int, cut: Int)
-        let unreadable: Int
+        let unreadableDates: [Date]
+        /// Sessions, by tag, whose digest is marked incomplete.
+        let unfinishedSummaries: [String: Date]
     }
 
     struct ZoomSessionMaterial {
@@ -2682,17 +2688,17 @@ final class Store {
         var digestTags = Set(digestPlan.individualByDate.keys.compactMap { input.labels[$0] })
         for month in digestPlan.monthBlocks { digestTags.formUnion(month.tags) }
         let digestDates = Set(input.digests.map(\.date))
-        var searchOnly = 0
+        var searchOnly: [Date] = []
         var noSummary = 0
         for date in input.transcriptDates {
             guard let tag = input.labels[date], !digestTags.contains(tag), !openingDates.contains(date) else { continue }
-            searchOnly += 1
+            searchOnly.append(date)
             if !digestDates.contains(date) { noSummary += 1 }
         }
 
         let searchBlock = Prompts.searchBlock(
             search, shown: hitsShown, whole: false, layered: true, openings: openingDates.count,
-            unreadableSessions: input.unreadable
+            unreadableSessions: input.unreadableDates.count
         )
         let text = [input.background, searchBlock, areasBlock?.text ?? "", blocks.joined(separator: "\n\n")]
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -2701,7 +2707,7 @@ final class Store {
             transcriptSessions: input.transcriptDates.count,
             sessionsWithPassages: passageDates.count,
             notesSessions: input.notes.sessions,
-            unreadableSessions: input.unreadable,
+            unreadableSessions: input.unreadableDates.count,
             mentions: search.totalMentions - search.similarMentions,
             similarMentions: search.similarMentions,
             searched: !search.terms.isEmpty && !search.unavailable,
@@ -2714,12 +2720,17 @@ final class Store {
         coverage.layered = true
         coverage.areas = listed.count
         coverage.summarySections = sectionAreas.count
-        coverage.searchOnlySessions = searchOnly
+        coverage.summarySectionTags = Set(sectionAreas.map(\.tag))
+        coverage.searchOnlySessions = searchOnly.count
+        coverage.searchOnlyDates = searchOnly
         coverage.noSummarySessions = noSummary
         coverage.openingSessions = openingDates.count
+        coverage.openingDates = Array(openingDates)
+        coverage.unreadableDates = input.unreadableDates
+        coverage.unfinishedSummaries = input.unfinishedSummaries
         coverage.noteSearch(search)
         return PatientContext(
-            text: text, sources: sources, unreadableSessions: input.unreadable, coverage: coverage,
+            text: text, sources: sources, unreadableSessions: input.unreadableDates.count, coverage: coverage,
             sessionTags: input.labels)
     }
 

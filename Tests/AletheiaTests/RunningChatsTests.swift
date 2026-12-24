@@ -211,6 +211,45 @@ final class RunningChatsTests: XCTestCase {
         XCTAssertTrue(source.contains("coordinator.register(integrations.chats)"))
     }
 
+    // MARK: What the answer was read from
+
+    /// A session too long to send whole is answered from its summary; one that
+    /// was cut off is said under the answer that used it.
+    func testAnAnswerFromAnUnfinishedSummarySaysSo() async throws {
+        let transcript = (0..<6_000)
+            .map { "[00:01] Client: Line \($0) about the week, work, errands and family plans." }
+            .joined(separator: "\n")
+        let store = try XCTUnwrap(appModel.store)
+        try store.saveTranscript(transcript, for: patient, session: session)
+        settings.sessionChatEffort = .fast
+
+        for incomplete in [true, false] {
+            try store.saveDigest(
+                SessionDigest(
+                    model: integrations.makeAssistantService().model, promptVersion: Prompts.digestVersion,
+                    transcriptFingerprint: NoteFreshness.fingerprint(of: transcript),
+                    sections: [.init(start: 0, end: 60, digest: "The week.")], sessionDigest: "The week.",
+                    createdAt: Date(), incomplete: incomplete ? true : nil),
+                for: patient, session: session)
+            let inputs = SessionInputs()
+            inputs.transcriptText = transcript
+            let chat = SessionChatModel()
+            chat.configure(
+                appModel: appModel, integrations: integrations, settings: settings,
+                patient: patient, session: session, material: inputs)
+            chat.load()
+            chat.send(question)
+            try await wait("the answer") { !chat.isSending }
+
+            XCTAssertEqual(chat.messages.last?.role, .assistant)
+            XCTAssertEqual(chat.notices.contains(LongSessionChat.unfinishedSummaryNotice), incomplete)
+            if incomplete {
+                chat.messages.append(ChatMessage(role: .user, text: "And work?"))
+                XCTAssertFalse(chat.notices.contains(LongSessionChat.unfinishedSummaryNotice), "only under its answer")
+            }
+        }
+    }
+
     // MARK: The folder locks or changes
 
     func testLockingTheFolderSavesTheQuestionAndLetsTheChatGo() async throws {

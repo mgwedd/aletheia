@@ -23,6 +23,8 @@ final class SessionChatModel: ObservableObject {
     private var stored: [ChatMessage] = []
     /// The answer the last run wrote, so a notice about it shows only under it.
     private var lastAnswerID: UUID?
+    /// The last run read a summary of the session that never finished.
+    private var readUnfinishedSummary = false
     /// The conversation as it is saved if the run under way has to end before
     /// it is answered: everything asked, the unanswered question last.
     private var messagesIfClosed: [ChatMessage] = []
@@ -124,6 +126,9 @@ final class SessionChatModel: ObservableObject {
         if runner.endedEarly && !isSending, let lastAnswerID, messages.last?.id == lastAnswerID {
             list.append(AIRunStats.endedEarlyNotice)
         }
+        if readUnfinishedSummary && !isSending, let lastAnswerID, messages.last?.id == lastAnswerID {
+            list.append(LongSessionChat.unfinishedSummaryNotice)
+        }
         return list
     }
 
@@ -155,6 +160,7 @@ final class SessionChatModel: ObservableObject {
         isSending = true
         let assistantID = UUID()
         lastAnswerID = assistantID
+        readUnfinishedSummary = false
         // The profile as saved now: it can be edited while this session is open.
         let patient = appModel.current(self.patient)
         // Snapshot the inputs now; the request itself is only made when the
@@ -196,6 +202,7 @@ final class SessionChatModel: ObservableObject {
                     },
                     saveDigest: { try store.saveDigest($0, for: patient, session: session) },
                     sectionCache: .store(store, patient: patient, session: session),
+                    onUnfinishedSummary: { [weak self] in self?.readUnfinishedSummary = true },
                     live: { started, change in runner.update(started: started, change) },
                     coverage: { _ in }
                 )

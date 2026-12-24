@@ -1126,11 +1126,11 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift, Sources/App/Views/PatientChatView.swift` · `qa: CHAT-11`
 - **CHT-029** When the source-citations feature is not registered, the raw answer is shown without dates or a Sources line.
   `surface: ui` · `evidence: Sources/App/Services/SourceCitationsFeatureModule.swift` · `qa: CHAT-11`
-- **CHT-030** When a patient answer finishes, it shows what was read, for example "Read: notes and comments from 22 sessions · transcript passages from 6 of 22 sessions (search: 14 mentions)", followed by the effort level.
+- **CHT-030** When a patient answer finishes, it shows what was read, for example "Read: notes and comments from 22 sessions · transcript passages from 6 of 22 sessions (search: 14 mentions)", followed by the effort level. Sessions it could not read in full are named by date, the newest three and then "and N more": those only search reached, those with no summary yet, those it could not read, and those whose summary didn't finish ("the summary of 1 session didn't finish, so something may be missing: Mar 5, 2026").
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:170-192, Sources/App/Views/PatientChatView.swift` · `qa: CHAT-12`
-- **CHT-031** When some sessions' transcripts could not be read, the what-was-read label says "N sessions could not be read, so answers may be incomplete".
+- **CHT-031** When some sessions' transcripts could not be read, the what-was-read label says "N sessions could not be read, so answers may be incomplete", then which sessions by date.
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:188` · `qa: CHAT-12`
-- **CHT-032** When a session chat answer finishes, no "Read:" line is shown under it; the effort bar says how much is read.
+- **CHT-032** When a session chat answer finishes, no "Read:" line is shown under it; the effort bar says how much is read. An answer that used a summary of the session that never finished says "Part of this session's summary didn't finish, so something may be missing; check the transcript."
   `surface: ui` · `evidence: Sources/App/Services/Digest/LocalToolLoop.swift:1071, Sources/App/Views/SessionDetailView.swift` · `qa: CHAT-03`
 - **CHT-033** When a search finds no match for a word the user asked about, the AI is told to say "no match found in the recorded sessions" rather than that the topic was never discussed; when the search itself could not run, it is told that no count was made and not to call anything undiscussed.
   `surface: ui` · `evidence: Sources/App/Services/Prompts+Search.swift:8-20` · `qa: CHAT-12`
