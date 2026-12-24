@@ -42,6 +42,8 @@ enum SessionSearch {
         let start: Date
         let end: Date
         func contains(_ date: Date) -> Bool { date >= start && date <= end }
+        /// "Mar 1, 2026 to Mar 31, 2026"
+        var text: String { "\(Citations.shortDate(start)) to \(Citations.shortDate(end))" }
     }
 
     struct Hit {

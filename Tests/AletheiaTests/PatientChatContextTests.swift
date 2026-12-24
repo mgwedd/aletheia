@@ -281,6 +281,33 @@ final class PatientChatContextTests: XCTestCase {
         XCTAssertEqual(recentOnly.coverage.transcriptSessions, 1)
     }
 
+    /// A date in the question leaves the other sessions out, so the prompt, the
+    /// line under the answer and the status line all say which dates were read.
+    func testDatesInTheQuestionAreSaidWhereverTheyNarrowTheSessions() throws {
+        let patient = try store.createPatient(name: "Jane Doe")
+        let march = try store.createSession(for: patient, on: date(2026, 3, 5))
+        try store.saveTranscript("[00:10] Call audio: Work was busy.", for: patient, session: march)
+        let april = try store.createSession(for: patient, on: date(2026, 4, 2))
+        try store.saveTranscript("[00:10] Call audio: The fall happened on the stairs.", for: patient, session: april)
+        let range = "\(Citations.shortDate(date(2026, 3, 1))) to \(Citations.shortDate(date(2026, 3, 31)))"
+
+        let asked = store.gatherCitedPatientContext(for: patient, relevantTo: "Did she mention a stairs accident in March 2026?")
+        XCTAssertFalse(asked.text.contains("happened on the stairs"))
+        XCTAssertTrue(asked.text.contains("Only sessions from \(range) were searched. Say so in the answer"), asked.text)
+        XCTAssertTrue(try XCTUnwrap(asked.coverage.label).contains("transcripts only from \(range), the dates in your question"))
+        XCTAssertTrue(try XCTUnwrap(PatientAskSteps.finding(asked.coverage)).hasSuffix("in the sessions from \(range)"))
+
+        // Nothing to search for: the dates still choose the transcripts.
+        let whole = store.gatherCitedPatientContext(for: patient, relevantTo: "What did we talk about in March 2026?")
+        XCTAssertTrue(whole.coverage.searchTerms.isEmpty)
+        XCTAssertTrue(whole.text.contains("Only transcripts from \(range) are included."), whole.text)
+        XCTAssertTrue(try XCTUnwrap(whole.coverage.label).contains("transcripts only from \(range)"))
+
+        let undated = store.gatherCitedPatientContext(for: patient, relevantTo: "stairs")
+        XCTAssertFalse(undated.text.contains("Say so in the answer"))
+        XCTAssertFalse(try XCTUnwrap(undated.coverage.label).contains("the dates in your question"))
+    }
+
     // MARK: - Per-session cap
 
     func testExtrasAreCappedPerSessionWithAMarkerAndTranscriptsSurvive() throws {

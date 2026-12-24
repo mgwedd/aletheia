@@ -123,10 +123,14 @@ struct TranscriptCoverage: Equatable {
     var unfinishedSummaries: [String: Date] = [:]
     /// The sessions (by citation tag) with a part's summary in the context.
     var summarySectionTags: Set<String> = []
+    /// The dates the question named: only sessions in them were searched, and
+    /// only their transcripts and summaries gathered. Nil when it named none.
+    var dateRange: SessionSearch.DateRange?
 
     /// Records what search found, for the status line (`PatientAskSteps.finding`).
     mutating func noteSearch(_ search: SessionSearch.Result) {
         searchUnavailable = search.unavailable
+        dateRange = search.dateRange
         searchTerms = search.terms.map(\.text)
         sessionsWithMentions = search.sessionsWithHits
         mentionDate = search.sessionsWithHits == 1 ? search.hits.first?.date : nil
@@ -222,6 +226,9 @@ struct TranscriptCoverage: Equatable {
             } else {
                 parts.append("transcript passages from \(sessionsWithPassages) of \(sessions(transcriptSessions))" + search)
             }
+        }
+        if let dateRange {
+            parts.append("transcripts only from \(dateRange.text), the dates in your question")
         }
         if !lookupTags.isEmpty {
             parts.append("follow-up lookups in the transcripts of \(lookupTags.count) more session\(lookupTags.count == 1 ? "" : "s")")

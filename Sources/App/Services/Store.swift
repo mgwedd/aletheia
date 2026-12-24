@@ -2465,8 +2465,9 @@ final class Store {
         // prompt states them. Transcript text comes from the best hits.
         let search = SessionSearch.search(searchDocuments, question: question, characterBudget: room)
         // What the transcripts may use: the room left after the background, the
-        // notes kept and the search block (about 120 characters a term).
-        let searchBlockReserve = 400 + 120 * search.terms.count
+        // notes kept and the search block (about 120 characters a term, and as
+        // many for the dates the question names).
+        let searchBlockReserve = 400 + 120 * search.terms.count + (search.dateRange == nil ? 0 : 120)
         let remainingAfterExtras = max(0, room - extrasUsed - searchBlockReserve)
         let filteredDigests = datedDigests.filter { search.dateRange?.contains($0.date) ?? true }
         let selection = PatientContextRetriever.select(

@@ -136,6 +136,15 @@ final class LocalToolLoopTests: XCTestCase {
         XCTAssertTrue(filteredOut.readTranscriptTags.isEmpty)
     }
 
+    /// A date in the query leaves sessions out: the count says how many were searched, and when.
+    func testASearchSaysHowManySessionsADateInItsQueryLeft() {
+        let scope = LocalToolScope(sessions: sampleSessions())
+        let range = "\(Citations.shortDate(date(2026, 1, 1))) to \(Citations.shortDate(date(2026, 1, 31)))"
+        XCTAssertEqual(scope.execute(LocalToolCall(tool: "search", query: "Dana in January 2026")).output,
+                       "Search for \"Dana in January 2026\": 0 matches across 1 session from \(range).")
+        XCTAssertTrue(scope.execute(LocalToolCall(tool: "search", query: "Dana")).output.contains("in 1 of 2 sessions."))
+    }
+
     /// With one session, a date in the question or the call is a topic, not a choice of sessions.
     func testASearchOfOneSessionIsNotFilteredByDate() {
         let march = sampleSessions()[0]

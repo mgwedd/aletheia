@@ -337,6 +337,9 @@ struct LocalToolScope {
         }
         let totalHits = result.totalMentions
         let sessionHits = result.sessionsWithHits
+        // What was searched: a date in the query itself narrows it further.
+        let searched = "\(result.sessionsSearched) session\(result.sessionsSearched == 1 ? "" : "s")"
+            + (result.dateRange.map { " from \($0.text)" } ?? "")
         let stage = "Searched \"\(query)\" · \(totalHits) hit\(totalHits == 1 ? "" : "s") in \(sessionHits) session\(sessionHits == 1 ? "" : "s")"
 
         guard !result.hits.isEmpty else {
@@ -344,14 +347,14 @@ struct LocalToolScope {
                 call: call,
                 isError: false,
                 stageTitle: stage,
-                output: "Search for \"\(query)\": 0 matches across \(filtered.count) session\(filtered.count == 1 ? "" : "s").",
+                output: "Search for \"\(query)\": 0 matches across \(searched).",
                 readTranscriptTags: [],
                 readDigestTags: []
             )
         }
 
         var lines: [String] = [
-            "Search for \"\(query)\": \(totalHits) match\(totalHits == 1 ? "" : "es") in \(sessionHits) of \(filtered.count) session\(filtered.count == 1 ? "" : "s")."
+            "Search for \"\(query)\": \(totalHits) match\(totalHits == 1 ? "" : "es") in \(sessionHits) of \(searched)."
         ]
         var used = lines[0].count
         var readTags = Set<String>()
