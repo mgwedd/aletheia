@@ -15,6 +15,9 @@ enum NetworkHelperConstants {
     /// CFBundleIdentifier of the XPC service, which is also its service name.
     static let serviceName = "com.astrealabs.aletheia.networkhelper"
     static let errorDomain = "com.astrealabs.aletheia.networkhelper"
+    /// The error code for a download the server can't continue from where the
+    /// file stands. Nothing was written; the app starts it again.
+    static let cannotResumeCode = 10
 }
 
 /// Implemented by the app and handed to the helper with each download, so the
@@ -34,7 +37,9 @@ enum NetworkHelperConstants {
     func fetchRevocations(reply: @escaping (Data?, NSError?) -> Void)
 
     /// Streams the asset named by `asset` (an `AssetID` raw value) into `file`,
-    /// which the app opened write-only in its own container.
+    /// which the app opened write-only in its own container. Writing starts at
+    /// the position the file is at: past the start when the app already has the
+    /// first part, and then only the rest is asked for.
     func download(asset: Int, into file: FileHandle, progress: NetworkHelperProgress, reply: @escaping (NSError?) -> Void)
 }
 

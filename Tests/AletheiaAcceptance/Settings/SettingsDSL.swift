@@ -36,7 +36,60 @@ private final class UnreachableHelperFake: NetworkHelping, @unchecked Sendable {
     }
 }
 
+/// The conversation with the sandboxed helper for one file: sends what is
+/// missing from the file the app hands it, or part of that when told to stop.
+private final class ModelConnectionFake: NetworkHelperConnection, @unchecked Sendable {
+    enum Ending { case finishes, losesTheConnection, hangsUntilCancelled }
+
+    let file: Data
+    var ending: Ending
+    /// The bytes sent in each transfer.
+    private(set) var sent: [Int] = []
+
+    init(file: Data, ending: Ending) {
+        self.file = file
+        self.ending = ending
+    }
+
+    func checkForUpdates() async throws -> Data { Data() }
+    func fetchRevocations() async throws -> Data { Data() }
+    func download(
+        asset: AssetID, into handle: FileHandle,
+        progress: @escaping @Sendable (Int64, Int64) -> Void
+    ) async throws {
+        let start = Int(try handle.offset())
+        let end = ending == .finishes ? file.count : start + (file.count - start) / 2
+        try handle.write(contentsOf: file[start..<end])
+        progress(Int64(end), Int64(file.count))
+        sent.append(end - start)
+        switch ending {
+        case .finishes: return
+        case .losesTheConnection: throw ModelDownloadError.downloadFailed("The network connection was lost.")
+        case .hangsUntilCancelled: while true { try await Task.sleep(nanoseconds: 60_000_000_000) }
+        }
+    }
+}
+
 // MARK: - Subjects
+
+/// A model download stopped with Cancel, on both screens that showed it.
+struct CancelledDownload {
+    let failuresShown: Int
+    let filesLeft: [String]
+    /// The model's card right after.
+    let card: ModelCardPresentation
+    /// Transfers once Download was clicked again.
+    let transfersAfterDownloadingAgain: Int
+}
+
+/// A model download that was interrupted and asked for again.
+struct ContinuedDownload {
+    let size: Int
+    let sentFirst: Int
+    let sentAfterwards: Int
+    let countedAsTheModelMeanwhile: Bool
+    let matchesTheOriginal: Bool
+}
 
 /// A failed model download, as its alert shows it.
 struct FailedDownload {
@@ -269,6 +322,88 @@ extension When {
         try await second.value
         return SharedDownload(
             transfers: helper.downloads, installed: FileManager.default.fileExists(atPath: target.path))
+    }
+
+    /// Starts the speech model download on two screens, then clicks Cancel on one.
+    func cancelTheSpeechModelDownload() async throws -> CancelledDownload {
+        let connection = ModelConnectionFake(file: Data(repeating: 1, count: 1000), ending: .hangsUntilCancelled)
+        let downloader = WhisperModelDownloader(helper: NetworkHelperClient(connection: connection))
+        let model = app.settings.whisperModel
+        let folder = app.root.appendingPathComponent("speech-models", isDirectory: true)
+        let target = folder.appendingPathComponent(model.fileName)
+        return try await cancelDownload(
+            into: folder, connection: connection, sizeMB: model.approximateSizeMB,
+            start: { try await downloader.download(model, to: target) },
+            cancel: { downloader.cancel() }, isDownloading: { downloader.isDownloading })
+    }
+
+    /// The same for the built-in AI model.
+    func cancelTheAIModelDownload() async throws -> CancelledDownload {
+        let connection = ModelConnectionFake(file: Data(repeating: 1, count: 1000), ending: .hangsUntilCancelled)
+        let downloader = LlamaModelDownloader(helper: NetworkHelperClient(connection: connection))
+        let model = app.settings.llamaModel
+        let folder = app.root.appendingPathComponent("ai-models", isDirectory: true)
+        let target = folder.appendingPathComponent(model.fileName)
+        return try await cancelDownload(
+            into: folder, connection: connection, sizeMB: model.approximateSizeMB,
+            start: { try await downloader.download(model, to: target) },
+            cancel: { downloader.cancel() }, isDownloading: { downloader.isDownloading })
+    }
+
+    private func cancelDownload(
+        into folder: URL, connection: ModelConnectionFake, sizeMB: Int,
+        start: @escaping @MainActor () async throws -> Void,
+        cancel: @MainActor () -> Void, isDownloading: @MainActor () -> Bool
+    ) async throws -> CancelledDownload {
+        let settingsScreen = Task { @MainActor in try await start() }
+        let setupScreen = Task { @MainActor in try await start() }
+        try await eventually("half the model to arrive") { connection.sent.count == 1 }
+        cancel()
+        var failures = 0
+        for screen in [settingsScreen, setupScreen] {
+            do {
+                try await screen.value
+            } catch {
+                if ModelDownloadFailure(error, retry: {}) != nil { failures += 1 }
+            }
+        }
+        let left = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        let card = ModelCardPresentation(
+            installed: !left.isEmpty, isDownloading: isDownloading(), progress: 0, sizeMB: sizeMB)
+
+        let again = Task { @MainActor in try await start() }
+        try await eventually("the download to start again") { connection.sent.count == 2 }
+        cancel()
+        _ = await again.result
+        return CancelledDownload(
+            failuresShown: failures, filesLeft: left, card: card,
+            transfersAfterDownloadingAgain: connection.sent.count)
+    }
+
+    /// Loses the connection halfway through a model, then asks for it again
+    /// with nothing of the first try in memory, as after quitting and reopening.
+    func downloadAModelInTwoGoes() async throws -> ContinuedDownload {
+        let file = Data((0..<1000).map { UInt8($0 % 251) })
+        let connection = ModelConnectionFake(file: file, ending: .losesTheConnection)
+        let model = app.settings.llamaModel
+        let folder = app.root.appendingPathComponent("continued-models", isDirectory: true)
+        let target = folder.appendingPathComponent(model.fileName)
+        func download() async throws {
+            try await NetworkHelperClient(connection: connection)
+                .download(AssetID(model), expectedSHA256: sha256Hex(file), to: target) { _ in }
+        }
+        do {
+            try await download()
+            XCTFail("the connection should have been lost")
+        } catch {}
+        let counted = LlamaRuntime.isDownloaded(model, in: folder)
+        connection.ending = .finishes
+        try await download()
+        return ContinuedDownload(
+            size: file.count, sentFirst: connection.sent.first ?? 0,
+            sentAfterwards: connection.sent.dropFirst().reduce(0, +),
+            countedAsTheModelMeanwhile: counted,
+            matchesTheOriginal: try Data(contentsOf: target) == file)
     }
 
     /// A speech model download while the network helper can't be reached;
@@ -646,6 +781,35 @@ extension Then where Subject == SharedDownload {
     func downloadedItOnce() {
         expectEqual(subject.transfers, 1, "the number of transfers")
         expect(subject.installed, "the model should be installed for both screens")
+    }
+}
+
+extension Then where Subject == CancelledDownload {
+    func showsNoError() {
+        expectEqual(subject.failuresShown, 0, "download alerts after Cancel")
+    }
+
+    func leavesNothingBehind() {
+        expectEqual(subject.filesLeft, [], "files left of the cancelled download")
+    }
+
+    func offersDownloadAgain() {
+        expectEqual(subject.card.chip, "Not downloaded", "the card's label after Cancel")
+        expect(subject.card.rows.contains { if case .downloadPrompt = $0 { return true } else { return false } },
+               "the card should offer Download again")
+        expectEqual(subject.transfersAfterDownloadingAgain, 2, "transfers after clicking Download again")
+    }
+}
+
+extension Then where Subject == ContinuedDownload {
+    func continuedFromWhereItStopped() {
+        expect(subject.sentFirst > 0, "the first try should have brought part of the model")
+        expectEqual(subject.sentFirst + subject.sentAfterwards, subject.size, "bytes sent over both tries")
+    }
+
+    func usedOnlyTheWholeCheckedFile() {
+        expect(!subject.countedAsTheModelMeanwhile, "half a model should not count as downloaded")
+        expect(subject.matchesTheOriginal, "the finished model should be the whole file")
     }
 }
 

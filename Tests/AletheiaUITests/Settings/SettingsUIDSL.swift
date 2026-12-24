@@ -42,18 +42,9 @@ struct AIAndModelsPaneOnScreen {
         return popUp.exists ? popUp : identified
     }
 
-    /// Scrolls the pane until `element` sits inside its visible area. XCUI
-    /// reports controls below the fold as hittable, but a click there lands
-    /// outside the pane and does nothing.
+    /// Scrolls the pane until `element` sits inside its visible area.
     func reveal(_ element: XCUIElement) {
-        let pane = driver.app.scrollViews.containing(.any, identifier: element.identifier).firstMatch
-        guard pane.exists else { return }
-        for _ in 0..<5 {
-            let visible = pane.frame, frame = element.frame
-            if frame.minY >= visible.minY && frame.maxY <= visible.maxY { return }
-            let below = frame.maxY - visible.maxY
-            pane.scroll(byDeltaX: 0, deltaY: below > 0 ? -(below + 40) : visible.minY - frame.minY + 40)
-        }
+        driver.reveal(element, in: driver.app.scrollViews.containing(.any, identifier: element.identifier).firstMatch)
     }
 
     func licenseLink(_ title: String) -> XCUIElement {
@@ -229,6 +220,48 @@ extension When {
         // The old alert goes, and the failed retry brings a new one.
         _ = button.waitForNonExistence(timeout: 5)
         return DownloadFailureAlertOnScreen(driver: app)
+    }
+}
+
+/// A running model download, and the button that starts one, on the screen it was started from.
+struct ModelDownloadOnScreen {
+    let driver: AppDriver
+    let download: XCUIElement
+    var cancel: XCUIElement { driver.element(id: "model-download-cancel") }
+}
+
+extension Given {
+    /// Licensed, with model downloads that go on until they are cancelled.
+    func licensedAppWhoseDownloadsRunOn() {
+        app.seed {
+            $0.license = "test"
+            $0.fileVault = "on"
+            $0.modelDownloadStalls = true
+        }
+    }
+}
+
+extension When {
+    func startALongDownload(on pane: AIAndModelsPaneOnScreen) -> ModelDownloadOnScreen {
+        let download = app.app.buttons.matching(identifier: "settings.model.download").firstMatch
+        app.click(download, "Download button on AI and models")
+        return ModelDownloadOnScreen(driver: app, download: download)
+    }
+
+    func cancel(_ running: ModelDownloadOnScreen) {
+        app.click(running.cancel, "Cancel button beside the download's progress")
+    }
+}
+
+extension Then where Subject == ModelDownloadOnScreen {
+    func canBeCancelled() {
+        expect(subject.driver.exists(subject.cancel), "no Cancel beside the download's progress")
+    }
+
+    func hasStoppedWithNoError() {
+        expect(subject.driver.gone(subject.cancel), "the download is still running after Cancel")
+        expect(subject.driver.exists(subject.download), "Download is not offered again")
+        expect(!subject.driver.button("Report a Bug").exists, "Cancel brought up the failed-download alert")
     }
 }
 

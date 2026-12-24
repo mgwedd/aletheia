@@ -50,10 +50,13 @@ access; the app hands it a write-only file handle for each download.
   checks are on, with no identifier. The helper sends the default URLSession
   User-Agent, and any host sees the Mac's IP address.
 - **How it is asked**: the app sends an integer asset ID. No URL, string or
-  data crosses the connection.
+  data crosses the connection. A model download that was interrupted continues
+  from the position of the open file the app hands over, so that request also
+  tells the server how many bytes of the model are already here.
 - **Limits**: https only, on GitHub, Hugging Face and astrealabs.com hosts (and
-  the CDNs they redirect to); plain GET with no body, cookies, cache or credentials; a
-  redirect that leaves the host list is refused; the feed is capped at 256 KB.
+  the CDNs they redirect to); plain GET with no body, cookies, cache or credentials
+  (a continued download adds the byte to start from); a redirect that leaves the
+  host list is refused; the feed is capped at 256 KB.
 
 | Threat | What happens |
 | --- | --- |
@@ -65,8 +68,9 @@ access; the app hands it a write-only file handle for each download.
 
 - **Models** are downloaded only when the user opts in. In the app, not in the
   helper, the file's SHA-256 is compared with a digest pinned in the app. A
-  mismatch deletes the file; an unverified file is never at its final path, and
-  a model with no pinned digest cannot be downloaded. The bundled runtime
+  mismatch deletes the file, and a file that came in parts is checked whole; an
+  unverified file is never at its final path, and a model with no pinned digest
+  cannot be downloaded. The bundled runtime
   (llama.cpp) is pinned and checked in CI.
 - **Updates**: the helper fetches the feed and the disk image named in it, and
   the app checks the image against the digest in that feed before opening it.

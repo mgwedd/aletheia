@@ -12,6 +12,7 @@ enum HelperError: Error, Equatable {
     case transport(String)
     case notConfigured
     case badRevocationList
+    case cannotResume
 
     var code: Int {
         switch self {
@@ -24,6 +25,7 @@ enum HelperError: Error, Equatable {
         case .transport: return 7
         case .notConfigured: return 8
         case .badRevocationList: return 9
+        case .cannotResume: return NetworkHelperConstants.cannotResumeCode
         }
     }
 
@@ -38,6 +40,7 @@ enum HelperError: Error, Equatable {
         case .transport(let detail): return detail
         case .notConfigured: return "The license revocation list isn't configured yet."
         case .badRevocationList: return "The license revocation list wasn't in the expected format."
+        case .cannotResume: return "The server can't continue that download."
         }
     }
 }

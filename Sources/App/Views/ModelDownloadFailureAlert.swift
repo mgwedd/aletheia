@@ -24,7 +24,9 @@ struct ModelDownloadFailure: Identifiable {
     let actions: [Action]
     let retry: () -> Void
 
-    init(_ error: Error, retry: @escaping () -> Void) {
+    /// Nil for a download that was cancelled: that is no failure to show.
+    init?(_ error: Error, retry: @escaping () -> Void) {
+        if error is CancellationError { return nil }
         if case ModelDownloadError.downloadFailed(let why) = error {
             reason = why   // the title already says the download failed
         } else {

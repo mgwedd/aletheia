@@ -11,12 +11,14 @@ import CryptoKit
 /// before the file is accepted.
 enum ModelDigest {
     /// Lowercase hex SHA-256 of the file at `url`. Reads in `chunkSize` blocks
-    /// (default 1 MiB) and throws if the file can't be opened or read.
+    /// (default 1 MiB) and throws if the file can't be opened or read, or if the
+    /// task it runs in is cancelled.
     static func sha256(ofFileAt url: URL, chunkSize: Int = 1 << 20) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hasher = SHA256()
         while true {
+            try Task.checkCancellation()
             let chunk = try handle.read(upToCount: chunkSize) ?? Data()
             if chunk.isEmpty { break }
             hasher.update(data: chunk)

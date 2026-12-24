@@ -5,7 +5,8 @@ import Foundation
 /// Every request is a plain GET with no body, sent through an ephemeral
 /// session that keeps no cookies, cache or credentials. A request is made only
 /// to an https URL on `HelperAllowlist`, and a redirect is followed only when
-/// it stays on that list.
+/// it stays on that list. A download that continues a file adds one header, the
+/// byte to start from.
 final class HelperFetcher {
     /// The largest response `fetchData` accepts (the appcast is a few KB; the
     /// revocation list is capped at 256 KB by its contract).
@@ -64,7 +65,7 @@ final class HelperFetcher {
         return url
     }
 
-    /// Streams `asset` into `handle`.
+    /// Streams `asset` into `handle`, from the position `handle` is at.
     func download(
         _ asset: HelperAsset,
         into handle: FileHandle,
@@ -95,24 +96,21 @@ final class HelperFetcher {
         into handle: FileHandle,
         progress: @escaping (Int64, Int64) -> Void
     ) async throws {
-        try await transfer(from: url, progress: progress) { chunk in
+        let offset = Int64(clamping: try handle.offset())
+        try await transfer(from: url, offset: offset, progress: progress) { chunk in
             try handle.write(contentsOf: chunk)
         }
     }
 
     private func transfer(
         from url: URL,
+        offset: Int64 = 0,
         progress: @escaping (Int64, Int64) -> Void,
         sink: @escaping (Data) throws -> Void
     ) async throws {
         guard HelperAllowlist.allows(url) else { throw HelperError.notAllowed(url.host ?? "that address") }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.httpBody = nil
-        request.httpShouldHandleCookies = false
-        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-
-        let transfer = Transfer(progress: progress, sink: sink)
+        let request = Self.request(for: url, from: offset)
+        let transfer = Transfer(offset: offset, progress: progress, sink: sink)
         let session = URLSession(configuration: configuration, delegate: transfer, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         let task = session.dataTask(with: request)
@@ -124,20 +122,52 @@ final class HelperFetcher {
             task.cancel()
         }
     }
+
+    /// A plain GET for `url`, or for its bytes from `offset` on.
+    fileprivate static func request(for url: URL, from offset: Int64) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.httpBody = nil
+        request.httpShouldHandleCookies = false
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        if offset > 0 {
+            request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+            // Offsets count the file's own bytes, not a compressed copy's.
+            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        }
+        return request
+    }
+
+    /// The whole file's size, when `contentRange` says the answer runs from
+    /// `offset` to the end of the file; nil for any other part of it.
+    static func totalBytes(inContentRange contentRange: String?, from offset: Int64) -> Int64? {
+        let start = "bytes \(offset)-"
+        guard let contentRange, contentRange.hasPrefix(start) else { return nil }
+        let rest = contentRange.dropFirst(start.count).split(separator: "/")
+        guard rest.count == 2, let last = Int64(rest[0]), let total = Int64(rest[1]),
+              last >= offset, last < Int64.max, last + 1 == total
+        else { return nil }
+        return total
+    }
 }
 
 /// One request's delegate: enforces the redirect and status rules and feeds the
 /// body to `sink`. `failure` (the first rule broken) wins over the generic
 /// error a cancelled task reports.
 private final class Transfer: NSObject, URLSessionDataDelegate {
+    /// The byte the request starts from: 0 for the whole file.
+    private let offset: Int64
     private let progress: (Int64, Int64) -> Void
     private let sink: (Data) throws -> Void
     private var continuation: CheckedContinuation<Void, Error>?
     private var failure: Error?
-    private var written: Int64 = 0
+    /// Bytes of the file there so far, counting those before `offset`.
+    private var written: Int64
     private var expected: Int64 = 0
 
-    init(progress: @escaping (Int64, Int64) -> Void, sink: @escaping (Data) throws -> Void) {
+    init(offset: Int64, progress: @escaping (Int64, Int64) -> Void, sink: @escaping (Data) throws -> Void) {
+        self.offset = offset
+        written = offset
         self.progress = progress
         self.sink = sink
     }
@@ -161,11 +191,7 @@ private final class Transfer: NSObject, URLSessionDataDelegate {
             return
         }
         // Follow with a fresh GET, never the redirect's own method or body.
-        var next = URLRequest(url: target)
-        next.httpMethod = "GET"
-        next.httpShouldHandleCookies = false
-        next.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        completionHandler(next)
+        completionHandler(HelperFetcher.request(for: target, from: offset))
     }
 
     func urlSession(
@@ -179,8 +205,7 @@ private final class Transfer: NSObject, URLSessionDataDelegate {
             completionHandler(.cancel)
             return
         }
-        guard http.statusCode == 200 else {
-            failure = HelperError.badStatus(http.statusCode)
+        guard let size = fileSize(in: http) else {
             completionHandler(.cancel)
             return
         }
@@ -189,8 +214,32 @@ private final class Transfer: NSObject, URLSessionDataDelegate {
             completionHandler(.cancel)
             return
         }
-        expected = http.expectedContentLength
+        expected = size
         completionHandler(.allow)
+    }
+
+    /// The file's size as `response` gives it (-1 when it doesn't say), or nil
+    /// with `failure` set when it isn't the answer to this request: the whole
+    /// file, or exactly the part from `offset` to its end.
+    private func fileSize(in response: HTTPURLResponse) -> Int64? {
+        if offset == 0, response.statusCode == 200 { return response.expectedContentLength }
+        if offset > 0 {
+            switch response.statusCode {
+            case 206:
+                let range = response.value(forHTTPHeaderField: "Content-Range")
+                if let size = HelperFetcher.totalBytes(inContentRange: range, from: offset) { return size }
+                failure = HelperError.cannotResume
+                return nil
+            case 200, 416:
+                // The whole file again, or nothing past `offset`.
+                failure = HelperError.cannotResume
+                return nil
+            default:
+                break
+            }
+        }
+        failure = HelperError.badStatus(response.statusCode)
+        return nil
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {

@@ -59,7 +59,8 @@ enum FixtureMode {
 
     /// The network helper model downloads use, or nil for the real one.
     static var modelDownloadHelper: NetworkHelping? {
-        scenario?.modelDownloadFails == true ? FixtureUnreachableHelper() : nil
+        if scenario?.modelDownloadFails == true { return FixtureUnreachableHelper() }
+        return scenario?.modelDownloadStalls == true ? FixtureStalledHelper() : nil
     }
 
     /// The real notifier, with every notification also kept for the probe.
@@ -528,6 +529,19 @@ struct FixtureUnreachableHelper: NetworkHelping {
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws {
         throw unreachable
+    }
+}
+
+/// A network helper whose downloads reach 40% and stay there until cancelled.
+struct FixtureStalledHelper: NetworkHelping {
+    func fetchAppcast() async throws -> Data { Data() }
+    func fetchRevocations() async throws -> Data { Data() }
+    func download(
+        _ asset: AssetID, expectedSHA256: String, to destination: URL,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        onProgress(0.4)
+        while true { try await Task.sleep(nanoseconds: 60_000_000_000) }
     }
 }
 
