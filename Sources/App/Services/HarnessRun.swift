@@ -222,6 +222,10 @@ enum HarnessRun {
             if case .error(let message) = recorder.state { return finish(message) }
             return finish("recorder did not start")
         }
+        // Call audio is attached just after the recording starts.
+        for _ in 0..<100 where recorder.callAudioDiagnostics().lastStart == .starting {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
         // Tells scripts/harness.sh to start the far-end audio.
         FileManager.default.createFile(atPath: args.out.appendingPathComponent("recording.started").path, contents: nil)
         try? await Task.sleep(nanoseconds: UInt64(args.seconds * 1_000_000_000))
@@ -241,7 +245,7 @@ enum HarnessRun {
             failure = "call audio error: \(first)"
         }
         switch diagnostics.lastStart {
-        case .failed, .skipped: failure = failure ?? "call audio did not start: \(diagnostics.lastStart.label)"
+        case .failed, .skipped, .starting: failure = failure ?? "call audio did not start: \(diagnostics.lastStart.label)"
         case .started, .notTried: break
         }
         if case .error(let message) = recorder.state { failure = failure ?? message }

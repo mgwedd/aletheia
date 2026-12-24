@@ -83,6 +83,7 @@ Import Audio… is for trying a build: only a test license offers it, and RECORD
 - **RECORD-23** Pick three or more files in **Import Audio…** → an alert asks for one file or two, and nothing is saved.
 - **RECORD-24** Open a session with a customer license → it offers **Record Session** but no **Import Audio…**.
 - **RECORD-25** Click **Record Session** for the first time on this Mac → before recording starts, a "Use headphones" alert says that on speakers your client's words can appear twice in the transcript, with **Start Recording** and **Cancel**; it never appears again, and until then the menu bar panel shows the same tip.
+- **RECORD-26** Unplug an external display during a recording with call audio → call audio picks up again by itself in the same recording; if it can't, the pane, the main window and the menu bar panel say only your microphone is being recorded, and the microphone carries on.
 
 
 ## 5. Transcribe (TRANSCRIBE)

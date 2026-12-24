@@ -193,10 +193,23 @@ final class SessionRecorder: ObservableObject {
     let recordingHealth = RecordingHealth()
     /// Live mic / call-audio levels for the meters; zero unless actively recording.
     let levels = RecordingLevels()
-    private let mic = MicRecorder()
-    private let systemAudio = SystemAudioCapture()
+    /// The time both tracks are placed on; stands still while paused.
+    private let timeline: CaptureTimeline
+    private let mic: MicRecorder
+    private let systemAudio: SystemAudioCapture
     /// Keeps Record from asking for call-audio access; only setup does.
     private var callAudioPolicy = CallAudioStartPolicy()
+    /// Where it is remembered that call audio worked; tests use their own.
+    var callAudioGrants = CallAudioGrantStore.standard
+    /// How often a call stream that ended by itself is opened again.
+    var callAudioRestarts = CallAudioRestartPolicy()
+    /// The call stream being opened: the first one, or another after it ended.
+    /// Recording doesn't wait for it, and Stop gives up on it.
+    private(set) var callAudioTask: Task<Void, Never>?
+    /// Says that call audio stopped, unless it is back before `callLossGrace` is over.
+    private var callLossTask: Task<Void, Never>?
+    /// How long call audio may be away before the therapist is told; tests shorten it.
+    var callLossGrace: TimeInterval = 5
     private var reminderTask: Task<Void, Never>?
     private var levelTask: Task<Void, Never>?
     private var micSmoother = AudioLevelSmoother()
@@ -224,9 +237,15 @@ final class SessionRecorder: ObservableObject {
 
     /// Injected hook for testing recording start without real audio hardware.
     var audioCaptureStartOverride: ((_ stagingMicURL: URL, _ stagingCallURL: URL) async throws -> Void)?
+    /// Injected hook for testing how the call stream opens, and reopens, without ScreenCaptureKit.
+    var callStreamStartOverride: (() async throws -> Void)?
 
     init(stagingDirectoryURL: URL = Store.stagingDirectoryURL) {
         self.stagingDirectoryURL = stagingDirectoryURL
+        let timeline = CaptureTimeline()
+        self.timeline = timeline
+        mic = MicRecorder(timeline: timeline)
+        systemAudio = SystemAudioCapture(timeline: timeline)
         // Runs on the audio thread; hop to the main actor to raise the notice.
         mic.onRestartFailed = { [weak self] in
             Task { @MainActor [weak self] in self?.micRestartFailed() }
@@ -266,17 +285,115 @@ final class SessionRecorder: ObservableObject {
         raise(.callAudioNotRecorded, urgent: expected)
     }
 
-    /// The call stream ended by itself. Not fatal to the session while the
-    /// microphone is still recording.
+    /// The call stream ended by itself. The microphone carries on; the stream is
+    /// opened again, unless the user is the one who ended it.
     func callAudioStopped(_ error: Error) {
         recordingHealth.recordSystemAudioDisruption(error.localizedDescription)
-        if callAudioProblem == nil { callAudioProblem = error.localizedDescription }
-        if isRecording, stopping == nil, !warnings.contains(.callAudioStopped) {
-            raise(.callAudioStopped)
+        guard isRecording, stopping == nil else { return }
+        callAudioRestarts.streamStopped(at: Date())
+        callLossTask?.cancel()
+        let grace = callLossGrace
+        callLossTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(grace * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.callAudioLost(error)
         }
-        if !mic.isRunning {
-            state = .error("Recording interrupted: \(error.localizedDescription)")
+        callAudioTask?.cancel()
+        callAudioTask = Task { [weak self] in
+            guard let self else { return }
+            await self.reopenCallStream(after: error)
         }
+    }
+
+    /// Tries again until a stream opens, the policy says to give up, or the recording is stopped.
+    private func reopenCallStream(after error: Error) async {
+        var latest = error
+        while let delay = callAudioRestarts.nextDelay(after: latest) {
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            do {
+                try await openCallStream()
+                guard !Task.isCancelled else { return }
+                callAudioReturned()
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                latest = error
+            }
+        }
+        callAudioLost(latest)
+    }
+
+    private func openCallStream() async throws {
+        if let callStreamStartOverride {
+            try await callStreamStartOverride()
+        } else {
+            try await systemAudio.startStream()
+        }
+    }
+
+    /// Call audio is gone, for good or for longer than a moment.
+    private func callAudioLost(_ error: Error) {
+        callLossTask?.cancel()
+        callAudioProblem = error.localizedDescription
+        if !warnings.contains(.callAudioStopped) { raise(.callAudioStopped) }
+    }
+
+    private func callAudioReturned() {
+        callAudioRestarts.streamStarted(at: Date())
+        callLossTask?.cancel()
+        callAudioProblem = nil
+        clear(.callAudioStopped)
+    }
+
+    /// Starts the call track of a recording that is already under way. Best
+    /// effort: without it the recording carries on with the microphone.
+    private func beginCallAudio(at url: URL) {
+        let preflight = SystemAudioCapture.checkPermission()
+        let expected = preflight || callAudioPolicy.worked || callAudioGrants.hasWorkedBefore
+        guard callAudioPolicy.shouldAttempt(preflight: preflight, confirmedBefore: callAudioGrants.isConfirmed) else {
+            lastCallAudioStart = .skipped
+            callAudioDidNotStart(CallAudioStartPolicy.skippedMessage, expected: expected)
+            return
+        }
+        do {
+            try systemAudio.open(at: url)
+        } catch {
+            callAudioStartFailed(error, expected: expected)
+            return
+        }
+        connectCallAudio(expected: expected)
+    }
+
+    /// Opens the first call stream without holding up the recording. Until it
+    /// answers (the system may be asking for permission) nothing is said; if it
+    /// never does, the silence watch reports that no call audio is heard.
+    private func connectCallAudio(expected: Bool) {
+        lastCallAudioStart = .starting
+        callAudioTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.openCallStream()
+                guard !Task.isCancelled else { return }
+                self.callAudioPolicy.recordAttempt(succeeded: true)
+                self.callAudioGrants.confirm()
+                self.lastCallAudioStart = .started
+                self.callAudioRestarts.streamStarted(at: Date())
+            } catch {
+                // One that Stop gave up on isn't counted: the next recording tries again.
+                guard !Task.isCancelled else { return }
+                self.callAudioStartFailed(error, expected: expected)
+            }
+        }
+    }
+
+    private func callAudioStartFailed(_ error: Error, expected: Bool) {
+        callAudioPolicy.recordAttempt(succeeded: false)
+        lastCallAudioStart = .failed(CallAudioDiagnostics.describe(error))
+        if let captureError = error as? SystemAudioCaptureError, captureError == .permissionDenied {
+            callAudioGrants.clear()
+        }
+        callAudioDidNotStart(error.localizedDescription, expected: expected)
     }
 
     /// Free space below which a recording might not fit: an hour with call
@@ -378,6 +495,7 @@ final class SessionRecorder: ObservableObject {
 
         // Whatever went wrong last time isn't about this recording.
         for alert in warnings { clear(alert) }
+        callAudioRestarts.reset()
 
         if let audioCaptureStartOverride {
             do {
@@ -394,6 +512,7 @@ final class SessionRecorder: ObservableObject {
                 clock = RecordingClock(startedAt: started)
                 state = .recording(startedAt: started)
                 startReminderTimer()
+                if callStreamStartOverride != nil { connectCallAudio(expected: true) }
                 return nil
             } catch {
                 try? FileManager.default.removeItem(at: stagingDir)
@@ -422,31 +541,9 @@ final class SessionRecorder: ObservableObject {
         recordingHealth.reset()
         callAudioProblem = nil
         lastCallAudioStart = .notTried
+        timeline.reset()
         do {
             try mic.start(to: stageMic)
-            // System audio capture is best-effort — if system audio fails to start,
-            // session recording still continues with the microphone track.
-            let grantStore = CallAudioGrantStore.standard
-            let preflight = SystemAudioCapture.checkPermission()
-            let callAudioExpected = preflight || callAudioPolicy.worked || grantStore.hasWorkedBefore
-            if callAudioPolicy.shouldAttempt(preflight: preflight, confirmedBefore: grantStore.isConfirmed) {
-                do {
-                    try await systemAudio.start(to: stageCall)
-                    callAudioPolicy.recordAttempt(succeeded: true)
-                    grantStore.confirm()
-                    lastCallAudioStart = .started
-                } catch {
-                    callAudioPolicy.recordAttempt(succeeded: false)
-                    lastCallAudioStart = .failed(CallAudioDiagnostics.describe(error))
-                    if let captureError = error as? SystemAudioCaptureError, captureError == .permissionDenied {
-                        grantStore.clear()
-                    }
-                    callAudioDidNotStart(error.localizedDescription, expected: callAudioExpected)
-                }
-            } else {
-                lastCallAudioStart = .skipped
-                callAudioDidNotStart(CallAudioStartPolicy.skippedMessage, expected: callAudioExpected)
-            }
             self.protector = protector
             self.currentStagingDir = stagingDir
             self.stagingMicURL = stageMic
@@ -463,11 +560,13 @@ final class SessionRecorder: ObservableObject {
             micWatch.reset()
             callAudioSilent = false
             startLevelPolling()
+            // Only now: ScreenCaptureKit can take a while to answer, and the
+            // recording must be running, and stoppable, in the meantime.
+            beginCallAudio(at: stageCall)
             warnIfLowOnSpace()
             return nil
         } catch {
             mic.stop()
-            await systemAudio.stop()
             try? FileManager.default.removeItem(at: stagingDir)
             stagingSessionID = nil
             active = nil
@@ -478,11 +577,12 @@ final class SessionRecorder: ObservableObject {
 
     /// Pause both captures without ending the session. The mic and call streams
     /// keep running but stop writing, so the recording resumes as one continuous
-    /// file with the paused span omitted.
+    /// file with the paused span omitted (and not filled with silence later).
     func pause() {
         // Not once Stop has begun: the captures are going away, and a pause noted
         // now would outlive them.
         guard isRecording, !isPaused, stopping == nil else { return }
+        timeline.pause()
         mic.isPaused = true
         systemAudio.isPaused = true
         isPaused = true
@@ -493,6 +593,7 @@ final class SessionRecorder: ObservableObject {
     /// Resume writing after a `pause()`.
     func resume() {
         guard isRecording, isPaused else { return }
+        timeline.resume()
         mic.isPaused = false
         systemAudio.isPaused = false
         isPaused = false
@@ -529,6 +630,8 @@ final class SessionRecorder: ObservableObject {
         callWatch.reset()
         micWatch.reset()
         callAudioSilent = false
+        callAudioTask?.cancel()
+        callLossTask?.cancel()
         mic.stop()
         await systemAudio.stop()
         // After the stream is down, so a late stream error can't set it again.

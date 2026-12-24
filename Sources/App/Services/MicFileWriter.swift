@@ -6,14 +6,34 @@ enum MicFileWriterError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .closed: return "The microphone file is already closed."
-        case .conversionFailed: return "Couldn't convert the microphone audio to the recording's format."
+        case .closed: return "The recording file is already closed."
+        case .conversionFailed: return "Couldn't convert the audio to the recording's format."
         }
     }
 }
 
-/// Writes microphone buffers to the recording file, converting any buffer
-/// whose format differs from the file's.
+/// Says when a recording file's header is due to be brought up to date: about
+/// once a second while audio is being written, and once more after it pauses.
+struct HeaderFlushSchedule: Equatable {
+    static let interval: TimeInterval = 1
+
+    private var lastFlush: TimeInterval?
+    private var isBehind = false
+
+    mutating func wroteAudio() { isBehind = true }
+
+    mutating func isDue(at now: TimeInterval) -> Bool {
+        guard isBehind else { return false }
+        if let lastFlush, now - lastFlush < Self.interval { return false }
+        lastFlush = now
+        isBehind = false
+        return true
+    }
+}
+
+/// Writes a track's buffers (the microphone's; the call's, through
+/// `CallTrackFile`) to its recording file, converting any buffer whose format
+/// differs from the file's.
 ///
 /// The file is opened once with the input device's format at record start. If
 /// the device then changes (Bluetooth headset connects, a call app switches
@@ -22,25 +42,39 @@ enum MicFileWriterError: LocalizedError {
 /// silently losing the rest of the session. Converting keeps one continuous
 /// track in the original format.
 ///
-/// Not thread-safe: use from the audio tap only, between creation and `close()`.
+/// Given where in the recording a buffer belongs, it fills any gap before it with
+/// silence, so both tracks keep the same time. The file's header is kept close
+/// behind the audio, so a crash leaves a readable file.
+///
+/// Not thread-safe: use from one audio thread, between creation and `close()`.
 final class MicFileWriter {
+    private let url: URL
     private var file: AVAudioFile?
+    private var framesWritten: Int64 = 0
+    private var headerFlush = HeaderFlushSchedule()
     private var converter: AVAudioConverter?
     private var converterSource: AVAudioFormat?
 
     init(url: URL, format: AVAudioFormat) throws {
+        self.url = url
         file = try AVAudioFile(forWriting: url, settings: format.settings)
     }
 
     /// The format the file stores; buffers in other formats are converted to it.
     var fileFormat: AVAudioFormat? { file?.processingFormat }
 
-    func write(_ buffer: AVAudioPCMBuffer) throws {
+    /// Appends `buffer`, which belongs `offset` seconds into the recording (nil
+    /// when that isn't known: it goes straight after what is there).
+    func write(_ buffer: AVAudioPCMBuffer, at offset: TimeInterval? = nil) throws {
         guard let file else { throw MicFileWriterError.closed }
         guard buffer.frameLength > 0 else { return }
         let target = file.processingFormat
+        if let offset {
+            let gap = TrackPadding.frames(before: offset, written: framesWritten, sampleRate: target.sampleRate)
+            if gap > 0 { try writeSilence(frames: gap, to: file) }
+        }
         if buffer.format == target {
-            try file.write(from: buffer)
+            try append(buffer, to: file)
             return
         }
 
@@ -73,8 +107,40 @@ final class MicFileWriter {
             return buffer
         }
         if status == .error { throw conversionError ?? MicFileWriterError.conversionFailed }
-        if converted.frameLength > 0 { try file.write(from: converted) }
+        if converted.frameLength > 0 { try append(converted, to: file) }
     }
+
+    private func append(_ buffer: AVAudioPCMBuffer, to file: AVAudioFile) throws {
+        try file.write(from: buffer)
+        framesWritten += Int64(buffer.frameLength)
+        headerFlush.wroteAudio()
+        flushHeaderIfDue()
+    }
+
+    /// A second at a time, so a long gap takes no more memory than a short one.
+    private func writeSilence(frames: Int64, to file: AVAudioFile) throws {
+        let format = file.processingFormat
+        let chunk = AVAudioFrameCount(max(1, format.sampleRate))
+        guard let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunk),
+              let channels = silence.floatChannelData else { throw MicFileWriterError.conversionFailed }
+        for channel in 0..<Int(format.channelCount) {
+            channels[channel].update(repeating: 0, count: Int(chunk))
+        }
+        var left = frames
+        while left > 0 {
+            silence.frameLength = AVAudioFrameCount(min(left, Int64(chunk)))
+            try append(silence, to: file)
+            left -= Int64(silence.frameLength)
+        }
+    }
+
+    /// Also called while buffers are being dropped (a pause), so the last moments
+    /// before it are readable too.
+    func flushHeaderIfDue() {
+        if headerFlush.isDue(at: ProcessInfo.processInfo.systemUptime) { flushHeader() }
+    }
+
+    func flushHeader() { AudioCrashSafety.flushHeader(at: url) }
 
     /// Closes the file (AVAudioFile finalises on release).
     func close() {

@@ -5,4 +5,5 @@ extension Copy {
     static let notifyExportReady = "Export ready"
     static let notifyNoMicrophoneSound = "No sound from your microphone"
     static let notifyNoCallAudio = "No call audio heard"
+    static let notifyCallAudioStopped = "Call audio stopped"
 }

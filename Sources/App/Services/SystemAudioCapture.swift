@@ -61,35 +61,51 @@ enum ScreenAccessProbeGate {
 /// stream can be opened.
 @MainActor
 final class SystemAudioCapture: NSObject {
+    /// The stream being opened or running; nil once it ended.
     private var stream: SCStream?
-    private var file: AVAudioFile?
-    /// Where the open recording is written. Internal so tests can feed `write` without a stream.
-    var fileURL: URL?
-    /// Called when the stream itself stopped.
+    /// Goes up with each stream opened and each stop, so that a ScreenCaptureKit
+    /// call that comes back late knows it is no longer wanted.
+    private var attempt = 0
+    /// Set when a stream ended before `startCapture()` had returned.
+    private var stoppedWhileOpening: Error?
+    /// The recording's call file, which outlives any one stream.
+    nonisolated let track: CallTrackFile
+    /// How long a stop waits for ScreenCaptureKit. Shorter than a quit is allowed
+    /// to take, so a stream that won't stop can't cost the recording its place.
+    static let stopLimit: TimeInterval = 2
+    /// Called when a running stream ended by itself. The track stays open:
+    /// `startStream()` carries on in the same file.
     var onError: ((Error) -> Void)?
     /// Called the first time a buffer can't be saved (full disk, I/O error).
     /// The stream is still running, so this is not `onError`.
     var onWriteFailure: ((Error) -> Void)?
-    private var reportedWriteFailure = false
     private(set) var isRunning = false
     /// When true, the SCStream keeps running but incoming buffers are dropped,
     /// so the call track skips the paused span in step with the mic track.
-    var isPaused = false
+    var isPaused: Bool {
+        get { track.isPaused }
+        set { track.isPaused = newValue }
+    }
     /// Latest call-audio level (0...1), published from the stream's sample
     /// handler for the live meter. Read-only metering; it does not affect what
     /// is written.
     nonisolated let levelSource = LevelMeterSource()
     /// Level of the latest buffer that reached the file. Unlike `levelSource` it
     /// stays at zero while nothing is being saved.
-    let writtenLevel = LevelMeterSource()
-    /// Audio buffers delivered since the last `start`. Diagnostics only.
-    private(set) var buffersReceived = 0
+    var writtenLevel: LevelMeterSource { track.writtenLevel }
+    /// Audio buffers delivered since the last `open`. Diagnostics only.
+    var buffersReceived: Int { track.buffersReceived }
     /// Size of the open call recording on disk, nil when none is open.
     /// Diagnostics only.
     var bytesWritten: Int64? {
-        guard stream != nil, let fileURL else { return nil }
-        let size = try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber
-        return size?.int64Value ?? 0
+        guard let url = track.url else { return nil }
+        let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber
+        return size?.int64Value ?? (stream == nil ? nil : 0)
+    }
+
+    init(timeline: CaptureTimeline = CaptureTimeline()) {
+        track = CallTrackFile(timeline: timeline)
+        super.init()
     }
 
     /// Whether Screen Recording (which gates ScreenCaptureKit audio) is granted —
@@ -176,15 +192,24 @@ final class SystemAudioCapture: NSObject {
     }
 
     private(set) var isDisrupted = false
-    var onDisruption: ((Error) -> Void)?
 
-    func start(to url: URL) async throws {
+    /// Begins a recording's call track, with nothing running yet. A pause noted
+    /// from here on applies to it, even before `startStream()` has finished.
+    func open(at url: URL) throws {
         isDisrupted = false
-        isPaused = false
-        reportedWriteFailure = false
-        buffersReceived = 0
         levelSource.reset()
-        writtenLevel.reset()
+        let dir = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        track.open(at: url)
+    }
+
+    /// Opens a stream into the open track: the first one, or another after the
+    /// last one ended. Throws `CancellationError` when `stop()` came first.
+    func startStream() async throws {
+        attempt += 1
+        let current = attempt
+        stoppedWhileOpening = nil
         // One ScreenCaptureKit call decides everything. This used to run a
         // separate `verifyAccessGranted()` probe first and then fetch the
         // displays, so on a build macOS doesn't recognize each Record click
@@ -205,6 +230,7 @@ final class SystemAudioCapture: NSObject {
             }
             throw error
         }
+        guard attempt == current else { throw CancellationError() }
         log.info("start: using display \(display.displayID, privacy: .public)")
 
         // `init(display:excludingWindows:)` with an empty window list is a
@@ -223,79 +249,76 @@ final class SystemAudioCapture: NSObject {
         config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
         config.showsCursor = false
 
-        let dir = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
-        self.fileURL = url
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
+        self.stream = stream
+        track.accept(from: ObjectIdentifier(stream))
         do {
             try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: DispatchQueue(label: "com.aletheia.systemaudio"))
             try await stream.startCapture()
         } catch {
             let e = error as NSError
             log.error("start: stream failed to start, error \(e.domain, privacy: .public) \(e.code, privacy: .public)")
+            if attempt == current { self.stream = nil }
             throw error
         }
-        self.stream = stream
+        guard attempt == current else {
+            log.info("start: no longer wanted, stopping the stream")
+            try? await stream.stopCapture()
+            throw CancellationError()
+        }
+        if let stoppedWhileOpening {
+            self.stream = nil
+            throw stoppedWhileOpening
+        }
         isRunning = true
+        isDisrupted = false
         log.info("start: stream started, \(config.sampleRate, privacy: .public) Hz, \(config.channelCount, privacy: .public) ch")
     }
 
+    /// Ends the track. Doesn't wait for a stream that is still being opened (it
+    /// is stopped if it ever starts), nor for long on one that won't stop.
     func stop() async {
-        guard let stream else {
-            // No stream ran, but a pause may still have been noted for it.
-            isPaused = false
-            return
-        }
-        try? await stream.stopCapture()
-        if let fileURL {
-            AudioCrashSafety.flushHeader(at: fileURL)
+        attempt += 1
+        let running = isRunning ? stream : nil
+        stream = nil
+        isRunning = false
+        if let running {
+            await BoundedWait.run(limit: Self.stopLimit) { _ = try? await running.stopCapture() }
         }
         log.info("stop: \(self.buffersReceived, privacy: .public) buffers received, \(self.bytesWritten ?? 0, privacy: .public) bytes written")
-        self.stream = nil
-        self.file = nil
-        self.fileURL = nil
-        isRunning = false
-        isPaused = false
+        track.close()
         isDisrupted = false
         levelSource.reset()
-        writtenLevel.reset()
     }
 
-    func write(_ buffer: AVAudioPCMBuffer, level: Float?) {
-        buffersReceived += 1
-        if buffersReceived == 1 {
-            log.info("first buffer: \(buffer.format.sampleRate, privacy: .public) Hz, \(buffer.format.channelCount, privacy: .public) ch")
+    /// A stream reported that it ended. One that was stopped or replaced is old news.
+    private func streamStopped(_ id: ObjectIdentifier, error: Error) {
+        guard let stream, ObjectIdentifier(stream) == id else { return }
+        guard isRunning else {
+            stoppedWhileOpening = error
+            return
         }
-        guard !isPaused, let fileURL else { return }
-        do {
-            if file == nil {
-                file = try AVAudioFile(forWriting: fileURL, settings: buffer.format.settings)
-                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
-                log.info("audio file created: \(buffer.format.sampleRate, privacy: .public) Hz, \(buffer.format.channelCount, privacy: .public) ch")
-            }
-            try file?.write(from: buffer)
-            if let level { writtenLevel.publish(level) }
-            AudioCrashSafety.flushHeader(at: fileURL)
-        } catch {
-            let e = error as NSError
-            log.error("write failed, error \(e.domain, privacy: .public) \(e.code, privacy: .public)")
-            guard !reportedWriteFailure else { return }
-            reportedWriteFailure = true
-            onWriteFailure?(error)
-        }
+        self.stream = nil
+        isRunning = false
+        isDisrupted = true
+        track.flushHeader()
+        onError?(error)
     }
 }
 
 extension SystemAudioCapture: SCStreamOutput {
     nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
-        guard outputType == .audio, sampleBuffer.isValid else { return }
+        let arrival = CaptureTimeline.now()
+        guard outputType == .audio, sampleBuffer.isValid, track.accepts(ObjectIdentifier(stream)) else { return }
         guard let pcmBuffer = sampleBuffer.asPCMBuffer else { return }
         let level = AudioLevel.level(of: pcmBuffer)
         if let level { levelSource.publish(level) }
-        Task { @MainActor [weak self] in
-            self?.write(pcmBuffer, level: level)
-        }
+        let start = CaptureTimeline.startTime(
+            stamp: sampleBuffer.presentationTimeStamp.seconds,
+            arrival: arrival,
+            duration: Double(pcmBuffer.frameLength) / pcmBuffer.format.sampleRate)
+        guard let failure = track.write(pcmBuffer, level: level, start: start) else { return }
+        Task { @MainActor [weak self] in self?.onWriteFailure?(failure) }
     }
 }
 
@@ -303,11 +326,7 @@ extension SystemAudioCapture: SCStreamDelegate {
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
         let e = error as NSError
         log.error("stream stopped with error \(e.domain, privacy: .public) \(e.code, privacy: .public): \(e.localizedDescription)")
-        Task { @MainActor [weak self] in
-            self?.isDisrupted = true
-            self?.isRunning = false
-            self?.onError?(error)
-            self?.onDisruption?(error)
-        }
+        let id = ObjectIdentifier(stream)
+        Task { @MainActor [weak self] in self?.streamStopped(id, error: error) }
     }
 }

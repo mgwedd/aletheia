@@ -8,10 +8,10 @@ import Foundation
 /// killed mid-session without closing the file, standard readers (`AVAudioFile(forReading:)`,
 /// `AudioResampler`) see header size = 0 and report 0 frames of audio.
 ///
-/// `AudioCrashSafety` inspects the file header on disk after buffer writes and
+/// `AudioCrashSafety` inspects the file header on disk every second or so of writing and
 /// updates the RIFF (WAV) or CAF `data` chunk size to reflect the actual file size
 /// on disk, syncing the descriptor. Even if SIGKILL or a power loss occurs mid-session,
-/// the file on disk remains a fully valid, readable audio file up to the last frame.
+/// the file on disk remains a fully valid, readable audio file up to the last update.
 enum AudioCrashSafety {
     /// Flushes the underlying audio file header at `url` so that even if the app
     /// crashes abruptly without closing `AVAudioFile`, the audio file on disk contains

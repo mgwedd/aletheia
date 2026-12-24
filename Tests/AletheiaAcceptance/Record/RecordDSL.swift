@@ -21,6 +21,10 @@ final class RecordingBench {
     /// System notifications about the recording, in the order posted.
     private(set) var notifications: [ShownNotification] = []
     var lastSweep: OrphanAudioSweep.Result?
+    /// Whether call audio that was cut off can be picked up again.
+    var callAudioCanReturn = true
+    /// Times call audio was connected in this recording.
+    private(set) var callAudioConnections = 0
 
     static let micBytes = Data("mic-audio".utf8)
     static let callBytes = Data("call-audio".utf8)
@@ -52,6 +56,27 @@ final class RecordingBench {
             PatientDeletionPolicy.refusal(for: patient, sessions: sessions, recorder: recorder, transcription: nil)
         }
     }
+
+    /// Puts a stand-in for the Mac's call audio behind the recorder.
+    func hookUpCallAudio() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "aletheia-acceptance-record-\(UUID().uuidString)"))
+        recorder.callAudioGrants = CallAudioGrantStore(defaults: defaults, build: "acceptance")
+        recorder.callAudioRestarts = CallAudioRestartPolicy(delays: [0, 0])
+        recorder.callStreamStartOverride = { [weak self] in
+            guard let self else { return }
+            if self.callAudioConnections > 0, !self.callAudioCanReturn { throw CallAudioCut() }
+            self.callAudioConnections += 1
+        }
+    }
+
+    /// The Mac ends call audio by itself; returns once the recorder has it back or gives up.
+    func cutCallAudio() async {
+        await recorder.callAudioTask?.value
+        recorder.callAudioStopped(CallAudioCut())
+        await recorder.callAudioTask?.value
+    }
+
+    struct CallAudioCut: Error {}
 
     func cleanUp() {
         try? FileManager.default.removeItem(at: tempRoot.deletingLastPathComponent())
@@ -140,6 +165,12 @@ extension Given {
             for: patient, on: app.clock.now.addingTimeInterval(Double.random(in: 1...1_000_000)))
     }
 
+    /// The Mac's call audio can be recorded.
+    func callAudioIsAvailable(_ bench: RecordingBench) throws { try bench.hookUpCallAudio() }
+
+    /// Once cut off, call audio can't be picked up again.
+    func callAudioCannotReturn(_ bench: RecordingBench) { bench.callAudioCanReturn = false }
+
     /// The Mac's microphone permission is refused.
     func microphoneIsDenied(_ bench: RecordingBench) {
         bench.recorder.audioCaptureStartOverride = { _, _ in throw MicRecorderError.permissionDenied }
@@ -187,6 +218,9 @@ extension When {
             bench.recorder.updateLevels(dt: 1, rawMicLevel: 0, rawCallLevel: 0)
         }
     }
+
+    /// The display call audio is captured through goes away.
+    func callAudioIsCutOff(on bench: RecordingBench) async { await bench.cutCallAudio() }
 
     /// Force-quit: the recorder is dropped with its files still staged, the
     /// app opens again over the same data folder and runs its launch sweep.
@@ -315,6 +349,14 @@ extension When {
     func warnsOnlyMicrophoneIsRecorded() {
         let recorder = subject.recorder
         expect(recorder.callAudioSilent && !recorder.isPaused, "no warning that only the microphone is recorded")
+    }
+
+    func hasConnectedCallAudio(times: Int) {
+        expectEqual(subject.callAudioConnections, times, "times call audio was connected")
+    }
+
+    func saysOnlyTheMicrophoneIsRecorded(_ says: Bool) {
+        expectEqual(subject.recorder.callAudioProblem != nil, says, "the pane says only the microphone is recorded")
     }
 
     func doesNotWarnAboutCallAudio() {
