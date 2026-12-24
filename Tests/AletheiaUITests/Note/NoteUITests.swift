@@ -378,7 +378,7 @@ final class NoteUITests: AcceptanceCase {
         tab.editor.click()
         tab.editor.typeText(" My own edit.")
 
-        tab.driver.tap(Copy.newSession)
+        tab.driver.tap(Copy.newSessionButton)
 
         then(tab).asksToSaveTheNoteBeforeSwitching()
     }

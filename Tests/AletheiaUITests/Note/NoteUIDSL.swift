@@ -37,7 +37,7 @@ extension Copy {
     static let editNoteLabel = "Edit note"
     static let saveNoteEdits = "Save your note edits?"
     static let discardEdits = "Discard Edits"
-    static let newSession = "New session"
+    static let newSessionButton = "New session"
     static let signNote = "Sign note…"
     static let saveTranscriptFirst = "Save your transcript edits first?"
     static let soapPromptEdit = "Edit SOAP Prompt"
