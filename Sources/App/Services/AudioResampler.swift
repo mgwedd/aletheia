@@ -11,7 +11,7 @@ enum AudioResamplerError: LocalizedError {
 enum AudioResampler {
     /// Reads an audio file and returns 16kHz mono Float32 samples — the
     /// format whisper.cpp expects. Multi-channel files are
-    /// reduced to their loudest channel first: the converter's default
+    /// mixed to one channel first (see `monoBuffer`): the converter's default
     /// "downmix" remaps channels rather than mixing, so a file whose speech
     /// sits on a later channel would otherwise come out silent.
     ///
@@ -35,7 +35,7 @@ enum AudioResampler {
             throw AudioResamplerError.conversionFailed
         }
         try file.read(into: inputBuffer)
-        let sourceBuffer = loudestChannelBuffer(from: inputBuffer) ?? inputBuffer
+        let sourceBuffer = monoBuffer(from: inputBuffer) ?? inputBuffer
         let sourceFormat = sourceBuffer.format
         guard let converter = AVAudioConverter(from: sourceFormat, to: outputFormat) else {
             throw AudioResamplerError.conversionFailed
@@ -74,20 +74,39 @@ enum AudioResampler {
         return best
     }
 
-    /// A mono copy of `buffer`'s loudest channel, or nil when the buffer is
-    /// already mono (or isn't float data).
-    static func loudestChannelBuffer(from buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    /// Channels whose loudest second is within 30 dB of the loudest channel's.
+    /// That keeps someone who speaks quietly or seldom into a microphone of
+    /// their own, and leaves out an unused input's noise. `loudestSeconds` is
+    /// each channel's highest energy over one second.
+    static func channelsWithSignal(loudestSeconds: [Double]) -> [Int] {
+        let floor = (loudestSeconds.max() ?? 0) / 1000
+        return loudestSeconds.indices.filter { loudestSeconds[$0] > 0 && loudestSeconds[$0] >= floor }
+    }
+
+    /// A mono mix of `buffer`'s channels that carry signal, as loud as its
+    /// loudest channel, or nil when the buffer is already mono (or isn't float
+    /// data). With one microphone per person, each person is on a channel of
+    /// their own, so picking a single channel would lose the other.
+    static func monoBuffer(from buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
         let channelCount = Int(buffer.format.channelCount)
         guard channelCount > 1, let channels = buffer.floatChannelData else { return nil }
         let frames = Int(buffer.frameLength)
+        let second = max(1, Int(buffer.format.sampleRate))
         var energy = [Double](repeating: 0, count: channelCount)
+        var loudestSeconds = energy
         for channel in 0..<channelCount {
-            var sum = 0.0
-            for frame in 0..<frames {
-                let sample = Double(channels[channel][frame])
-                sum += sample * sample
+            var start = 0
+            while start < frames {
+                let end = min(start + second, frames)
+                var sum = 0.0
+                for frame in start..<end {
+                    let sample = Double(channels[channel][frame])
+                    sum += sample * sample
+                }
+                energy[channel] += sum
+                loudestSeconds[channel] = max(loudestSeconds[channel], sum)
+                start = end
             }
-            energy[channel] = sum
         }
         let pick = loudestChannelIndex(levels: energy)
         guard let monoFormat = AVAudioFormat(
@@ -97,8 +116,30 @@ enum AudioResampler {
             interleaved: false
         ), let mono = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: buffer.frameLength),
               let destination = mono.floatChannelData else { return nil }
-        destination[0].update(from: channels[pick], count: frames)
+        let mix = destination[0]
+        mix.update(from: channels[pick], count: frames)
         mono.frameLength = buffer.frameLength
+
+        let others = channelsWithSignal(loudestSeconds: loudestSeconds).filter { $0 != pick }
+        guard !others.isEmpty else { return mono }
+        for channel in others {
+            for frame in 0..<frames { mix[frame] += channels[channel][frame] }
+        }
+        var mixedEnergy = 0.0
+        var peak: Float = 0
+        for frame in 0..<frames {
+            mixedEnergy += Double(mix[frame]) * Double(mix[frame])
+            peak = max(peak, abs(mix[frame]))
+        }
+        // Channels that cancel each other out (one wired in opposite phase)
+        // are better not mixed.
+        guard mixedEnergy >= energy[pick] / 2 else {
+            mix.update(from: channels[pick], count: frames)
+            return mono
+        }
+        // The same sound on every channel comes out exactly as loud as it was.
+        let gain = min(1, Float((energy[pick] / mixedEnergy).squareRoot()), 1 / max(peak, 1))
+        for frame in 0..<frames { mix[frame] *= gain }
         return mono
     }
 

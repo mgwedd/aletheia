@@ -195,6 +195,28 @@ final class AudioImportTests: XCTestCase {
         XCTAssertEqual(tracks.call, two)
     }
 
+    func testWhoTheNamesMentionTellsTheTracksApart() throws {
+        let pairs: [(mic: String, call: String)] = [
+            ("therapist.wav", "client.wav"),
+            ("Zoom call - therapist.m4a", "Zoom call - client.m4a"),
+            ("session_Therapist.wav", "session_Audio.wav"),
+            ("track 2.wav", "Patient.wav"),
+            ("me.m4a", "guest.m4a"),
+            ("My mic.wav", "Meeting.wav"),
+            ("microphone.wav", "far end.wav"),
+            // Naming the call still decides first.
+            ("client and me.caf", "client call.caf"),
+        ]
+        for pair in pairs {
+            let mic = URL(fileURLWithPath: "/x/\(pair.mic)"), call = URL(fileURLWithPath: "/x/\(pair.call)")
+            for picked in [[mic, call], [call, mic]] {
+                let tracks = try AudioImport.tracks(for: picked)
+                XCTAssertEqual(tracks.mic, mic, pair.mic)
+                XCTAssertEqual(tracks.call, call, pair.call)
+            }
+        }
+    }
+
     func testThreeFilesAreRefusedAndNothingIsWritten() throws {
         let store = Store(root: root)
         let patient = try store.createPatient(name: "Alex Doe")

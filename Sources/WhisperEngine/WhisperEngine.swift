@@ -118,8 +118,10 @@ public final class WhisperEngine {
         params.abort_callback_user_data = userData
         // Silero VAD hands whisper only the stretches with speech. Long
         // silences otherwise make larger models loop on a phrase ("Okay." for
-        // minutes); segment times still come back on the original timeline.
+        // minutes). Segment times come back on the original timeline, except
+        // next to a removed silence: see `aligned(_:to:)`.
         params.vad = true
+        params.vad_params = Self.vadParams
 
         let status: Int32 = withExtendedLifetime(callbacks) {
             language.withCString { languagePointer in
@@ -136,12 +138,98 @@ public final class WhisperEngine {
         if shouldAbort() { throw WhisperEngineError.aborted }
         guard status == 0 else { throw WhisperEngineError.inferenceFailed(code: status) }
 
-        return (0..<whisper_full_n_segments(context)).map { index in
+        let segments = (0..<whisper_full_n_segments(context)).map { index in
             WhisperSegment(
                 start: Self.seconds(fromCentiseconds: whisper_full_get_segment_t0(context, index)),
                 end: Self.seconds(fromCentiseconds: whisper_full_get_segment_t1(context, index)),
                 text: String(cString: whisper_full_get_segment_text(context, index))
             )
+        }
+        let stretches: [SpeechStretch] = (0..<whisper_full_n_vad_segments(context)).map { index in
+            (start: Self.seconds(fromCentiseconds: whisper_full_get_vad_segment_t0(context, index)),
+             end: Self.seconds(fromCentiseconds: whisper_full_get_vad_segment_t1(context, index)))
+        }
+        return Self.aligned(segments, to: stretches)
+    }
+}
+
+// MARK: - Voice detection
+
+extension WhisperEngine {
+    /// A stretch of audio with speech in it, in seconds.
+    public typealias SpeechStretch = (start: TimeInterval, end: TimeInterval)
+
+    /// Silero's defaults, except that they drop any speech under 250 ms, which
+    /// loses most one-word answers ("No."), and trim to 30 ms around the
+    /// speech, which clips the edges of words. Key clicks, breaths and hum
+    /// still don't count as speech at 100 ms.
+    private static var vadParams: whisper_vad_params {
+        var params = whisper_vad_default_params()
+        params.min_speech_duration_ms = 100
+        params.speech_pad_ms = 200
+        return params
+    }
+
+    /// The stretches of 16 kHz mono `samples` that `transcribe` hands to
+    /// whisper. Uses only the bundled voice detector, no speech model.
+    public static func speechStretches(in samples: [Float]) throws -> [SpeechStretch] {
+        _ = routeLogs
+        guard let detector = whisper_vad_init_from_file_with_params(vadModelPath, whisper_vad_default_context_params())
+        else { throw WhisperEngineError.modelLoadFailed }
+        defer { whisper_vad_free(detector) }
+        let result: OpaquePointer? = samples.withUnsafeBufferPointer { buffer in
+            whisper_vad_segments_from_samples(detector, vadParams, buffer.baseAddress, Int32(buffer.count))
+        }
+        guard let found = result else { throw WhisperEngineError.inferenceFailed(code: -1) }
+        defer { whisper_vad_free_segments(found) }
+        // These come as Float, but in hundredths of a second like the rest.
+        return (0..<whisper_vad_segments_n_segments(found)).map { index in
+            (start: TimeInterval(whisper_vad_segments_get_segment_t0(found, index)) / 100,
+             end: TimeInterval(whisper_vad_segments_get_segment_t1(found, index)) / 100)
+        }
+    }
+
+    /// Silences shorter than this are left alone: a time inside one is only
+    /// off by less than Whisper's own error.
+    static let minimumGap: TimeInterval = 0.5
+
+    /// How far a segment boundary may be on the wrong side of a removed
+    /// silence. Mostly the 200 ms of padding, where nothing is said.
+    static let boundarySlack: TimeInterval = 0.3
+
+    /// `segments` with the times that fall in or right beside a removed
+    /// silence moved to where the speech is.
+    ///
+    /// ```
+    ///  speech       |== A ==|                                  |== B ==|
+    ///  heard        |== A ==|·|== B ==|      whisper hears them back to back
+    ///  B's start            ^ a tenth of a second early here...
+    ///  original     |== A ==^                                  |== B ==|
+    ///                       ...is the whole silence early here
+    /// ```
+    ///
+    /// Without this a reply can be stamped before the question it answers. A
+    /// single segment that really holds speech from both sides keeps its span.
+    public static func aligned(_ segments: [WhisperSegment], to speech: [SpeechStretch]) -> [WhisperSegment] {
+        let gaps: [(from: TimeInterval, to: TimeInterval)] = zip(speech, speech.dropFirst())
+            .map { (from: $0.end, to: $1.start) }
+            .filter { $0.to - $0.from >= minimumGap }
+        guard !gaps.isEmpty else { return segments }
+        return segments.map { segment in
+            var start = segment.start
+            var end = segment.end
+            for gap in gaps {
+                let inGap = start >= gap.from && start < gap.to
+                // Begins just before the silence, but more of it lies after.
+                let isMostlyAfter = start >= gap.from - boundarySlack && start < gap.from
+                    && end - gap.to > gap.from - start
+                if inGap || isMostlyAfter {
+                    start = gap.to
+                } else if start <= gap.from, end > gap.from, end <= gap.to + boundarySlack {
+                    end = gap.from
+                }
+            }
+            return WhisperSegment(start: start, end: max(end, start + 0.1), text: segment.text)
         }
     }
 }

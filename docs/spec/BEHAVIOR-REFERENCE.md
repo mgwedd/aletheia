@@ -214,7 +214,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/AppModel.swift:600, Sources/App/Services/AppModel.swift:528` · `qa: RECORD-20`
 - **REC-087** Without a license key the session offers no Import Audio…, since only a test license offers it. Should the import be started anyway, the license refusal applies, the same gate as Record Session.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/AppModel.swift, Sources/App/Services/SessionRecorder.swift:238` · `qa: RECORD-21`
-- **REC-088** When the user picks two files in Import Audio…, the one whose name mentions "call" is sealed as the session's call track (call.caf) and the other as its microphone track (mic.caf); when neither or both names mention "call", the first by name is the microphone. Both are converted before either is sealed, so a file that isn't audio leaves nothing behind.
+- **REC-088** When the user picks two files in Import Audio…, the one whose name mentions "call" is sealed as the session's call track (call.caf) and the other as its microphone track (mic.caf); when neither or both names mention "call", a file named for the therapist (or "me") is the microphone and one named for the client or patient is the call, then a file named "mic" is the microphone, and otherwise the first by name is. Both are converted before either is sealed, so a file that isn't audio leaves nothing behind.
   `surface: background` · `evidence: Sources/App/Services/AudioImport.swift, Sources/App/Services/Store.swift` · `qa: RECORD-22`
 - **REC-089** When the user picks three or more files in Import Audio…, the import is refused with "Pick one audio file, or two: the microphone track and the call track." and nothing is saved.
   `surface: ui` · `evidence: Sources/App/Services/AudioImport.swift` · `qa: RECORD-23`
@@ -361,7 +361,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift:68-75` · `qa: TRANSCRIBE-09`
 - **TRN-027** When a track is silent throughout, it is skipped rather than transcribed, to avoid invented text.
   `surface: background` · `evidence: Sources/App/Services/WhisperTranscriber.swift:110, Sources/App/Services/AudioResampler.swift:106` · `qa: TRANSCRIBE-09`
-- **TRN-028** When transcribing, the microphone track is labeled "You" and the call track "Call audio" in the saved text, and lines from both are merged in time order.
+- **TRN-028** When transcribing, a track with several channels is mixed to one, leaving out channels far quieter than the loudest, so two people on a microphone each are both heard; the microphone track is labeled "You" and the call track "Call audio" in the saved text, and lines from both are merged in time order.
   `surface: background` · `evidence: Sources/App/Services/WhisperTranscriber.swift:62-68, Sources/App/Services/TranscriptFormatter.swift` · `qa: TRANSCRIBE-07`
 - **TRN-029** When the transcript is shown, "Call audio" is displayed as the patient's first name, and stays "Call audio" if the patient's name is empty.
   `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift:401, Sources/App/Services/TranscriptStyler.swift:92, Sources/App/Services/Prompts.swift:78` · `qa: TRANSCRIBE-07`
@@ -371,13 +371,13 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/TranscriptFormatter.swift:92-96, Sources/App/Services/TranscriptTimeline.swift` · `qa: TRANSCRIBE-07`
 - **TRN-032** When a line overlaps other-speaker speech for at least 1 second and at least 30 percent of its length, the saved text marks its speaker label "(overlapping)".
   `surface: invariant` · `evidence: Sources/App/Services/TranscriptFormatter.swift:38-70` · `qa: TRANSCRIBE-07`
-- **TRN-033** When a microphone line mostly repeats call-audio words spoken within 5 seconds, it is dropped as speaker leakage, but lines shorter than 5 words are never dropped.
+- **TRN-033** When a microphone line mostly repeats what the call was saying during that line (within half a second), it is dropped as speaker leakage, but lines shorter than 5 words are never dropped.
   `surface: background` · `evidence: Sources/App/Services/SpeakerLeakageFilter.swift` · `qa: TRANSCRIBE-07`
 - **TRN-034** When a transcribed segment consists only of non-speech tags such as [BLANK_AUDIO], (static) or *sigh*, or only of punctuation, it is removed from the transcript.
   `surface: background` · `evidence: Sources/App/Services/TranscriptCleaner.swift:77-98` · `qa: TRANSCRIBE-07`
 - **TRN-035** When the same speaker has consecutive lines within 3 seconds and no other-speaker line between them, they are merged into one line no longer than 45 seconds.
   `surface: background` · `evidence: Sources/App/Services/TranscriptCleaner.swift:159-186` · `qa: TRANSCRIBE-07`
-- **TRN-036** When transcribing, voice-activity detection skips non-speech stretches using the bundled detector with no download.
+- **TRN-036** When transcribing, voice-activity detection skips non-speech stretches using the bundled detector with no download. Speech as short as a tenth of a second is kept, with 0.2 seconds around it, and a line beside a skipped stretch is stamped where its words are spoken.
   `surface: background` · `evidence: Sources/WhisperEngine/WhisperEngine.swift:116-125` · `qa: BUILD-05`
 - **TRN-037** When transcribing, the language is English only, even if the multilingual Large v3 model is chosen.
   `surface: invariant` · `evidence: Sources/WhisperEngine/WhisperEngine.swift:86, Sources/App/Services/WhisperTranscriber.swift:131, Sources/App/Services/AppSettings.swift:17` · `qa: TRANSCRIBE-07`
@@ -493,7 +493,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift:44-60` · `qa: TRANSCRIBE-18`
 - **TRN-093** When a call turn is shown under the patient's first name, the turn lays out like any other: it wraps across the pane's width, whatever the name's length.
   `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift` · `qa: TRANSCRIBE-20`
-- **TRN-094** On speakers the call re-enters the microphone. Before cleaning, a microphone segment that repeats the overlapping call speech is dropped, and in a segment that mixes both, any run of four or more words matching call words spoken within 3 seconds of it (one differing word allowed) is cut, keeping the rest. A short shared phrase, or the same words said well after the client, stays.
+- **TRN-094** On speakers the call re-enters the microphone. Before cleaning, a microphone segment that repeats what the call was saying during it is dropped, and in a segment that mixes both, any run of four or more words matching the call's words at about the same time (one differing word allowed) is cut, keeping the rest. A short shared phrase stays, and so do the same words said by one person after the other has finished, whoever spoke first.
   `surface: background` · `evidence: Sources/App/Services/SpeakerLeakageFilter.swift, Sources/App/Services/WhisperTranscriber.swift` · `qa: TRANSCRIBE-21`
 - **TRN-095** When a transcription finds speech on the microphone and the call recording is missing or silent throughout, the transcript is saved, the usual retention rule applies to the recording, the Transcript tab shows a dismissible notice: "Only your microphone was recorded, so every line is labeled You. If this was a call, the other person's words may be missing or under You.", and an "Only your microphone was transcribed" notification replaces "Transcript ready".
   `surface: ui` · `evidence: Sources/App/Services/Integrations/Transcribing.swift, Sources/App/Services/TranscriptionCoordinator.swift, Sources/App/Services/Notifications/SessionNotifications.swift` · `qa: TRANSCRIBE-22`
