@@ -100,6 +100,18 @@ extension When {
                        "the list did not narrow beside the open session: \(page.layout)")
     }
 
+    /// Clicks a tab of a session opened from the list, where the tab is drawn.
+    /// An ordinary click first asks accessibility what is at that point, and the
+    /// list column's frame there can still be its full width (see `listWidth`),
+    /// so the tab is reported as covered though nothing is over it on screen.
+    func clickTab(_ title: String, on page: PatientPageOnScreen) {
+        let tab = app.button(title)
+        guard app.exists(tab) else { return XCTFail("the open session has no \"\(title)\" tab") }
+        let shown = app.settles { !tab.frame.isEmpty && page.sessionPane.frame.contains(tab.frame) }
+        XCTAssertTrue(shown, "the \"\(title)\" tab \(tab.frame) is outside the session: \(page.layout)")
+        tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+    }
+
     /// Drags the divider between the session list and the session by `points`.
     func dragColumnDivider(on page: PatientPageOnScreen, by points: CGFloat) -> ColumnDragOnScreen {
         XCTAssertTrue(app.exists(page.divider), "no divider between the session list and the session")

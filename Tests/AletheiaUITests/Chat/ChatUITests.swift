@@ -273,7 +273,7 @@ final class ChatUITests: AcceptanceCase {
         then(tab).showsText("Sleep is the main concern.")
 
         when.closeAndReopenTheSession()
-        let reopened = when.openAskTab()
+        let reopened = when.openAskTabOfTheReopenedSession()
 
         then(reopened).showsText("What did she say about insomnia?")
         then(reopened).showsText("Sleep is the main concern.")

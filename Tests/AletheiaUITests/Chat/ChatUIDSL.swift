@@ -80,12 +80,17 @@ extension When {
         return AskTabOnScreen(driver: app)
     }
 
+    /// The Ask tab of a session opened from the list (see `clickTab`).
+    func openAskTabOfTheReopenedSession() -> AskTabOnScreen {
+        clickTab(Copy.askTab, on: PatientPageOnScreen(driver: app))
+        return AskTabOnScreen(driver: app)
+    }
+
     /// Closes the open session with its Close button, then clicks it in the list again.
     func closeAndReopenTheSession() {
         let page = PatientPageOnScreen(driver: app)
         closeTheSession(on: page)
-        app.click(page.firstSessionRow, "session in the list")
-        XCTAssertTrue(app.exists(page.sessionPane), "the session did not open")
+        openTheFirstSession(on: page)
     }
 
     /// Clicks `button` in the confirmation that Delete All put up.

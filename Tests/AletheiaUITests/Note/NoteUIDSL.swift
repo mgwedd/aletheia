@@ -176,8 +176,10 @@ extension When {
 
     /// Clicks the session in the list and goes to its Notes tab.
     func reopenTheSessionsNotes() -> NotesTabOnScreen {
-        app.click(PatientPageOnScreen(driver: app).firstSessionRow, "session in the list")
-        return openNotesTab()
+        let page = PatientPageOnScreen(driver: app)
+        openTheFirstSession(on: page)
+        clickTab(Copy.notesTab, on: page)
+        return NotesTabOnScreen(driver: app)
     }
 
     /// Clicks the right-hand end of the Depth button, well away from its icon.
