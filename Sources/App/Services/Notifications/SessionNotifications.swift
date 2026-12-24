@@ -92,6 +92,16 @@ enum SessionNotifications {
         )
     }
 
+    /// The summary "Write the summary after recording" promised couldn't be
+    /// written, after several tries.
+    static func summaryNotWritten(patientName: String, date: Date, policy: PatientLabel.Policy) -> AppNotificationContent {
+        AppNotificationContent(
+            identifier: "summary-not-written-\(date.timeIntervalSince1970)",
+            title: "Summary not written",
+            body: "\(sessionPhrase(patientName, date: date, policy)) has a transcript, but its AI summary couldn't be written. Open the session's Notes tab to try again."
+        )
+    }
+
     /// Something is wrong with the recording under way, for a therapist who is in
     /// the call window. Generic: it never names the patient. Nil for alerts that
     /// only the main window shows. The two that also come up when no call was

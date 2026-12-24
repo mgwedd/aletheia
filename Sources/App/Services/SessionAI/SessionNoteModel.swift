@@ -342,6 +342,20 @@ final class SessionNoteModel: ObservableObject {
         noteWaiter = nil
     }
 
+    /// The "note ready" notice in the main window, and the notification.
+    private static func announceReady(
+        _ patient: Patient, _ session: SessionRecord, _ format: ProgressNoteFormat,
+        integrations: Integrations, settings: AppSettings
+    ) {
+        integrations.noteReady.announce(patient: patient, session: session, format: format)
+        let notifier = integrations.makeNotifier()
+        let policy = PatientLabel.Policy.current(showFullName: settings.notificationsShowPatientNames)
+        Task {
+            await notifier.post(
+                SessionNotifications.summaryReady(patientName: patient.name, date: session.date, policy: policy))
+        }
+    }
+
     func generate() {
         // A signed note is never regenerated, whichever button asked.
         guard let store = appModel.store, !noteLocked else { return }
@@ -379,6 +393,9 @@ final class SessionNoteModel: ObservableObject {
         integrations.digests.cancel(session.id)
         let format = shownFormat
         generatingFormat = format
+        // What a note finished after the folder locked needs to be saved later.
+        let folder = appModel.lastDataRootPath
+        let replacing = store.noteTextFingerprint(for: patient, session: session, format: format)
         noteHighWater = ProgressHighWater()
         let depth = settings.noteDepth
         let instructions = settings.noteInstructions[format.rawValue]
@@ -486,7 +503,19 @@ final class SessionNoteModel: ObservableObject {
                 do {
                     try store.saveGeneratedNote(final, for: patient, session: session, format: format, generatedFromTranscript: transcript, coverage: produced.text)
                 } catch {
-                    if hasLeftScreen {
+                    if store.isLocked, let folder, !discardsStoppedNote {
+                        // The encrypted folder locked while this was written: the
+                        // text waits, in memory, for the folder to be unlocked. (A
+                        // background draft is written again instead, NOT-085.)
+                        integrations.lockedNotes.hold(FinishedNote(
+                            text: final, sessionID: session.id, format: format, folder: folder,
+                            transcriptFingerprint: NoteFreshness.fingerprint(of: transcript),
+                            coverage: produced.text, replacing: replacing
+                        ), appModel: appModel) { [weak integrations = self.integrations, weak settings = self.settings] in
+                            guard let integrations, let settings else { return }
+                            SessionNoteModel.announceReady($0, $1, format, integrations: integrations, settings: settings)
+                        }
+                    } else if hasLeftScreen {
                         announceFailure(patient: patient, session: session, format: format)
                     } else {
                         alert(.message(error.localizedDescription))
@@ -506,13 +535,7 @@ final class SessionNoteModel: ObservableObject {
                     noteCoverage = savedCoverage(for: format)
                 }
                 sessionUpdated()
-                integrations.noteReady.announce(patient: patient, session: session, format: format)
-                let notifier = integrations.makeNotifier()
-                let policy = PatientLabel.Policy.current(showFullName: settings.notificationsShowPatientNames)
-                Task {
-                    await notifier.post(
-                        SessionNotifications.summaryReady(patientName: patient.name, date: session.date, policy: policy))
-                }
+                Self.announceReady(patient, session, format, integrations: integrations, settings: settings)
             }
         )
         ownJobID = integrations.inferenceQueue.id(ofJobLabelled: jobLabel)

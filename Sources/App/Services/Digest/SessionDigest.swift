@@ -26,6 +26,16 @@ struct SessionDigest: Codable, Equatable {
     /// True when a section or the merge came back cut off or empty even when
     /// asked again, so the digest may miss something. Nil in digests saved before it.
     var incomplete: Bool?
+    /// The first name the client is called by in it. Nil when it was written
+    /// without one, and in digests saved before it.
+    var clientName: String?
+
+    /// Whether it calls the client by a name that isn't `patientName`'s first
+    /// name any more. One that doesn't say (`clientName` nil) is taken as it is.
+    func namesClientDifferently(from patientName: String) -> Bool {
+        guard let clientName else { return false }
+        return clientName != Prompts.clientFirstName(patientName)
+    }
 
     /// Whether this digest still matches the transcript, the model and the
     /// prompts. Anything else means it must be rebuilt.

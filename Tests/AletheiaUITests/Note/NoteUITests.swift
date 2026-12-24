@@ -369,6 +369,16 @@ final class NoteUITests: AcceptanceCase {
         then(session).writesNoSummary()
     }
 
+    func test_NOTE_43_aSummaryNotWrittenBeforeAQuitIsWrittenAfterTheNextLaunch() {
+        given.aSessionToRecord(summarizeAfterRecording: true)
+        given.theModelIsMissing()
+        _ = when.importARecordingAndLetItTranscribe()
+
+        let session = when.quitAndReopenWithTheModelBack()
+
+        then(session).writesTheSummaryAndAnnouncesItWithoutNaming("Jane Doe")
+    }
+
     func test_NOTE_31_unsavedNoteEditsAreAskedAboutBeforeAnotherSession() {
         given.aSession(transcript: SessionContent.shortTranscript, replies: [Copy.soapReply])
         let tab = when.openNotesTab()

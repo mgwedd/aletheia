@@ -84,6 +84,17 @@ final class AppDriver {
         launch()
     }
 
+    /// Quits with ⌘Q, so the app winds down as it does for a person, and opens
+    /// it again over the same data folder in the `change`d scenario.
+    func quitAndReopen(_ change: (inout Scenario) -> Void) {
+        ensureLaunched()
+        app.typeKey("q", modifierFlags: .command)
+        if !app.wait(for: .notRunning, timeout: Self.timeout) { fail("the app did not quit") }
+        launched = false
+        change(&scenario)
+        launch()
+    }
+
     func shutDown() {
         if launched { app.terminate() }
         launched = false

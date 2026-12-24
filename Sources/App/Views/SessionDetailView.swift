@@ -2149,6 +2149,10 @@ struct SessionDetailView: View {
             appModel: appModel, integrations: integrations, settings: settings,
             patient: patient, session: session, material: material)
         chat.alert = showAlert
+        // Edits kept from an earlier visit come back even when they were to a note in another format.
+        if note.openedFormat == nil {
+            note.openedFormat = UnsavedNoteDrafts.otherFormat(than: shownFormat, for: session.id)
+        }
         note.showSaved(for: shownFormat)
         chat.load()
         if let commentStore = appModel.commentStore {

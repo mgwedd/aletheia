@@ -131,6 +131,12 @@ enum UnsavedNoteDrafts {
         drafts[key] = NoteEditing.canSave(draft: draft, original: saved) ? Draft(text: draft, original: saved) : nil
     }
 
+    /// Another format with a remembered draft for the session, when `format` has none.
+    static func otherFormat(than format: ProgressNoteFormat, for sessionID: UUID) -> ProgressNoteFormat? {
+        guard drafts[Key(sessionID: sessionID, format: format)] == nil else { return nil }
+        return ProgressNoteFormat.allCases.first { drafts[Key(sessionID: sessionID, format: $0)] != nil }
+    }
+
     /// The remembered draft for the session's note in `format`, removing it.
     static func take(for sessionID: UUID, format: ProgressNoteFormat) -> Draft? {
         drafts.removeValue(forKey: Key(sessionID: sessionID, format: format))

@@ -394,6 +394,27 @@ final class NoteSpec: AcceptanceCase {
         then(result).announcedNoSummary()
     }
 
+    func test_NOTE_43() async throws {
+        let summaries = try await given.autoSummaries()
+        summaries.summarizeAfterRecording(true)
+        summaries.theModelGoesMissing()
+        let session = try await summaries.recordAndTranscribe()
+        try await summaries.waitUntilATryHasFailed()
+
+        let reopened = try await summaries.quitAndReopen()
+        try await reopened.waitForTheSummary(of: session)
+        let written = try reopened.result(for: session)
+        then(written).hasAnUnsignedAIDraft()
+        then(written).announcedTheSummaryWithoutTheName("Jane Doe")
+
+        reopened.theModelGoesMissing()
+        let another = try await reopened.recordAndTranscribe()
+        try await reopened.waitUntilTheSummaryIsGivenUp()
+        let unwritten = try reopened.result(for: another)
+        then(unwritten).saysTheSummaryWasNotWrittenWithoutTheName("Jane Doe")
+        then(unwritten).isNotWaitingToBeWritten()
+    }
+
     func test_NOTE_31() async throws {
         let desk = given.assistantDesk()
         let session = try desk.session(of: try await given.patient(named: "Jane Doe"), saying: [.you("Hello."), .client("Hi.")])
