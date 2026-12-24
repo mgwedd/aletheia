@@ -664,13 +664,13 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Services/AuditLog.swift, PRIVACY.md` · `qa: SECURITY-04`
 - **AUD-003** When anyone edits or deletes an existing activity-log entry, the change is rejected with "audit log is append-only".
   `surface: invariant` · `evidence: Sources/App/Services/AuditLog.swift` · `qa: SECURITY-06`
-- **AUD-004** When the log is tampered with outside the app, "Verify integrity & export audit report" shows "Integrity check failed at entry #N" with the reason.
+- **AUD-004** When entries are changed or removed outside the app, "Verify integrity & export audit report" shows "Integrity check failed at entry #N" with the reason.
   `surface: ui` · `evidence: Sources/App/Services/AuditLog.swift, Sources/App/Views/Settings/AuditLogSection.swift` · `qa: SECURITY-06`
 - **AUD-005** When the user opens the activity log with many entries, it is shown in pages with a caption that explains what is kept.
   `surface: ui` · `evidence: Sources/App/Views/Settings/AuditLogSection.swift` · `qa: SECURITY-04`
 - **AUD-006** When the log verifies cleanly, "Integrity verified: all N entries intact." is shown and an audit report text file is saved.
   `surface: ui` · `evidence: Sources/App/Views/Settings/AuditLogSection.swift, Sources/App/Services/AuditLog.swift` · `qa: SECURITY-05`
-- **AUD-007** When the log cannot be verified, for example because its signing key is unavailable, "Audit log unverifiable:" is shown with the reason.
+- **AUD-007** When the log cannot be verified, for example because its signing key is unavailable or it can't be read to the end, "Audit log unverifiable:" is shown with the reason.
   `surface: ui` · `evidence: Sources/App/Services/AuditLog.swift, Sources/App/Views/Settings/AuditLogSection.swift` · `qa: SECURITY-05`
 - **AUD-008** When the activity log is empty, it shows "No activity recorded yet. App unlocks are only logged when app lock is on." and the export buttons are disabled.
   `surface: ui` · `evidence: Sources/App/Views/Settings/AuditLogSection.swift` · `qa: SECURITY-04`
