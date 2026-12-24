@@ -587,6 +587,23 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// How long New session ignores a further press for the same patient, so a
+    /// double click doesn't leave an empty session in the record.
+    static let newSessionDebounce: TimeInterval = 10
+    private var lastNewSession: [UUID: Date] = [:]
+
+    /// **New session** on a patient's page. Nil when nothing was created: a press
+    /// within `newSessionDebounce` of the last one that made a session, or new
+    /// records are blocked (`fileVaultNotice` says so).
+    func pressNewSession(for patient: Patient, now: Date = Date()) throws -> SessionRecord? {
+        if let last = lastNewSession[patient.id],
+           (0..<Self.newSessionDebounce).contains(now.timeIntervalSince(last)) { return nil }
+        guard authorizeNewPHI(), let store else { return nil }
+        let session = try store.createSession(for: patient, on: now)
+        lastNewSession[patient.id] = now
+        return session
+    }
+
     func savePatientNotes(_ patient: Patient) {
         guard let store else { return }
         do {

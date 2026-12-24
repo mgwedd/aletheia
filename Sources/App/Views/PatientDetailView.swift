@@ -432,9 +432,8 @@ struct PatientDetailView: View {
     }
 
     private func newSession() {
-        guard appModel.authorizeNewPHI(), let store = appModel.store else { return }
         do {
-            let session = try store.createSession(for: patient)
+            guard let session = try appModel.pressNewSession(for: patient) else { return }
             refresh()
             requestSelection(session.id)
         } catch {
