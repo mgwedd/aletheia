@@ -164,6 +164,11 @@ final class SessionRecorder: ObservableObject {
     @Published private(set) var callAudioSilent = false
     private var callWatch = CallAudioWatch()
     private var micWatch = CallAudioWatch()
+    /// Recordings in a row without call audio. The app gives it a saved count.
+    var callAudioAbsence = CallAudioAbsence()
+    /// Whether the current recording was at some point flagged as having no call
+    /// audio. Stays true if a sound follows: that may be a chime, not a call.
+    private var lackedCallAudio = false
     /// Called after a recording has been stopped and saved (not when sealing it
     /// failed), with the session it belonged to.
     var onStopped: ((ActiveRecording) -> Void)?
@@ -259,20 +264,23 @@ final class SessionRecorder: ObservableObject {
 
     /// Call audio didn't start for this recording. `expected` is false on a Mac
     /// where it has never worked: someone who only sees clients in person may
-    /// have left it off on purpose, so they get the banner and nothing more.
+    /// have left it off on purpose, so they get the banner and nothing more. The
+    /// same goes once recordings without it have become usual (`CallAudioAbsence`).
     func callAudioDidNotStart(_ reason: String, expected: Bool) {
         recordingHealth.recordSystemAudioDisruption(reason)
         callAudioProblem = reason
-        raise(.callAudioNotRecorded, urgent: expected)
+        lackedCallAudio = true
+        raise(.callAudioNotRecorded, urgent: expected && !callAudioAbsence.isUsual)
     }
 
     /// The call stream ended by itself. Not fatal to the session while the
     /// microphone is still recording.
     func callAudioStopped(_ error: Error) {
         recordingHealth.recordSystemAudioDisruption(error.localizedDescription)
-        if callAudioProblem == nil { callAudioProblem = error.localizedDescription }
-        if isRecording, stopping == nil, !warnings.contains(.callAudioStopped) {
-            raise(.callAudioStopped)
+        if callAudioProblem == nil {
+            callAudioProblem = error.localizedDescription
+            // `isBusy`: the stream can also end while the start is still finishing.
+            if isBusy, stopping == nil { raise(.callAudioStopped) }
         }
         if !mic.isRunning {
             state = .error("Recording interrupted: \(error.localizedDescription)")
@@ -526,6 +534,7 @@ final class SessionRecorder: ObservableObject {
         reminderTask?.cancel()
         reminderTask = nil
         stopLevelPolling()
+        noteWhetherItHadCallAudio()
         callWatch.reset()
         micWatch.reset()
         callAudioSilent = false
@@ -651,20 +660,32 @@ final class SessionRecorder: ObservableObject {
         if levels.call != callValue { levels.call = callValue }
     }
 
+    /// A recording too short to tell counts for neither.
+    private func noteWhetherItHadCallAudio() {
+        if lackedCallAudio {
+            callAudioAbsence.note(hadCallAudio: false)
+        } else if callWatch.heardSound {
+            callAudioAbsence.note(hadCallAudio: true)
+        }
+        lackedCallAudio = false
+    }
+
     /// Raises or clears the two "nothing heard" notices, unless one that says
     /// more about the same track is already up.
     private func updateSilenceWarnings() {
         if callAudioSilent != callWatch.isSilent { callAudioSilent = callWatch.isSilent }
         let isSaving = !warnings.contains(.recordingNotSaving)
-        setWarning(.callAudioSilent, callWatch.isSilent && callAudioProblem == nil && isSaving)
+        let callIsSilent = callWatch.isSilent && callAudioProblem == nil && isSaving
+        if callIsSilent { lackedCallAudio = true }
+        setWarning(.callAudioSilent, callIsSilent, urgent: !callAudioAbsence.isUsual)
         setWarning(
             .microphoneSilent,
             micWatch.isSilent && isSaving && !warnings.contains(.microphoneRestartFailed))
     }
 
-    private func setWarning(_ alert: SecurityAlert, _ isOn: Bool) {
+    private func setWarning(_ alert: SecurityAlert, _ isOn: Bool, urgent: Bool = true) {
         guard warnings.contains(alert) != isOn else { return }
-        if isOn { raise(alert) } else { clear(alert) }
+        if isOn { raise(alert, urgent: urgent) } else { clear(alert) }
     }
 
     /// Test seam: enters the `.recording` state without opening hardware audio

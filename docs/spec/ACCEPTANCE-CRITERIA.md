@@ -332,6 +332,7 @@ Before you start: allow Aletheia notifications in System Settings, and put Aleth
 - **NOTIFY-07** With "Show patient names in notifications" off, finish a transcript, a transcription problem, a note and an export → none of the four notifications shows a name or initials.
 - **NOTIFY-08** Turn on "Show patient names in notifications", lock the app and let a transcription finish → the notification shows no patient name or initials.
 - **NOTIFY-09** Record for 90 seconds with your microphone muted and no call audio → a notification for each says nothing has been heard, once and with no patient name or initials, and the main window and the menu bar panel show the same warnings until sound is heard.
+- **NOTIFY-10** Make five recordings in a row, each over 90 seconds with no call audio, as when seeing clients in person, then a sixth → the sixth shows the warning in the main window and the menu bar panel but sends no notification; after a recording with call audio, the notification comes again.
 
 ## 19. Menu bar item, menus and shortcuts (MENUBAR)
 Before you start: at least one patient and the app unlocked.
