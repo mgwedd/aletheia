@@ -65,6 +65,24 @@ final class DeleteRecordingsStagingTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
     }
 
+    /// Clearing up after a transcription must not take audio the transcript never had.
+    func testDiscardingAfterATranscriptionLeavesStagedAudioAlone() throws {
+        let (store, patient, session) = try makeStore()
+        let staging = Store.stagingDir(for: session.id)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let stagedCall = staging.appendingPathComponent("call.caf")
+        try Data("call audio".utf8).write(to: stagedCall)
+        let mic = store.micRecordingURL(for: patient, session: session)
+        try Data("mic audio".utf8).write(to: mic)
+
+        XCTAssertNil(TranscriptionCoordinator.discardAudio(
+            store: store, patient: patient, session: session, stagingRoot: root))
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mic.path))
+        XCTAssertEqual(try Data(contentsOf: stagedCall), Data("call audio".utf8))
+    }
+
     func testDeleteReportsATemporaryAudioFolderThatCannotBeRemoved() throws {
         let (store, patient, session) = try makeStore()
         let staging = Store.stagingDir(for: session.id)

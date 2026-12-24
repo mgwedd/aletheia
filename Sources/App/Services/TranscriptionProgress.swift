@@ -222,6 +222,9 @@ enum TranscriptionOutcome: Equatable {
     /// The transcript was saved, but the raw audio couldn't be deleted and is
     /// still on disk. Carries the notice.
     case completedAudioKept(notice: String)
+    /// The transcript was saved, but only the microphone held speech. Carries
+    /// the notice.
+    case completedOneSided(notice: String)
     case cancelled
     case failed(message: String)
 }

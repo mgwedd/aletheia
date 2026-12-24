@@ -43,6 +43,21 @@ final class TranscribeUITests: AcceptanceCase {
         then(transcript).says("Take your time, there's no rush", once: "You")
         then(transcript).says("So you keep waking up at three", once: "You")
     }
+
+    func test_TRANSCRIBE_22_aTranscriptFromTheMicrophoneAloneSaysSoUntilDismissed() {
+        given.aCallOnSpeakers([
+            .init(speaker: "You", from: 5, to: 8, text: "How have you been sleeping?"),
+        ])
+        when.importARecording()
+
+        let notice = app.text(containing: Copy.onlyYourMicrophone)
+        XCTAssertTrue(app.exists(notice), "the transcript does not say it is only the microphone's")
+        let transcript = when.readTranscript().transcript
+        then(transcript).says("How have you been sleeping?", once: "You")
+
+        app.tap(Copy.dismissNotice)
+        XCTAssertTrue(app.gone(notice), "the notice is still there")
+    }
 }
 
 extension Then where Subject == String {

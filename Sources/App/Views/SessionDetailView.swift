@@ -265,8 +265,9 @@ struct SessionDetailView: View {
     /// The search match to scroll to and flash in the drafted note. Shown on
     /// the next `noteFocusToken`, like a focused note comment.
     @State private var noteSearchFocus: SearchMatchFocus?
-    /// Set when the last transcription came back blank and the recording was
-    /// kept (see `AudioRetentionPolicy.decision`); shown inline, not as an alert.
+    /// Set when the last transcription came back blank, kept the recording, or
+    /// has only the microphone's side (see `SessionTranscription.oneSidedNotice`);
+    /// shown inline, not as an alert.
     @State private var noSpeechNotice: String?
     @State private var errorMessage: String?
     @State private var showHeadphonesTip = false
@@ -1975,7 +1976,7 @@ struct SessionDetailView: View {
             // Nothing was transcribed; any existing transcript is untouched.
             noSpeechNotice = notice
             onSessionUpdated()
-        case .completedAudioKept(let notice):
+        case .completedAudioKept(let notice), .completedOneSided(let notice):
             reloadTranscript()
             transcriptDraft = transcriptText
             noSpeechNotice = notice

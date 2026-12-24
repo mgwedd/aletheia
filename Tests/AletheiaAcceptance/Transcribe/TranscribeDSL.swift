@@ -14,6 +14,21 @@ enum SpeechModel {
     case ready
 }
 
+/// What is in the call recording when no speech comes from it.
+enum CallRecording {
+    /// Nothing but silence.
+    case silent
+    /// Something can be heard, but the model finds no speech.
+    case soundWithoutSpeech
+
+    fileprivate var result: TrackResult {
+        switch self {
+        case .silent: .silent
+        case .soundWithoutSpeech: .noSpeech
+        }
+    }
+}
+
 /// The step the speech model says it is on.
 enum ModelStep {
     case preparingAudio
@@ -67,6 +82,10 @@ struct TranscriptionResult {
         if case .blank(let notice) = outcome { return notice }
         return nil
     }
+    var oneSidedNotice: String? {
+        if case .completedOneSided(let notice) = outcome { return notice }
+        return nil
+    }
 }
 
 /// What a person reads in the finished transcript.
@@ -85,7 +104,7 @@ private struct SpeechFailure: LocalizedError {
 private final class SteeredTranscriber: Transcribing, @unchecked Sendable {
     enum Step {
         case report(TranscriptionProgress)
-        case finish(String)
+        case finish(SessionTranscription)
         case fail(String)
     }
 
@@ -109,14 +128,14 @@ private final class SteeredTranscriber: Transcribing, @unchecked Sendable {
 
     func transcribeSession(
         micURL: URL?, callURL: URL?, onProgress: @escaping (TranscriptionProgress) -> Void
-    ) async throws -> String {
+    ) async throws -> SessionTranscription {
         while true {
             try Task.checkCancellation()
             switch next() {
             case .report(let progress)?:
                 onProgress(progress)
                 didDeliver()
-            case .finish(let text)?: return text
+            case .finish(let heard)?: return heard
             case .fail(let message)?: throw SpeechFailure(message: message)
             case nil: try await Task.sleep(nanoseconds: 5_000_000)
             }
@@ -185,7 +204,12 @@ final class TranscriptionDesk {
         }
         let integrations = Integrations(settings: app.settings, transcriber: transcriber, notifier: notifier)
         return TranscriptionCoordinator(
-            appModel: app.appModel, integrations: integrations, settings: app.settings)
+            appModel: app.appModel, integrations: integrations, settings: app.settings,
+            stagingRoot: stagingRoot(in: folder))
+    }
+
+    private static func stagingRoot(in folder: URL) -> URL {
+        folder.appendingPathComponent("staging", isDirectory: true)
     }
 
     // MARK: Scene
@@ -216,7 +240,34 @@ final class TranscriptionDesk {
     /// The speech model will say these lines when it is let finish.
     func modelWillHear(_ lines: [(speaker: String, at: TimeInterval, text: String)]) {
         let spoken = lines.map { TranscribedLine(source: $0.speaker, startTime: $0.at, endTime: $0.at + 3, text: $0.text) }
-        steered.push(.finish(TranscriptFormatter.format(spoken)))
+        steered.push(.finish(SessionTranscription(text: TranscriptFormatter.format(spoken))))
+    }
+
+    /// The speech model will say these microphone lines and find none in the
+    /// call recording, which holds `callRecording`.
+    func modelWillHearOnlyTheMicrophone(_ lines: [(at: TimeInterval, text: String)], callRecording: CallRecording) {
+        let spoken = lines.map { TranscribedLine(source: "You", startTime: $0.at, endTime: $0.at + 3, text: $0.text) }
+        steered.push(.finish(SessionTranscription(
+            text: TranscriptFormatter.format(spoken), mic: .speech, call: callRecording.result)))
+    }
+
+    /// Stop saved the microphone's recording but not the call's, which still
+    /// waits outside the session.
+    func onlyTheMicrophoneWasSaved(for recorded: RecordedSession) throws {
+        let store = try XCTUnwrap(app.appModel.store)
+        let waiting = waitingCallRecording(of: recorded)
+        try FileManager.default.createDirectory(at: waiting.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(
+            at: store.callRecordingURL(for: recorded.patient, session: recorded.session), to: waiting)
+    }
+
+    private func waitingCallRecording(of recorded: RecordedSession) -> URL {
+        Store.stagingDir(for: recorded.session.id, in: Self.stagingRoot(in: modelFolder)).appendingPathComponent("call.caf")
+    }
+
+    /// Whether the call's recording still waits outside the session.
+    func callRecordingStillWaits(for recorded: RecordedSession) -> Bool {
+        FileManager.default.fileExists(atPath: waitingCallRecording(of: recorded).path)
     }
 
     /// The speech model will hear these segments on the two tracks, each
@@ -224,10 +275,10 @@ final class TranscriptionDesk {
     /// from them as it does from a real recording.
     func modelWillHearBothTracks(_ segments: [(speaker: String, from: TimeInterval, to: TimeInterval, text: String)]) {
         let heard = segments.map { TranscribedLine(source: $0.speaker, startTime: $0.from, endTime: $0.to, text: $0.text) }
-        steered.push(.finish(WhisperTranscriber.assemble(heard)))
+        steered.push(.finish(SessionTranscription(text: WhisperTranscriber.assemble(heard))))
     }
 
-    func modelWillHearNothing() { steered.push(.finish("")) }
+    func modelWillHearNothing() { steered.push(.finish(SessionTranscription(text: ""))) }
 
     // MARK: Actions
 
@@ -263,6 +314,15 @@ final class TranscriptionDesk {
     func transcribe(_ recorded: RecordedSession) async throws -> TranscriptionResult {
         try pressTranscribe(recorded)
         return try await waitForResult(of: recorded)
+    }
+
+    /// Transcribes while nothing can be written into the session's folder.
+    func transcribeWhileTheSessionFolderIsReadOnly(_ recorded: RecordedSession) async throws -> TranscriptionResult {
+        let store = try XCTUnwrap(app.appModel.store)
+        let folder = store.sessionDir(for: recorded.patient, session: recorded.session)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        return try await transcribe(recorded)
     }
 
     func band(of recorded: RecordedSession) -> TranscriptionBand {
@@ -360,6 +420,14 @@ extension Then where Subject == TranscriptionResult {
                "expected a warning that the kept recording is not encrypted, found \(String(describing: subject.blankNotice))")
     }
 
+    /// The transcript was saved, with a notice that has all of `words`.
+    func finishedOneSided(saying words: String...) {
+        for expected in words {
+            expect(subject.oneSidedNotice?.contains(expected) == true,
+                   "expected a notice with \"\(expected)\", found \(subject.outcome)")
+        }
+    }
+
     func sentNotification(titled title: String) {
         expect(subject.notificationTitles.contains(title),
                "expected a \"\(title)\" notification, found \(subject.notificationTitles)")
@@ -392,6 +460,14 @@ extension Then where Subject == TranscriptionBand {
 }
 
 extension Then where Subject == TranscriptionDesk {
+    @MainActor
+    func callRecordingStillWaits(for recorded: RecordedSession) {
+        expect(subject.callRecordingStillWaits(for: recorded), "the call recording that couldn't be saved is gone")
+    }
+    @MainActor
+    func callRecordingNoLongerWaits(for recorded: RecordedSession) {
+        expect(!subject.callRecordingStillWaits(for: recorded), "the call recording was not saved to the session")
+    }
     @MainActor
     func rawAudioIsNotReadableOnDisk() {
         expect(!subject.rawAudioIsReadableOnDisk, "the kept recording is stored in the clear")

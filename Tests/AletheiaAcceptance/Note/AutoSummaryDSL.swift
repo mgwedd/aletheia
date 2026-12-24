@@ -23,11 +23,11 @@ private final class ShortSessionTranscriber: Transcribing, @unchecked Sendable {
     var isReady: Bool { true }
     func transcribeSession(
         micURL: URL?, callURL: URL?, onProgress: @escaping (TranscriptionProgress) -> Void
-    ) async throws -> String {
-        TranscriptFormatter.format([
+    ) async throws -> SessionTranscription {
+        SessionTranscription(text: TranscriptFormatter.format([
             TranscribedLine(source: "You", startTime: 0, endTime: 3, text: "How has your week been?"),
             TranscribedLine(source: "Client", startTime: 4, endTime: 9, text: "Better. I slept most nights and walked twice."),
-        ])
+        ]))
     }
 }
 

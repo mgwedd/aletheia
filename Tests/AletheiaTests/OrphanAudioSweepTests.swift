@@ -394,6 +394,46 @@ final class OrphanAudioSweepTests: XCTestCase {
         XCTAssertEqual(ledger.load().map(\.sessionFolder), [on.folderName])
     }
 
+    /// A `call.caf` that can't be read, so it can't be sealed either.
+    private func stageUnreadableCall(beside mic: URL) throws -> URL {
+        let call = mic.deletingLastPathComponent().appendingPathComponent("call.caf")
+        try Data("call".utf8).write(to: call)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: call.path)
+        return call
+    }
+
+    func testASessionWithATrackStillStagedIsNotQueuedForTranscription() throws {
+        let patient = try store.createPatient(name: "Partial Patient")
+        let ledger = InterruptedWorkLedger(dataRoot: storeRoot)
+        let session = try store.createSession(for: patient)
+        let call = try stageUnreadableCall(beside: try stage(Data("mic".utf8), for: session.id))
+
+        XCTAssertEqual(runSweep(ledger: ledger).stagedSessionsRecovered, 1, "the microphone was recovered")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: call.path), "the call audio waits for another try")
+        XCTAssertTrue(ledger.load().isEmpty, "not queued without the call audio")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: call.path)
+        runSweep(ledger: ledger)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.callRecordingURL(for: patient, session: session).path))
+        XCTAssertEqual(ledger.load().map(\.sessionFolder), [session.folderName])
+    }
+
+    func testAudioRecoveredFromStagingIsNotDiscardedByAnEarlierFailedDiscard() throws {
+        let (patient, session, _) = try transcribedSessionWithAudio()
+        OrphanAudioSweep.markDiscardPending(for: session.id, stagingRoot: stagingRoot)
+        let dir = Store.stagingDir(for: session.id, in: stagingRoot)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("never transcribed".utf8).write(to: dir.appendingPathComponent("call.caf"))
+
+        let result = OrphanAudioSweep.sweep(
+            store: store, protector: protector, discardsAudioAfterTranscription: true,
+            stagingRoot: stagingRoot, temporaryDirectory: tempCafDir)
+
+        XCTAssertEqual(result.stagedSessionsRecovered, 1)
+        XCTAssertEqual(result.audioDiscardsRetried, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.callRecordingURL(for: patient, session: session).path))
+    }
+
     // MARK: Retrying a failed discard
 
     private func transcribedSessionWithAudio(transcribed: Bool = true) throws -> (Patient, SessionRecord, URL) {

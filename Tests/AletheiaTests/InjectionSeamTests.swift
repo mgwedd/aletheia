@@ -5,7 +5,7 @@ private struct StubTranscriber: Transcribing {
     var isReady: Bool { true }
     func transcribeSession(
         micURL: URL?, callURL: URL?, onProgress: @escaping (TranscriptionProgress) -> Void
-    ) async throws -> String { "stub transcript" }
+    ) async throws -> SessionTranscription { SessionTranscription(text: "stub transcript") }
 }
 
 private final class StubNotifier: AppNotifying {
