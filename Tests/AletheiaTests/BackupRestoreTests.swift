@@ -279,6 +279,26 @@ final class BackupRestoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("Aletheia.sqlite")), Data("db snapshot".utf8))
     }
 
+    /// Choosing a backup gives access to that file alone, so its key file is chosen too.
+    func testAChosenKeyFileOpensABackupWithNoneBesideIt() throws {
+        let root = try sampleFolder()
+        let recovery = RecoveryKey.generate()
+        let (keystore, dek) = try Keystore.create(passphrase: passphrase, recoveryKey: recovery, iterations: 100_000)
+        let archive = try dir("out").appendingPathComponent("a.aletheiabackup")
+        try FolderBackupArchive.create(folder: root, databaseSnapshot: try snapshot(), to: archive, using: dek)
+        let keyFile = try dir("elsewhere").appendingPathComponent("a.aletheiabackup.keystore.json")
+        try keystore.write(file: keyFile)
+
+        let target = base.appendingPathComponent("restored")
+        XCTAssertFalse(BackupRestore.findsKeyFile(for: archive))
+        try BackupRestore.restore(
+            archive: archive, keyFile: keyFile, passphrase: recovery, into: target, fallbackKeystoreRoot: nil)
+        XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("Aletheia.sqlite")), Data("db snapshot".utf8))
+
+        try keystore.write(file: LocalEncryptedBackupService.keyFile(for: archive))
+        XCTAssertTrue(BackupRestore.findsKeyFile(for: archive), "one that can be read isn't asked for")
+    }
+
     func testMissingKeyFileAndRefusedFolder() throws {
         let root = try sampleFolder()
         let archive = try makeArchive(root: root, key: SymmetricKey(size: .bits256))
