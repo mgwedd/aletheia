@@ -361,13 +361,17 @@ final class AppModel: ObservableObject {
         guard folderPath != dataPath, !folderPath.hasPrefix(dataPath + "/") else {
             return .failed("Choose a folder outside your data folder, ideally on another disk.")
         }
+        guard let keystore = Keystore.load(from: root) else {
+            return .failed("The encryption keystore in your data folder couldn't be read, so this backup couldn't be opened later. Nothing was backed up.")
+        }
         var service = LocalEncryptedBackupService(root: root, key: key)
         service.destinationOverride = folder
+        service.keystore = keystore
         let outcome = await BackupCoordinator(store: comments, destination: service).backUpFolderNow(dataRoot: root, reason: "manual")
         if case .success = outcome {
-            // The key wrapper is passphrase-protected; keeping it beside the
-            // archive lets the backup be opened without the original data folder.
-            if !Keystore.exists(at: folder), let keystore = Keystore.load(from: root) { try? keystore.write(to: folder) }
+            // For earlier versions, which look only for this name. Never replaced:
+            // older backups in the folder may need the one that's there.
+            if !Keystore.exists(at: folder) { try? keystore.write(to: folder) }
             settings.localEncryptedBackupEnabled = true
             recordAudit(.backupRun)
         }
