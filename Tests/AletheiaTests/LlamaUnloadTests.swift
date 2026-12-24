@@ -219,10 +219,23 @@ final class LlamaLoadSizeCheckTests: XCTestCase {
         do {
             try await engine.load()
             XCTFail("the stub loader returns nil")
+        } catch {
+            // The file passed its size check: say memory first, not a damaged file.
+            XCTAssertEqual(error as? LocalLLMEngineError, .modelDidNotLoad)
+        }
+        XCTAssertEqual(loadedURL, url)
+    }
+
+    func testAnUnpinnedFileThatDoesNotLoadIsStillALoadFailure() async throws {
+        let url = try tempModel(bytes: 100)
+        let engine = LlamaEngine(
+            modelURL: url, adapterURL: nil, sampling: LocalLLMSampling(maxTokens: 32), modelLoader: { _ in nil })
+        do {
+            try await engine.load()
+            XCTFail("the stub loader returns nil")
         } catch let error as LocalLLMEngineError {
             XCTAssertTrue(error.errorDescription?.contains("Couldn't load") == true, "\(error)")
         }
-        XCTAssertEqual(loadedURL, url)
     }
 }
 #endif

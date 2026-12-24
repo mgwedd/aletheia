@@ -7,7 +7,8 @@ import Foundation
 /// ```
 /// LocalLLMEngineError.modelNotDownloaded ──────────▶ builtInModelMissing [Download model]
 /// LocalLLMEngineError.loadFailed ──────────────────▶ builtInModelCorrupt [Re-download model]
-/// LocalLLMEngineError.outOfMemory / generationFailed ▶ erroring          [Try again]
+/// LocalLLMEngineError.outOfMemory / modelDidNotLoad /
+///                     generationFailed ────────────▶ erroring            [Try again]
 /// BuiltInModelUnavailableError ────────────────────▶ erroring            [Try again]
 /// anything else ───────────────────────────────────▶ nil (normal error alert)
 /// ```
@@ -31,7 +32,7 @@ enum AIEngineProblem: Equatable {
         switch local {
         case .modelNotDownloaded: return .builtInModelMissing
         case .loadFailed: return .builtInModelCorrupt
-        case .outOfMemory, .generationFailed: return .erroring(local.localizedDescription)
+        case .outOfMemory, .modelDidNotLoad, .generationFailed: return .erroring(local.localizedDescription)
         case .unavailable: return nil
         }
     }
