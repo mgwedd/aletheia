@@ -58,6 +58,14 @@ final class PatientProfileDraftTests: XCTestCase {
         XCTAssertFalse(PatientDeletionConfirmation.matches(typed: "Jane", patientName: "Jane Doe"))
     }
 
+    func testDeletionConfirmationMatchesANameSavedWithStraySpaces() {
+        XCTAssertTrue(PatientDeletionConfirmation.matches(typed: "Jane Doe", patientName: "Jane  Doe "))
+        XCTAssertTrue(PatientDeletionConfirmation.matches(typed: "Jane  Doe ", patientName: "Jane Doe"))
+        XCTAssertFalse(PatientDeletionConfirmation.matches(typed: "JaneDoe", patientName: "Jane Doe"))
+        XCTAssertFalse(PatientDeletionConfirmation.matches(typed: " ", patientName: "Jane Doe"))
+        XCTAssertFalse(PatientDeletionConfirmation.matches(typed: "", patientName: " "))
+    }
+
     func testSessionTexts() {
         XCTAssertEqual(PatientSessionText.summary(count: 0), "No sessions")
         XCTAssertEqual(PatientSessionText.summary(count: 1), "1 session")
