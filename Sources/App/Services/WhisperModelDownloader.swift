@@ -5,6 +5,8 @@ enum ModelDownloadError: LocalizedError, Equatable {
     case downloadFailed(String)
     case integrityCheckFailed(expected: String, actual: String)
     case insufficientDiskSpace(neededMB: Int)
+    /// The model is no longer available from its source (`LlamaModel.isWithdrawn`).
+    case withdrawn
 
     var errorDescription: String? {
         switch self {
@@ -15,6 +17,8 @@ enum ModelDownloadError: LocalizedError, Equatable {
         case .insufficientDiskSpace(let neededMB):
             let formatted = String(format: "%.1f GB", Double(neededMB) / 1024.0)
             return "Not enough free disk space to download the model (at least \(formatted) required)."
+        case .withdrawn:
+            return "This model can no longer be downloaded. Choose another in Settings › AI and models."
         }
     }
 }

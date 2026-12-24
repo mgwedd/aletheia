@@ -31,10 +31,11 @@ final class LlamaModelDownloader: ObservableObject {
 
     /// Fetches a built-in `LlamaModel`, driving `@Published progress`. A call
     /// while the same file is downloading waits for that download; a different
-    /// file is refused. Loaded weights are dropped after a successful download
-    /// so a re-downloaded model is the one that runs.
+    /// file is refused, and so is a withdrawn model. Loaded weights are dropped
+    /// after a successful download so a re-downloaded model is the one that runs.
     @MainActor
     func download(_ model: LlamaModel, to destinationURL: URL, onProgress: @escaping (Double) -> Void = { _ in }) async throws {
+        guard !model.isWithdrawn else { throw ModelDownloadError.withdrawn }
         if let inFlight {
             guard inFlight.destination == destinationURL else {
                 throw ModelDownloadError.downloadFailed("Another AI model is downloading. Try again when it finishes.")

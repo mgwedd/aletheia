@@ -497,6 +497,26 @@ extension When {
             shortNameNextLaunch: reopened.llamaModel.shortName)
     }
 
+    /// Opens settings on a Mac where `chosen` was picked in an earlier version,
+    /// with these models (by short name) downloaded.
+    func openHavingChosen(_ chosen: String, onMacWithMemoryGB memoryGB: Int, downloaded: [String]) -> SelectedBuiltInModel {
+        let hardware = HardwareCapabilities(
+            isAppleSilicon: true, physicalMemoryGB: memoryGB, coreCount: 8, chipDescription: "Apple M-Test")
+        let suite = "acceptance.settings.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let isDownloaded = { (model: LlamaModel) in downloaded.contains(model.shortName) }
+        let earlier = AppSettings(defaults: defaults, hardware: hardware)
+        if let model = LlamaModel.allCases.first(where: { $0.shortName == chosen }) { earlier.llamaModel = model }
+        let settings = AppSettings(defaults: defaults, hardware: hardware, isDownloaded: isDownloaded)
+        let reopened = AppSettings(defaults: defaults, hardware: hardware, isDownloaded: isDownloaded)
+        return SelectedBuiltInModel(
+            shortName: settings.llamaModel.shortName,
+            offered: LlamaModel.offered(for: hardware, including: settings.llamaModel, isDownloaded: isDownloaded)
+                .map(\.shortName),
+            shortNameNextLaunch: reopened.llamaModel.shortName)
+    }
+
     func lookAtMedicalModelLicenses() -> MedicalModelLicenses {
         let models: [LlamaModel] = [.medgemma15_4b, .medgemma_27b, .apertus8b_meditronFO]
         let https = models.allSatisfy {
@@ -719,10 +739,6 @@ extension Then where Subject == FolderMove {
 }
 
 extension Then where Subject == OfferedBuiltInModels {
-    func includesModel(_ name: String) {
-        expect(subject.shortNames.contains(name), "\(name) should be offered: \(subject.shortNames)")
-    }
-
     func offersMedicalModels(_ medGemma: String) {
         expect(subject.shortNames.contains(medGemma), "\(medGemma) should be offered: \(subject.shortNames)")
         expect(!subject.shortNames.contains("MedLlama 2 7B"), "the 4K model should not be offered")
@@ -756,6 +772,10 @@ extension Then where Subject == SelectedBuiltInModel {
 
     func stillOffers(_ name: String) {
         expect(subject.offered.contains(name), "\(name) should be offered: \(subject.offered)")
+    }
+
+    func doesNotOffer(_ name: String) {
+        expect(!subject.offered.contains(name), "\(name) should not be offered: \(subject.offered)")
     }
 
     func selects(_ name: String) { expectEqual(subject.shortName, name, "the selected built-in model") }

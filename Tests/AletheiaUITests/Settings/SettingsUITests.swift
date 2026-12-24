@@ -3,12 +3,15 @@ import XCTest
 /// Built-in model choices in Settings > AI and models.
 final class SettingsUITests: AcceptanceCase {
     func test_SETTINGS_15() {
-        given.licensedAppWithMemory(gb: 16, model: Copy.medGemma4BID)
+        // A model chosen in an earlier version that is not on this Mac and can no
+        // longer be downloaded: the default is selected instead.
+        given.licensedAppWithMemory(gb: 16, model: Copy.apertus8BID)
         let paneGemma4B = when.openAIAndModelsSettings()
         then(paneGemma4B).showsSelectedModel(Copy.medGemma4BOption)
         then(paneGemma4B).showsLicense(Copy.healthAIFoundationsTerms)
 
-        given.licensedAppWithMemory(gb: 16, model: Copy.apertus8BID)
+        // The same choice with the model on this Mac stays.
+        given.licensedAppWithMemory(gb: 16, model: Copy.apertus8BID, downloaded: [Copy.apertus8BID])
         let paneApertus = when.openAIAndModelsSettings()
         then(paneApertus).showsSelectedModel(Copy.apertus8BOption)
         then(paneApertus).showsLicense("Apache License 2.0")

@@ -20,6 +20,8 @@ struct ModelDownloadFailure: Identifiable {
 
     let id = UUID()
     let reason: String
+    /// What the alert offers besides Cancel. Trying again can't help a withdrawn model.
+    let actions: [Action]
     let retry: () -> Void
 
     init(_ error: Error, retry: @escaping () -> Void) {
@@ -28,6 +30,7 @@ struct ModelDownloadFailure: Identifiable {
         } else {
             reason = error.localizedDescription
         }
+        actions = (error as? ModelDownloadError) == .withdrawn ? [] : Action.allCases
         self.retry = retry
     }
 
@@ -48,7 +51,7 @@ extension View {
             isPresented: Binding(get: { failure.wrappedValue != nil }, set: { if !$0 { failure.wrappedValue = nil } }),
             presenting: failure.wrappedValue
         ) { shown in
-            ForEach(ModelDownloadFailure.Action.allCases, id: \.self) { action in
+            ForEach(shown.actions, id: \.self) { action in
                 Button(action.title) { shown.perform(action) }
             }
             Button("Cancel", role: .cancel) {}

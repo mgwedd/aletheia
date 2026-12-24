@@ -535,6 +535,13 @@ struct SettingsView: View {
                 Button("Re-download", action: download)
                     .buttonStyle(.themed)
             }
+        case .installedWithdrawn:
+            HStack {
+                DownloadedMark()
+                SettingsCaption("This model can no longer be downloaded. Your copy keeps working.")
+            }
+        case .withdrawn:
+            SettingsCaption("This model can no longer be downloaded. Choose another above.")
         }
     }
 
@@ -594,10 +601,13 @@ struct SettingsView: View {
     }
 
     private var builtInModelCard: some View {
-        let installed = FileManager.default.fileExists(atPath: LlamaRuntime.modelURL(for: settings.llamaModel).path)
+        let installed = LlamaRuntime.isDownloaded(settings.llamaModel)
         let card = ModelCardPresentation(
             installed: installed, isDownloading: llamaDownloader.isDownloading,
-            progress: llamaDownloader.progress, sizeMB: settings.llamaModel.approximateSizeMB)
+            progress: llamaDownloader.progress, sizeMB: settings.llamaModel.approximateSizeMB,
+            isWithdrawn: settings.llamaModel.isWithdrawn)
+        let offered = LlamaModel.offered(
+            for: settings.hardware, including: settings.llamaModel, isDownloaded: { LlamaRuntime.isDownloaded($0) })
         return SettingsCard {
             SettingsCardHeader(title: "Built-in model (llama.cpp)") {
                 Chip(card.chip, tone: llamaDownloader.isDownloading ? .info : (installed ? .ok : .warn))
@@ -608,7 +618,7 @@ struct SettingsView: View {
                     row,
                     picker: SettingsRow(title: "Model") {
                         Picker("Model", selection: $settings.llamaModel) {
-                            ForEach(LlamaModel.offered(for: settings.hardware, including: settings.llamaModel)) { model in
+                            ForEach(offered) { model in
                                 Text(model.displayName).tag(model)
                             }
                         }
@@ -640,7 +650,7 @@ struct SettingsView: View {
                 ForEach(LlamaRuntime.unusedDownloadedModels(besides: settings.llamaModel)) { unused in
                     SettingsHairline()
                     HStack {
-                        SettingsCaption("\(unused.shortName) is also on disk (~\(unused.approximateSizeMB) MB).")
+                        SettingsCaption("\(unused.shortName) is also on disk (~\(unused.approximateSizeMB) MB).\(unused.isWithdrawn ? " It can no longer be downloaded." : "")")
                         Spacer()
                         Button("Remove \(unused.shortName)") {
                             do {

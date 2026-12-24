@@ -1244,7 +1244,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/InferenceQueue.swift` · `qa: NOTE-08`
 - **AIE-023** When a waiting job is cancelled it is dropped, and a running job is cancelled; at quit waiting jobs are dropped and the running job is cancelled.
   `surface: background` · `evidence: Sources/App/Services/InferenceQueue.swift` · `qa: NOTE-08`
-- **AIE-024** When the AI model file is missing, the alert "The AI model isn't downloaded" explains the one-time download and offers "Download Model", "Copy Details" and "Cancel", and after a successful download the request is retried automatically.
+- **AIE-024** When the AI model file is missing, the alert "The AI model isn't downloaded" explains the one-time download and offers "Download Model", "Copy Details" and "Cancel", and after a successful download the request is retried automatically. When the chosen model is missing or damaged and can no longer be downloaded, the alert is "This AI model is no longer available" and offers "Open Settings", which opens AI and models.
   `surface: ui` · `evidence: Sources/App/Services/AIEngineProblem.swift, Sources/App/Views/AIEngineProblemAlert.swift` · `qa: NOTE-09`
 - **AIE-025** When the model cannot be loaded, the alert "The AI model couldn't be loaded" offers "Re-download Model", for out-of-memory, generation failures or an unavailable engine "The AI engine hit a problem" offers "Try Again", and any other error is an ordinary "Something went wrong" alert.
   `surface: ui` · `evidence: Sources/App/Services/AIEngineProblem.swift, Sources/App/Views/AIEngineProblemAlert.swift` · `qa: NOTE-09`
@@ -1281,7 +1281,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 - **AIE-042** When a fix-by-download runs, the overlay "Downloading the AI model…" with a progress bar appears.
   `surface: ui` · `evidence: Sources/App/Views/AIEngineProblemAlert.swift` · `qa: NOTE-09`
 
-- **AIE-043** When a model is downloaded, the file is from a Hugging Face revision and SHA-256 pinned in the app.
+- **AIE-043** When a model is downloaded, the file is from a Hugging Face revision and SHA-256 pinned in the app. The scheduled pin check covers every model that can still be downloaded.
   `surface: invariant` · `evidence: Sources/App/Services/Llama/LlamaModel.swift, scripts/verify-model-pins.sh` · `qa: SETTINGS-08`
 - **AIE-044** When a different model is requested while a download is running, it is refused with "Another AI model is downloading. Try again when it finishes."
   `surface: ui` · `evidence: Sources/App/Services/Llama/LlamaModelDownloader.swift` · `qa: SETTINGS-08`
@@ -1289,7 +1289,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/ModelLicenseLink.swift, Sources/App/Services/Llama/LlamaModel.swift` · `qa: SETTINGS-07`
 - **AIE-046** When a background summary job is running and a note or question arrives, the summary yields and the note or question runs next.
   `surface: background` · `evidence: Sources/App/Services/InferenceQueue.swift` · `qa: NOTE-08`
-- **AIE-047** The built-in model picker offers MedGemma 1.5 4B (about 2.5 GB) on every Mac and MedGemma 27B (about 16.5 GB) on 32 GB+ Apple silicon. The 4B is the default on every Mac; 27B is never the default. Both have a 128K native context and use the Health AI Developer Foundations Terms. Previously selected general models remain available to their users; retired MedLlama 2 and MedGemma 1 4B selections migrate to the new default.
+- **AIE-047** The built-in model picker offers MedGemma 1.5 4B (about 2.5 GB) on every Mac and MedGemma 27B (about 16.5 GB) on 32 GB+ Apple silicon. The 4B is the default on every Mac; 27B is never the default. Both have a 128K native context and use the Health AI Developer Foundations Terms. Previously selected general models remain available to their users; retired MedLlama 2 and MedGemma 1 4B selections migrate to the new default. Apertus 8B MeditronFO can no longer be downloaded: it is offered only on a Mac that has it, has no Download or Re-download button, and a stored choice of it with no whole copy on this Mac moves at launch to a model that is downloaded, else the default.
   `surface: ui` · `evidence: Sources/App/Services/Llama/LlamaModel.swift, Sources/App/Services/ModelAdvisor.swift, Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-15`
 - **AIE-048** When no built-in model was ever chosen and the previous default (Llama 3.1 8B from 16 GB, else Gemma 4 E2B) is downloaded while this Mac's MedGemma default is not, that model stays selected and is saved as the choice.
   `surface: ui` · `evidence: Sources/App/Services/AppSettings.swift, Sources/App/Services/Llama/LlamaModel.swift` · `qa: SETTINGS-16`

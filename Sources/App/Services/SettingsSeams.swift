@@ -88,21 +88,25 @@ struct ModelCardPresentation: Equatable {
         case progress(fraction: Double)
         case downloadPrompt(sizeMB: Int)
         case installed
+        /// Installed, but no longer available to download.
+        case installedWithdrawn
+        /// Neither installed nor available to download.
+        case withdrawn
     }
 
     let chip: String
     let rows: [Row]
 
-    init(installed: Bool, isDownloading: Bool, progress: Double, sizeMB: Int) {
+    init(installed: Bool, isDownloading: Bool, progress: Double, sizeMB: Int, isWithdrawn: Bool = false) {
         if isDownloading {
             chip = "Downloading"
             rows = [.picker, .licenseLink, .progress(fraction: progress)]
         } else if installed {
             chip = "Installed"
-            rows = [.picker, .licenseLink, .installed]
+            rows = [.picker, .licenseLink, isWithdrawn ? .installedWithdrawn : .installed]
         } else {
             chip = "Not downloaded"
-            rows = [.picker, .licenseLink, .downloadPrompt(sizeMB: sizeMB)]
+            rows = [.picker, .licenseLink, isWithdrawn ? .withdrawn : .downloadPrompt(sizeMB: sizeMB)]
         }
     }
 

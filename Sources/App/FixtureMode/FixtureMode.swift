@@ -110,9 +110,6 @@ enum FixtureMode {
         settings.dataRootURL = scenario?.noDataFolder == true && isFirstLaunchOfRun ? nil : root
         settings.hasCompletedFirstRun = true
         if !settings.hasAcceptedCurrentLegal { settings.recordLegalAcceptance() }
-        if let modelRaw = scenario?.llamaModel, let model = LlamaModel(rawValue: modelRaw) {
-            settings.llamaModel = model
-        }
         // Only on a run's first launch, so a relaunch keeps what the test changed.
         if isFirstLaunchOfRun {
             settings.appLockEnabled = scenario?.appLockOn ?? false

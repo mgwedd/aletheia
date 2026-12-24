@@ -10,6 +10,7 @@ import Foundation
 /// LocalLLMEngineError.outOfMemory / generationFailed ▶ erroring          [Try again]
 /// BuiltInModelUnavailableError ────────────────────▶ erroring            [Try again]
 /// anything else ───────────────────────────────────▶ nil (normal error alert)
+/// missing or corrupt, for a withdrawn model ───────▶ builtInModelWithdrawn [Open Settings]
 /// ```
 enum AIEngineProblem: Equatable {
     case erroring(String)
@@ -17,9 +18,13 @@ enum AIEngineProblem: Equatable {
     case builtInModelMissing
     /// The built-in engine's model file failed to load (corrupt or incomplete).
     case builtInModelCorrupt
+    /// The model is missing or damaged and can no longer be downloaded.
+    case builtInModelWithdrawn
 
     enum Action: Equatable {
         case downloadBuiltInModel
+        /// Settings › AI and models, to choose another model.
+        case chooseModel
         case retry
     }
 
@@ -36,8 +41,18 @@ enum AIEngineProblem: Equatable {
         }
     }
 
+    /// The same problem with a way out: a missing or damaged model that can't be
+    /// downloaded any more needs another one chosen, not a download.
+    func forModel(_ model: LlamaModel) -> AIEngineProblem {
+        switch self {
+        case .builtInModelMissing, .builtInModelCorrupt: return model.isWithdrawn ? .builtInModelWithdrawn : self
+        case .erroring, .builtInModelWithdrawn: return self
+        }
+    }
+
     var title: String {
         switch self {
+        case .builtInModelWithdrawn: return "This AI model is no longer available"
         case .builtInModelMissing: return "The AI model isn't downloaded"
         case .builtInModelCorrupt: return "The AI model couldn't be loaded"
         case .erroring: return "The AI engine hit a problem"
@@ -52,6 +67,8 @@ enum AIEngineProblem: Equatable {
             return "Aletheia's AI model downloads once. Download it and Aletheia will retry your request."
         case .builtInModelCorrupt:
             return "The downloaded AI model file appears to be damaged or incomplete. Re-download it and Aletheia will retry your request."
+        case .builtInModelWithdrawn:
+            return "The AI model you chose can't be used and can no longer be downloaded. Choose another in Settings › AI and models."
         }
     }
 
@@ -59,6 +76,7 @@ enum AIEngineProblem: Equatable {
         switch self {
         case .erroring: return .retry
         case .builtInModelMissing, .builtInModelCorrupt: return .downloadBuiltInModel
+        case .builtInModelWithdrawn: return .chooseModel
         }
     }
 
@@ -66,13 +84,14 @@ enum AIEngineProblem: Equatable {
         if case .builtInModelCorrupt = self { return "Re-download Model" }
         switch action {
         case .downloadBuiltInModel: return "Download Model"
+        case .chooseModel: return "Open Settings"
         case .retry: return "Try Again"
         }
     }
 
     /// Whether the caller should re-run the failed request once the action has
     /// succeeded.
-    var retriesAfterAction: Bool { true }
+    var retriesAfterAction: Bool { action != .chooseModel }
 }
 
 /// A problem plus the technical detail behind it, so "Copy Details" can give
@@ -86,6 +105,11 @@ struct AIEngineIncident: Equatable {
     static func from(error: Error) -> AIEngineIncident? {
         AIEngineProblem.from(error: error)
             .map { AIEngineIncident(problem: $0, technical: String(describing: error)) }
+    }
+
+    /// This incident as shown for the selected model (`AIEngineProblem.forModel`).
+    func forModel(_ model: LlamaModel) -> AIEngineIncident {
+        AIEngineIncident(problem: problem.forModel(model), technical: technical)
     }
 }
 
