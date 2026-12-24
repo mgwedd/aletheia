@@ -31,6 +31,16 @@ final class NoteReadyCenterTests: XCTestCase {
         XCTAssertEqual(center.notice?.detail.hasPrefix("Jane Doe · "), true)
     }
 
+    func testANoteThatFailedSaysSoWithoutTheNameInItsTitle() throws {
+        let patient = try store.createPatient(name: "Jane Doe")
+        let center = NoteReadyCenter()
+
+        center.announce(patient: patient, session: try store.createSession(for: patient), format: .soap, ready: false)
+
+        XCTAssertEqual(center.notice?.title, "SOAP note didn't finish")
+        XCTAssertEqual(center.notice?.isReady, false)
+    }
+
     func testOpenGoesToTheNoteAndClearsTheNotice() throws {
         let patient = try store.createPatient(name: "Jane Doe")
         let session = try store.createSession(for: patient)

@@ -52,6 +52,9 @@ final class SessionNoteModel: ObservableObject {
     var alert: (AIAlert) -> Void = { _ in }
     /// Called after the note on disk changed, so lists can refresh.
     var sessionUpdated: () -> Void = {}
+    /// Set when the session's screen goes away. A run outlives it, and then a
+    /// failure is announced in the main window, as nobody would see an alert.
+    var hasLeftScreen = false
 
     private var noteWaiter: Task<Void, Never>?
     /// The format of the note being edited; the chosen format can change under the editor.
@@ -387,7 +390,9 @@ final class SessionNoteModel: ObservableObject {
                 if shownFormat == format { summaryText = SpeakerCodes.scrub(text, clientName: patient.name) }
             },
             onError: { [self] error in
-                if let incident = AIEngineIncident.from(error: error) {
+                if hasLeftScreen {
+                    announceFailure(patient: patient, session: session, format: format)
+                } else if let incident = AIEngineIncident.from(error: error) {
                     alert(.engine(incident, kind: .note, retry: { [weak self] in self?.generate() }))
                 } else {
                     alert(.message(error.localizedDescription))
@@ -427,7 +432,11 @@ final class SessionNoteModel: ObservableObject {
                 do {
                     try store.saveGeneratedNote(final, for: patient, session: session, format: format, generatedFromTranscript: transcript, coverage: produced.text)
                 } catch {
-                    alert(.message(error.localizedDescription))
+                    if hasLeftScreen {
+                        announceFailure(patient: patient, session: session, format: format)
+                    } else {
+                        alert(.message(error.localizedDescription))
+                    }
                     if shownFormat == format {
                         summaryText = savedNote(for: format)
                         noteCoverage = savedCoverage(for: format)
@@ -454,3 +463,18 @@ final class SessionNoteModel: ObservableObject {
         )
     }
 }
+        ownJobID = integrations.inferenceQueue.id(ofJobLabelled: jobLabel)
+    }
+
+    /// Says in the main window, and in a notification, that a note failed once
+    /// its session was closed. Not for a note the person stopped, or a patient
+    /// deleted since.
+    private func announceFailure(patient: Patient, session: SessionRecord, format: ProgressNoteFormat) {
+        guard !noteStopping, appModel.store?.wasDeleted(patient) != true else { return }
+        integrations.noteReady.announce(patient: patient, session: session, format: format, ready: false)
+        let notifier = integrations.makeNotifier()
+        let policy = PatientLabel.Policy.current(showFullName: settings.notificationsShowPatientNames)
+        Task {
+            await notifier.post(
+                SessionNotifications.summaryProblem(patientName: patient.name, date: session.date, policy: policy))
+        }

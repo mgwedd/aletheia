@@ -17,6 +17,7 @@ final class SessionNotificationsTests: XCTestCase {
             SessionNotifications.recordingNotDeleted(patientName: name, date: date, policy: policy),
             SessionNotifications.onlyMicrophoneTranscribed(patientName: name, date: date, policy: policy),
             SessionNotifications.summaryReady(patientName: name, date: date, policy: policy),
+            SessionNotifications.summaryProblem(patientName: name, date: date, policy: policy),
             SessionNotifications.longRecordingReminder(patientName: name, policy: policy),
             SessionNotifications.exportReady(),
             SessionNotifications.exportFailed(),
@@ -101,6 +102,14 @@ final class SessionNotificationsTests: XCTestCase {
         XCTAssertEqual(content.title, "Summary ready")
         XCTAssertTrue(content.body.contains("John Smith"))
         XCTAssertTrue(content.identifier.hasPrefix("summary-"))
+    }
+
+    func testSummaryProblemSaysTheSummaryWasNotWritten() {
+        let content = SessionNotifications.summaryProblem(patientName: "Jane Doe", date: date, policy: standard)
+        XCTAssertEqual(content.title, "Summary needs attention")
+        XCTAssertEqual(content.body, "The AI summary for your session wasn't written. Open the session to try again.")
+        XCTAssertTrue(SessionNotifications.summaryProblem(patientName: "Jane Doe", date: date, policy: optedIn)
+            .body.contains("Jane Doe's session"))
     }
 
     func testIdentifiersAreStableForTheSameSession() {

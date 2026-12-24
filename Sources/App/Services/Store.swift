@@ -390,7 +390,7 @@ final class Store {
     /// Whether the patient was deleted since launch and hasn't been put back.
     /// Goes by the delete itself, so a folder that is only locked, unreadable
     /// or on a disk that is away never counts as deleted.
-    private func wasDeleted(_ patient: Patient) -> Bool {
+    func wasDeleted(_ patient: Patient) -> Bool {
         Store.deletionLock.lock()
         defer { Store.deletionLock.unlock() }
         return Store.deletedPatients.contains(patient.id)

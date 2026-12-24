@@ -398,6 +398,7 @@ struct SessionDetailView: View {
             editGuard?.detach(owner: guardOwner)
             // A note must not start after the user has left.
             note.cancelWaiter()
+            note.hasLeftScreen = true
         }
         .onChange(of: transcriptText) { old, new in
             if !new.isEmpty { hasTranscript = true; transcriptReadError = nil }

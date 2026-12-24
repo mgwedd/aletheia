@@ -74,6 +74,15 @@ enum SessionNotifications {
         )
     }
 
+    /// A note that failed after its session was closed, so nobody saw the alert.
+    static func summaryProblem(patientName: String, date: Date, policy: PatientLabel.Policy) -> AppNotificationContent {
+        AppNotificationContent(
+            identifier: "summary-problem-\(date.timeIntervalSince1970)",
+            title: "Summary needs attention",
+            body: "The AI summary for \(label(patientName, policy).full ? sessionPhrase(patientName, date: date, policy) : "your session") wasn't written. Open the session to try again."
+        )
+    }
+
     static func longRecordingReminder(patientName: String, policy: PatientLabel.Policy) -> AppNotificationContent {
         AppNotificationContent(
             identifier: "long-recording",

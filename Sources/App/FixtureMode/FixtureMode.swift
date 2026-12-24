@@ -288,7 +288,12 @@ final class FixtureScriptedEngine: LocalLLMEngine {
             model.add(.init(marker: nil, answer: .fails(LocalLLMEngineError.modelNotDownloaded), once: false))
         }
         for rule in rules {
-            let answer: ScriptedModel.Answer = rule.reachesReplyLimit == true ? .writesToTheLimit(rule.reply) : .writes(rule.reply)
+            let answer: ScriptedModel.Answer
+            if rule.breaksOff == true {
+                answer = .writesThenFails(rule.reply, LocalLLMEngineError.generationFailed("It broke off."))
+            } else {
+                answer = rule.reachesReplyLimit == true ? .writesToTheLimit(rule.reply) : .writes(rule.reply)
+            }
             model.add(.init(marker: rule.whenPromptContains, answer: answer, once: false))
         }
     }
