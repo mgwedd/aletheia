@@ -72,6 +72,42 @@ final class SpokenNoticeTests: XCTestCase {
         XCTAssertEqual(heard, [SetAsideRecordings.warningText(count: 2)])
     }
 
+    // MARK: The locked folder
+
+    private final class Lock: ObservableObject { @Published var isOn = true }
+
+    private struct PassphraseHost: View {
+        @ObservedObject var lock: Lock
+        @State private var passphrase = ""
+        var body: some View {
+            ThemeSecureField(label: "Passphrase", text: $passphrase, takesFocus: true)
+                .disabled(lock.isOn)
+                .frame(width: 300)
+        }
+    }
+
+    func testThePassphraseFieldTakesTheCursorOnceTheAppLockLifts() throws {
+        try XCTSkipIf(TestHost.runsInBackground(), "the test host runs in the background; CI runs this in the foreground")
+        let lock = Lock()
+        window.contentView = NSHostingView(rootView: PassphraseHost(lock: lock))
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        settle()
+        try XCTSkipUnless(window.isKeyWindow, "the test window can't become key while another app is frontmost")
+        XCTAssertFalse(window.firstResponder is NSTextView, "nothing is typed behind the lock")
+        lock.isOn = false
+        let deadline = Date().addingTimeInterval(2)
+        while !(window.firstResponder is NSTextView), Date() < deadline { settle() }
+        XCTAssertTrue(window.firstResponder is NSTextView, "first responder: \(String(describing: window.firstResponder))")
+    }
+
+    func testTheUnlockScreenSpeaksEveryRefusal() throws {
+        let unlock = try source("Sources/App/Views/FolderUnlockView.swift")
+        XCTAssertTrue(unlock.contains("takesFocus: true"))
+        XCTAssertEqual(unlock.components(separatedBy: "show(failureMessage(for: error))").count - 1, 2, "passphrase and recovery key")
+        XCTAssertTrue(unlock.contains("SpokenNotice.post(message)"))
+    }
+
     // MARK: Recording and transcription
 
     /// A pause is lifted while a Stop is still saving the files; that is not a resume.

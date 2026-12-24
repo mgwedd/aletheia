@@ -509,8 +509,11 @@ private struct LockCover: ViewModifier {
             // While locked the cover is only a picture: take away hit testing,
             // keyboard focus and Accessibility from what is underneath it.
             .allowsHitTesting(interactive)
-            .accessibilityHidden(!interactive)
             .disabled(!interactive)
+            // Under any cover, so VoiceOver finds the passphrase prompt and not the
+            // page behind it. Not `disabled` too: setup, a sheet of this window, may
+            // still be open over that prompt.
+            .accessibilityHidden(!covers.isEmpty)
             .onChange(of: appLock.isLocked) { _, locked in
                 guard LockCoverPolicy.resignsFirstResponder(onLockChangingTo: locked) else { return }
                 for window in NSApp.windows { window.makeFirstResponder(nil) }
@@ -519,20 +522,25 @@ private struct LockCover: ViewModifier {
             // before its notes can be read or written. Added first so Tier-1
             // (added last) draws above it when both covers apply.
             .overlay {
-                if covers.contains(.passphrase) {
-                    FolderUnlockView()
-                        .environmentObject(encryption)
-                        .environmentObject(settings)
-                        .environmentObject(appModel)
-                        .transition(.opacity)
+                Group {
+                    if covers.contains(.passphrase) {
+                        FolderUnlockView()
+                            .environmentObject(encryption)
+                            .environmentObject(settings)
+                            .environmentObject(appModel)
+                            .transition(.opacity)
+                    }
+                    if covers.contains(.keystoreMissing) {
+                        EncryptionKeystoreMissingView()
+                            .environmentObject(encryption)
+                            .environmentObject(settings)
+                            .environmentObject(appModel)
+                            .transition(.opacity)
+                    }
                 }
-                if covers.contains(.keystoreMissing) {
-                    EncryptionKeystoreMissingView()
-                        .environmentObject(encryption)
-                        .environmentObject(settings)
-                        .environmentObject(appModel)
-                        .transition(.opacity)
-                }
+                // Behind the app lock too, when both apply.
+                .disabled(!interactive)
+                .accessibilityHidden(!interactive)
             }
             // Tier-1 protection: applied last so LockView always sits on top of
             // everything, including the passphrase sheet.

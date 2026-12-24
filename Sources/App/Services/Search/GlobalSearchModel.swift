@@ -159,9 +159,11 @@ enum GlobalSearchShortcut {
 
     /// What a key press does while `firstResponder` holds the cursor: ⌘F focuses the
     /// sidebar search wherever the cursor is; ⌥⌘F opens the find bar of a transcript
-    /// or note; anything else is left alone.
+    /// or note; anything else is left alone, as both are while a lock cover hides
+    /// what they would reach.
     @MainActor
-    static func route(_ event: NSEvent, firstResponder: NSResponder?) -> Route {
+    static func route(_ event: NSEvent, firstResponder: NSResponder?, isCovered: Bool = false) -> Route {
+        guard !isCovered else { return .passThrough }
         if isGlobalSearch(event) { return .focusSearch }
         if isFindInText(event), let textView = findableTextView(firstResponder) { return .showFindBar(textView) }
         return .passThrough

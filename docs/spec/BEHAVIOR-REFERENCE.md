@@ -685,6 +685,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/PatientSelection.swift, Sources/App/Views/RootView.swift` · `qa: LOCK-15`
 - **LCK-031** When the app locks, VoiceOver says "Aletheia is locked", and when Touch ID or the password fails (not a cancel) it speaks the reason shown on the lock screen.
   `surface: ui` · `evidence: Sources/App/AletheiaApp.swift, Sources/App/Services/MenuBarPanel.swift` · `qa: LOCK-03`
+- **LCK-032** While the passphrase prompt or the missing-keystore notice covers a window, VoiceOver finds only that cover, ⌘F and ⌥⌘F do nothing, and the cursor is in the passphrase field; a wrong passphrase or recovery key is spoken as well as shown, each time.
+  `surface: ui` · `evidence: Sources/App/AletheiaApp.swift, Sources/App/Views/FolderUnlockView.swift, Sources/App/Views/GlobalSearchField.swift, Sources/App/Views/SearchHomeView.swift` · `qa: ENCRYPT-07`
 
 ## Audit log (AUD)
 
@@ -2336,6 +2338,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Shutdown/QuitSignals.swift` · `qa: MENUBAR-17`
 - **UX-024** When a warning strip appears above the page (a problem with the recording, a failed save, set-aside recordings, a security alert, a database that cannot be opened), VoiceOver speaks its words, and its close button is named "Dismiss".
   `surface: ui` · `evidence: Sources/App/Views/DatabaseUnavailableBanner.swift, Sources/App/Views/SpokenNotice.swift` · `qa: NOTIFY-09`
+- **UX-025** When the result of a press shows as a line on the same screen (a backup or restore, a license key, a recovery key saved, a passphrase change, an update check, an activity-log check, a set-aside recording, a data folder, a recording the menu bar panel couldn't start), VoiceOver speaks it.
+  `surface: ui` · `evidence: Sources/App/Views/SpokenNotice.swift, Sources/App/Views/RecordingMenuBar.swift, Sources/App/Views/LicenseViews.swift` · `qa: MENUBAR-08`
 
 ## Legal & consent (LEG)
 
