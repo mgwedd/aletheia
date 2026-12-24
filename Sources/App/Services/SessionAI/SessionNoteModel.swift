@@ -338,7 +338,6 @@ final class SessionNoteModel: ObservableObject {
         let riskPhrases = settings.riskPhrases
         let model = service.model
         let produced = CoverageBox()
-        let patient = patient!
         let session = session!
         let runner = runner
         runner.start(
@@ -382,6 +381,8 @@ final class SessionNoteModel: ObservableObject {
             },
             onReveal: { [self] text in
                 // Scrub speaker codes as it writes, so "Y:" never shows mid-note.
+        // The profile as saved now: it can be edited while this session is open.
+        let patient = appModel.current(self.patient)
                 if shownFormat == format { summaryText = SpeakerCodes.scrub(text, clientName: patient.name) }
             },
             onError: { [self] error in

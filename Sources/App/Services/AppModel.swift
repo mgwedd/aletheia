@@ -657,8 +657,9 @@ final class AppModel: ObservableObject {
 
     // MARK: - Recording consent
 
-    /// The latest stored copy of `patient`, or `patient` itself.
-    private func current(_ patient: Patient) -> Patient {
+    /// The latest stored copy of `patient`, or `patient` itself. Screens hold a
+    /// copy from when they opened, so AI work asks here before it uses the profile.
+    func current(_ patient: Patient) -> Patient {
         patients.first { $0.id == patient.id } ?? patient
     }
 
