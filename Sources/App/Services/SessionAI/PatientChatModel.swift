@@ -85,6 +85,14 @@ final class PatientChatModel: ObservableObject {
         }
     }
 
+    /// The database couldn't be opened when the threads were listed, and now it is
+    /// open. A conversation already on screen is left alone: it is a thread of its
+    /// own, listed with the others once its next answer is saved.
+    func databaseOpened() {
+        guard messages.isEmpty, !isSending else { return }
+        reloadThreads()
+    }
+
     /// Opens a thread. Never clobbers an in-flight working copy.
     func select(_ id: UUID?) {
         selectedThreadID = id

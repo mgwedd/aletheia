@@ -285,6 +285,7 @@ Before you start: some patients and sessions in the data folder, and a copy of i
 - **BACKUP-07** Corrupt one patient.json in a data folder copy and open it → the sidebar says one record couldn't be read, everything else opens and the damaged file is unchanged.
 - **BACKUP-08** In a dev build with encryption on, click **Back up now** and pick another folder → an archive is written there and no session text is readable in it.
 - **BACKUP-09** Restore a backup archive on this Mac → it unlocks with Touch ID or your passphrase; on a new Mac, your recovery key unlocks it.
+- **BACKUP-10** Open a session while its database can't be opened, type in **My Notes** and ask a question, then fix the cause and click **Try again** → the private note and the conversation on file come back, with what you typed and asked after them, and nothing is replaced.
 
 ## 15. Settings (SETTINGS)
 Before you start: setup finished.

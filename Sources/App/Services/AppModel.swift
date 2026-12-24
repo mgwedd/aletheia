@@ -256,10 +256,15 @@ final class AppModel: ObservableObject {
     }
 
     /// Saves a session's freeform note, surfacing a failure (see `attemptSave`).
-    func saveNote(sessionID: UUID, text: String) {
+    /// `previous` is the text the caller last read or saved: a stored note that
+    /// differs from it is kept, and the save fails.
+    @discardableResult
+    func saveNote(sessionID: UUID, text: String, replacing previous: String? = nil) -> Bool {
         attemptSave("note") {
             guard let commentStore else { throw DatabaseWriteError.databaseUnavailable }
-            guard commentStore.saveNote(sessionID: sessionID, text: text) else { throw DatabaseWriteError.writeFailed }
+            guard commentStore.saveNote(sessionID: sessionID, text: text, replacing: previous) else {
+                throw DatabaseWriteError.writeFailed
+            }
         }
     }
 

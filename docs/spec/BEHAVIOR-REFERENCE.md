@@ -735,6 +735,12 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/PatientFolderMigration.swift` · `qa: BACKUP-05`
 - **DAT-012** When a patient is about to be deleted, a snapshot of the database is saved and only the newest 5 snapshots are kept.
   `surface: background` · `evidence: Sources/App/Services/Crypto/DatabaseSnapshotManager.swift, Sources/App/Services/Store.swift` · `qa: BACKUP-04`
+- **DAT-013** When a database that couldn't be opened opens after "Try again", an open session shows its private note, comments and Ask conversation again, and what was typed or asked meanwhile is saved after them. An open patient chat window with nothing on screen lists its chats.
+  `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/SessionAI/SessionInputs.swift, Sources/App/Services/SessionAI/SessionChatModel.swift` · `qa: BACKUP-10`
+- **DAT-014** When the stored private note or Ask conversation isn't the one a screen last read (the read failed, or it was changed in another window), saving from that screen never replaces it: the stored text is brought in and both are kept. A note or conversation that can't be read is never written over.
+  `surface: invariant` · `evidence: Sources/App/Services/Repositories/AnnotationRepository.swift, Sources/App/Services/Repositories/ChatRepository.swift` · `qa: BACKUP-10`
+- **DAT-015** When chats from the first versions are still in files, each is moved into the database once and its file removed. A chat the database already has is never replaced by its old file, and a file that can't be read is reported and left in place.
+  `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: BACKUP-05`
 
 ## Doctor and security posture (DOC)
 

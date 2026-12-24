@@ -249,23 +249,39 @@ final class SQLitePersistenceCore: PersistenceCore {
     // MARK: - PersistenceCore
 
     func record(kind: String, id: String) -> PersistedRecord? {
+        (try? readRecord(kind: kind, id: id)) ?? nil
+    }
+
+    func readRecord(kind: String, id: String) throws -> PersistedRecord? {
         let sql = "SELECT kind, id, owner_id, item_id, payload, created_at, updated_at FROM records WHERE kind = ? AND id = ?;"
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw currentFailure(fallback: .unknown) }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, kind)
         bindText(stmt, 2, id)
-        return sqlite3_step(stmt) == SQLITE_ROW ? row(stmt) : nil
+        switch sqlite3_step(stmt) {
+        case SQLITE_ROW: return row(stmt)
+        case SQLITE_DONE: return nil
+        default: throw currentFailure(fallback: .unknown)
+        }
     }
 
     func records(kind: String, itemID: UUID) -> [PersistedRecord] {
-        query("SELECT kind, id, owner_id, item_id, payload, created_at, updated_at FROM records WHERE kind = ? AND item_id = ? ORDER BY created_at ASC;",
-              kind: kind, scope: itemID.uuidString)
+        query(Self.recordsOfItem, kind: kind, scope: itemID.uuidString).rows
     }
+
+    func readRecords(kind: String, itemID: UUID) throws -> [PersistedRecord] {
+        let result = query(Self.recordsOfItem, kind: kind, scope: itemID.uuidString)
+        if let failure = result.failure { throw failure }
+        return result.rows
+    }
+
+    private static let recordsOfItem =
+        "SELECT kind, id, owner_id, item_id, payload, created_at, updated_at FROM records WHERE kind = ? AND item_id = ? ORDER BY created_at ASC;"
 
     func records(kind: String, ownerID: UUID) -> [PersistedRecord] {
         query("SELECT kind, id, owner_id, item_id, payload, created_at, updated_at FROM records WHERE kind = ? AND owner_id = ? ORDER BY created_at ASC;",
-              kind: kind, scope: ownerID.uuidString)
+              kind: kind, scope: ownerID.uuidString).rows
     }
 
     func allRecords(kind: String) -> [PersistedRecord] {
@@ -393,15 +409,22 @@ final class SQLitePersistenceCore: PersistenceCore {
 
     // MARK: - Row / query helpers
 
-    private func query(_ sql: String, kind: String, scope: String) -> [PersistedRecord] {
-        var result: [PersistedRecord] = []
+    /// The rows `sql` finds, and why it stopped early if it did.
+    private func query(
+        _ sql: String, kind: String, scope: String
+    ) -> (rows: [PersistedRecord], failure: DatabaseOpenFailure?) {
+        var rows: [PersistedRecord] = []
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            return ([], currentFailure(fallback: .unknown))
+        }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, kind)
         bindText(stmt, 2, scope)
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            result.append(row(stmt))
+        var code = sqlite3_step(stmt)
+        while code == SQLITE_ROW {
+            rows.append(row(stmt))
+            code = sqlite3_step(stmt)
         }
         return result
     }

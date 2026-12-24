@@ -1536,20 +1536,33 @@ final class Store {
         return commentStore?.sessionChat(sessionID: session.id) ?? []
     }
 
+    /// Like `loadSessionChat`, but throws when the conversation can't be read, so
+    /// empty means there is none.
+    func readSessionChat(for patient: Patient, session: SessionRecord) throws -> [ChatMessage] {
+        guard let commentStore else { throw DatabaseReadError.databaseUnavailable }
+        migrateLegacySessionChat(for: patient, session: session)
+        return try commentStore.readSessionChat(sessionID: session.id)
+    }
+
     /// Throws `DatabaseWriteError` when the chat could not be written (database
     /// unavailable, or the write was rejected) instead of dropping it silently,
     /// and `StoreError.patientNotFound` when the patient was deleted meanwhile.
-    func saveSessionChat(_ messages: [ChatMessage], for patient: Patient, session: SessionRecord) throws {
+    /// `previous` is the conversation the caller last read or saved: a stored one
+    /// that differs from it is kept, and the write is rejected.
+    func saveSessionChat(
+        _ messages: [ChatMessage], for patient: Patient, session: SessionRecord, replacing previous: [ChatMessage]? = nil
+    ) throws {
         guard !wasDeleted(patient) else { throw StoreError.patientNotFound }
         guard let commentStore else { throw DatabaseWriteError.databaseUnavailable }
-        guard commentStore.saveSessionChat(messages, sessionID: session.id) else { throw DatabaseWriteError.writeFailed }
+        guard commentStore.saveSessionChat(messages, sessionID: session.id, replacing: previous) else {
+            throw DatabaseWriteError.writeFailed
+        }
     }
 
     /// Empties a session's Ask conversation. Nothing happens (and nothing is
-    /// logged) when it has none. Throws `DatabaseWriteError` when it could not
-    /// be removed.
+    /// logged) when it has none. Throws when it could not be read or removed.
     func clearSessionChat(for patient: Patient, session: SessionRecord) throws {
-        guard !loadSessionChat(for: patient, session: session).isEmpty else { return }
+        guard try !readSessionChat(for: patient, session: session).isEmpty else { return }
         guard let commentStore else { throw DatabaseWriteError.databaseUnavailable }
         guard commentStore.saveSessionChat([], sessionID: session.id) else { throw DatabaseWriteError.writeFailed }
         onAudit?(.phiDeleted, session.id.uuidString, AuditDetail.sessionChat)

@@ -61,6 +61,21 @@ final class AnnotationRepository {
         core.records(kind: Self.commentKind, itemID: sessionID).compactMap(makeComment)
     }
 
+    /// Like `comments(sessionID:)`, but throws when the read failed or a comment
+    /// can't be opened, instead of leaving it out.
+    func readComments(sessionID: UUID) throws -> [SessionComment] {
+        let records: [PersistedRecord]
+        do { records = try core.readRecords(kind: Self.commentKind, itemID: sessionID) } catch {
+            throw DatabaseReadError.readFailed
+        }
+        let comments = records.compactMap(makeComment)
+        guard comments.count == records.count else {
+            if protector.isLocked { throw FileProtector.ProtectorError.locked }
+            throw DatabaseReadError.recordUnreadable
+        }
+        return comments
+    }
+
     @discardableResult
     func addComment(
         sessionID: UUID,
@@ -157,7 +172,9 @@ final class AnnotationRepository {
     func migrateLegacyNotes() -> Int? {
         var moved = 0
         for old in core.allRecords(kind: Self.legacyNoteKind) {
-            if core.record(kind: Self.noteKind, id: old.id) == nil {
+            let current: PersistedRecord?
+            do { current = try core.readRecord(kind: Self.noteKind, id: old.id) } catch { return nil }
+            if current == nil {
                 let migrated = PersistedRecord(
                     id: old.id, kind: Self.noteKind, ownerID: old.ownerID, itemID: old.itemID,
                     payload: old.payload, createdAt: old.createdAt, updatedAt: old.updatedAt
@@ -171,21 +188,42 @@ final class AnnotationRepository {
     }
 
     func note(sessionID: UUID) -> String {
-        guard let record = core.record(kind: Self.noteKind, id: sessionID.uuidString) else { return "" }
+        (try? readNote(sessionID: sessionID)) ?? ""
+    }
+
+    /// The stored note, empty only when there is none. Throws when it can't be
+    /// read or decoded.
+    func readNote(sessionID: UUID) throws -> String {
+        let record: PersistedRecord?
+        do { record = try core.readRecord(kind: Self.noteKind, id: sessionID.uuidString) } catch {
+            throw DatabaseReadError.readFailed
+        }
+        guard let record else { return "" }
         if let text = RecordPayloadCodec.decode(String.self, from: record.payload, using: protector) {
             return text
         }
-        if !protector.isLocked { onDecodeFailure?() }
-        return ""
+        if protector.isLocked { throw FileProtector.ProtectorError.locked }
+        onDecodeFailure?()
+        throw DatabaseReadError.recordUnreadable
     }
 
-    /// Refuses (returns false) to replace a stored note that can't be decoded,
-    /// so a damaged note that reads as empty is never overwritten.
+    /// Refuses (returns false) to replace a stored note that can't be read or
+    /// decoded, so a note that reads as empty is never overwritten.
+    ///
+    /// `previous` is the text the caller last read from, or saved to, the
+    /// database. When a different note is stored, the caller never saw it: it is
+    /// kept, and this returns false. Nil replaces whatever is there.
     @discardableResult
-    func saveNote(sessionID: UUID, text: String, now: Date = Date()) -> Bool {
-        let existing = core.record(kind: Self.noteKind, id: sessionID.uuidString)
+    func saveNote(sessionID: UUID, text: String, replacing previous: String? = nil, now: Date = Date()) -> Bool {
+        let existing: PersistedRecord?
+        do { existing = try core.readRecord(kind: Self.noteKind, id: sessionID.uuidString) } catch { return false }
         guard RecordPayloadCodec.mayOverwrite(existing, using: protector) else { return false }
         if let existing, RecordPayloadCodec.isDamaged(String.self, payload: existing.payload, using: protector) {
+            return false
+        }
+        if let previous, let existing,
+           let stored = RecordPayloadCodec.decode(String.self, from: existing.payload, using: protector),
+           !stored.isEmpty, stored != previous, stored != text {
             return false
         }
         guard let data = RecordPayloadCodec.encode(text, using: protector) else { return false }

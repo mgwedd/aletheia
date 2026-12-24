@@ -144,6 +144,11 @@ final class CommentStore {
         annotations.comments(sessionID: sessionID)
     }
 
+    /// The session's comments, or an error when any of them can't be read.
+    func readComments(sessionID: UUID) throws -> [SessionComment] {
+        try annotations.readComments(sessionID: sessionID)
+    }
+
     /// Comments for one specific note format, or transcript comments when `format == nil`.
     func comments(sessionID: UUID, format: ProgressNoteFormat?) -> [SessionComment] {
         annotations.comments(sessionID: sessionID).filter { $0.format == format }
@@ -215,9 +220,16 @@ final class CommentStore {
         annotations.note(sessionID: sessionID)
     }
 
+    /// The note, empty only when there is none; throws when it can't be read.
+    func readNote(sessionID: UUID) throws -> String {
+        try annotations.readNote(sessionID: sessionID)
+    }
+
+    /// `previous`: the text the caller last read or saved. A stored note that
+    /// differs from it is kept, and this returns false.
     @discardableResult
-    func saveNote(sessionID: UUID, text: String, now: Date = Date()) -> Bool {
-        let saved = annotations.saveNote(sessionID: sessionID, text: text, now: now)
+    func saveNote(sessionID: UUID, text: String, replacing previous: String? = nil, now: Date = Date()) -> Bool {
+        let saved = annotations.saveNote(sessionID: sessionID, text: text, replacing: previous, now: now)
         if saved {
             onSessionAnnotationsChanged?(sessionID)
             if noteAuditDue(for: sessionID, now: now) {
@@ -251,6 +263,11 @@ final class CommentStore {
         chats.chatThreads(patientID: patientID)
     }
 
+    /// Whether the thread is stored; throws when that can't be told or it can't be opened.
+    func hasChatThread(id: UUID) throws -> Bool {
+        try chats.hasChatThread(id: id)
+    }
+
     @discardableResult
     func saveChatThread(_ thread: ChatThread, patientID: UUID) -> Bool {
         chats.saveChatThread(thread, patientID: patientID)
@@ -270,9 +287,18 @@ final class CommentStore {
         chats.sessionChat(sessionID: sessionID)
     }
 
+    /// The conversation, empty only when there is none; throws when it can't be read.
+    func readSessionChat(sessionID: UUID) throws -> [ChatMessage] {
+        try chats.readSessionChat(sessionID: sessionID)
+    }
+
+    /// `previous`: the conversation the caller last read or saved. A stored one
+    /// that differs from it is kept, and this returns false.
     @discardableResult
-    func saveSessionChat(_ messages: [ChatMessage], sessionID: UUID, now: Date = Date()) -> Bool {
-        chats.saveSessionChat(messages, sessionID: sessionID, now: now)
+    func saveSessionChat(
+        _ messages: [ChatMessage], sessionID: UUID, replacing previous: [ChatMessage]? = nil, now: Date = Date()
+    ) -> Bool {
+        chats.saveSessionChat(messages, sessionID: sessionID, replacing: previous, now: now)
     }
 
     // MARK: - Patient purge
