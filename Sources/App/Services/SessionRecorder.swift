@@ -789,8 +789,9 @@ final class SessionRecorder: ObservableObject {
         if callAudioSilent != callWatch.isSilent { callAudioSilent = callWatch.isSilent }
         let isSaving = !warnings.contains(.recordingNotSaving)
         let callIsSilent = callWatch.isSilent && callAudioProblem == nil && isSaving
+        // Notified once: call audio that is picked up again and still silent is no news.
+        setWarning(.callAudioSilent, callIsSilent, urgent: !callAudioAbsence.isUsual && !lackedCallAudio)
         if callIsSilent { lackedCallAudio = true }
-        setWarning(.callAudioSilent, callIsSilent, urgent: !callAudioAbsence.isUsual)
         setWarning(
             .microphoneSilent,
             micWatch.isSilent && isSaving && !warnings.contains(.microphoneRestartFailed))

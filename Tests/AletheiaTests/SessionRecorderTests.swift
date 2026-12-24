@@ -580,6 +580,37 @@ final class SessionRecorderTests: XCTestCase {
         await recorder.stop()
     }
 
+    func testASilentCallThatIsPickedUpAgainIsNotNotifiedTwice() async {
+        struct Gone: Error {}
+        let recorder = SessionRecorder()
+        let seen = watched(recorder)
+        recorder.callAudioRestarts = CallAudioRestartPolicy(delays: [0])
+        recorder.callLossGrace = 0
+        var canReturn = false
+        recorder.callStreamStartOverride = {
+            while !canReturn { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        func listen() {
+            for _ in 0..<10 { recorder.updateLevels(dt: 1, rawMicLevel: 0.4, rawCallLevel: 0) }
+        }
+        recorder.beginSimulatedRecordingForTesting(grace: 5)
+        listen()
+        recorder.callAudioStopped(Gone())
+        let deadline = Date().addingTimeInterval(5)
+        while !recorder.warnings.contains(.callAudioStopped), Date() < deadline {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        listen()
+        XCTAssertEqual(recorder.warnings, [.callAudioStopped], "one reason at a time")
+
+        canReturn = true
+        await recorder.callAudioTask?.value
+        listen()
+
+        XCTAssertEqual(recorder.warnings, [.callAudioSilent])
+        XCTAssertEqual(seen().urgent, [.callAudioSilent, .callAudioStopped])
+    }
+
     func testStoppingTheRecordingEndsTheTriesToGetCallAudioBack() async {
         struct Gone: Error {}
         let (recorder, tempRoot, _, dest) = makeStagingRecorder()
