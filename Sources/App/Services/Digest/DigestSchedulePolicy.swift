@@ -153,9 +153,13 @@ enum DigestSchedulePolicy {
     }
 
     /// The key a section's summary is cached under: its text and everything
-    /// that shapes its prompt, so a changed section, model or prompt is a miss
-    /// and an unchanged one is reused after a stopped or failed build.
-    static func sectionKey(text: String, anchor: String, model: String, promptVersion: Int) -> String {
-        NoteFreshness.fingerprint(of: "\(promptVersion)\n\(model)\n\(anchor)\n\(text)")
+    /// that shapes its prompt, so a changed section, model, prompt or client's
+    /// first name is a miss and an unchanged one is reused after a stopped or
+    /// failed build.
+    static func sectionKey(
+        text: String, anchor: String, model: String, promptVersion: Int, clientName: String = ""
+    ) -> String {
+        let first = Prompts.clientFirstName(clientName)
+        return NoteFreshness.fingerprint(of: "\(promptVersion)\n\(model)\n\(first)\n\(anchor)\n\(text)")
     }
 }

@@ -298,9 +298,12 @@ final class DigestStoreTests: XCTestCase {
         encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(digest(for: "[00:01] You: hello"))
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("incomplete"))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("clientName"))
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        XCTAssertNil(try decoder.decode(SessionDigest.self, from: data).incomplete)
+        let read = try decoder.decode(SessionDigest.self, from: data)
+        XCTAssertNil(read.incomplete)
+        XCTAssertNil(read.clientName)
     }
 
     func testSealedAtRestAndMigrated() throws {
@@ -334,6 +337,27 @@ final class DigestStoreTests: XCTestCase {
         try store.saveDigest(digest(for: "[00:01] You: hello"), for: patient, session: session)
         try store.saveTranscript("[00:01] You: hello again", for: patient, session: session)
         XCTAssertNil(store.digest(for: patient, session: session, model: "m"))
+    }
+
+    /// A digest calls the client by first name, so a new first name makes it
+    /// stale; a new last name doesn't, and one that doesn't say (saved before
+    /// the name was kept) is still read.
+    func testStaleWhenTheClientsFirstNameChanges() throws {
+        let store = Store(root: root)
+        let (dana, session) = try makeSession(store)   // Dana Cole
+        var patient = dana
+        var saved = digest(for: "[00:01] You: hello")
+        try store.saveDigest(saved, for: patient, session: session)
+        patient.name = "Robin Cole"
+        XCTAssertNotNil(store.digest(for: patient, session: session, model: "m"), "an older digest names no one")
+
+        saved.clientName = "Dana"
+        try store.saveDigest(saved, for: patient, session: session)
+        XCTAssertNil(store.digest(for: patient, session: session, model: "m"))
+        XCTAssertNil(store.anyCurrentDigest(for: patient, session: session, transcript: "[00:01] You: hello"))
+
+        patient.name = "Dana Marsh"
+        XCTAssertEqual(store.digest(for: patient, session: session, model: "m")?.clientName, "Dana")
     }
 
     func testMissingDigestIsNilAndStaysOutOfNotes() throws {

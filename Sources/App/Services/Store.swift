@@ -1328,7 +1328,8 @@ final class Store {
     }
 
     /// Reads the stored digest if its version, prompt version, and transcript
-    /// fingerprint match the current transcript (and `model`, when specified).
+    /// fingerprint match the current transcript (and `model`, when specified),
+    /// and it doesn't call the client by a first name that has since changed.
     func anyCurrentDigest(
         for patient: Patient,
         session: SessionRecord,
@@ -1342,7 +1343,8 @@ final class Store {
         guard let digest = try? decoder.decode(SessionDigest.self, from: data),
               digest.version == SessionDigest.currentVersion,
               digest.promptVersion == Prompts.digestVersion,
-              digest.transcriptFingerprint == NoteFreshness.fingerprint(of: actualTranscript) else { return nil }
+              digest.transcriptFingerprint == NoteFreshness.fingerprint(of: actualTranscript),
+              !digest.namesClientDifferently(from: patient.name) else { return nil }
         if let model, digest.model != model { return nil }
         return digest
     }

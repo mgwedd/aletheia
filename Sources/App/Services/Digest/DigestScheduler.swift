@@ -330,7 +330,9 @@ final class DigestScheduler: ObservableObject {
                 nextScanAt = self.now().addingTimeInterval(DigestSchedulePolicy.rescanInterval)
                 return
             }
-            guard let patient = patientsByID[next.patientID], let session = sessionsByID[next.sessionID] else {
+            // The patient as they are now: the name may have changed since the scan.
+            guard let patient = ctx.patients.first(where: { $0.id == next.patientID }) ?? patientsByID[next.patientID],
+                  let session = sessionsByID[next.sessionID] else {
                 work.removeFirst()
                 continue
             }
