@@ -1,9 +1,11 @@
+import Combine
 import Foundation
 
 /// The note that has just finished writing, for the "note ready" notice the main
 /// window shows wherever the therapist is (`NoteReadyToast`), or the note that
 /// failed after its session was closed, when no alert would be seen. The notice
-/// stays until it is opened or dismissed, or the next note replaces it.
+/// stays until it is opened or dismissed, the next note replaces it, or its
+/// patient is gone.
 @MainActor
 final class NoteReadyCenter: ObservableObject {
     struct Notice: Equatable {
@@ -44,6 +46,20 @@ final class NoteReadyCenter: ObservableObject {
     }
 
     func dismiss() { notice = nil }
+
+    private var watcher: AnyCancellable?
+
+    /// Drops the notice once its patient is no longer in the open folder: deleted,
+    /// or another folder was opened. A locked folder lists nobody, so there it stays.
+    func watchPatients(of appModel: AppModel) {
+        // `patients` publishes before it changes; look once the change has landed.
+        watcher = appModel.$patients.receive(on: DispatchQueue.main).sink { [weak self, weak appModel] _ in
+            guard let self, let appModel, let notice = self.notice,
+                  let store = appModel.store, !store.isLocked,
+                  !appModel.patients.contains(where: { $0.id == notice.patientID }) else { return }
+            self.notice = nil
+        }
+    }
 
     /// Opens the note's session on its Notes tab, showing that format.
     func open() {

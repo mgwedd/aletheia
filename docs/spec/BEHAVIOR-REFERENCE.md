@@ -126,7 +126,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:444, Sources/App/Services/Crypto/FileProtector.swift:171` · `qa: ENCRYPT-05`
 - **REC-043** When a recording stops and encryption is off, the staged audio is moved into the session folder.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:444, Sources/App/Services/Crypto/FileProtector.swift:177` · `qa: BUILD-11`
-- **REC-044** When a recording cannot be encrypted on stop (for example the encrypted folder is locked), the audio stays in the private staging folder, never as plaintext in the session folder, and is added to the session, encrypted, the next time Aletheia opens.
+- **REC-044** When a recording cannot be encrypted on stop (for example the encrypted folder is locked), the audio stays in the private staging folder, never as plaintext in the session folder, and is added to the session, encrypted, the next time Aletheia opens. A strip in the main window says so. With encryption off, or when the session's folder can't be found, the strip says the recording couldn't be added to its session, and doesn't mention encryption.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:460, Sources/App/Services/OrphanAudioSweep.swift:45` · `qa: ENCRYPT-10`
 - **REC-045** When a recording could not be encrypted on stop, automatic transcription does not start for it.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:437` · `qa: ENCRYPT-10`
@@ -232,7 +232,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift` · `qa: NOTIFY-09`
 - **REC-096** Warnings about a recording never name the patient. Closing a strip leaves the line in the menu bar panel, and starting the next recording removes any that are left. The menu bar panel hides them while paused.
   `surface: ui` · `evidence: Sources/App/Services/SecurityAlerts.swift, Sources/App/Views/RecordingMenuBar.swift` · `qa: NOTIFY-09`
-- **REC-097** After five recordings in a row in which call audio didn't start or nothing was heard on it for the first 90 seconds, the "Call audio isn't being recorded" and "No call audio heard" notifications are no longer sent; the strip and the menu bar line still show. A recording that hears call audio in its first 90 seconds starts the count again. Shorter recordings with no call audio heard don't count. Only the count is stored, in the app's settings.
+- **REC-097** After five recordings in a row in which call audio didn't start or nothing was heard on it for the first 90 seconds, the "Call audio isn't being recorded" and "No call audio heard" notifications are no longer sent; the strip and the menu bar line still show. A recording that hears call audio in its first 90 seconds, or at least 30 seconds of it later on (a client who joins late), starts the count again. Shorter recordings with no call audio heard don't count. Only the count is stored, in the app's settings.
   `surface: background` · `evidence: Sources/App/Services/CallAudioAbsence.swift, Sources/App/Services/SessionRecorder.swift` · `qa: NOTIFY-10`
 
 ## Set-aside recordings (SAR)
@@ -961,7 +961,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift` · `qa: NOTE-20`
 - **NOT-082** While a note streams, its reader keeps the newest text in view; scrolling more than about two lines up from the end stops this until the reader is back within that distance, and each new note starts following again. When the note finishes, the open reader scrolls to its end.
   `surface: ui` · `evidence: Sources/App/Views/NoteFollow.swift, Sources/App/Views/NoteReaderView.swift` · `qa: NOTE-21`
-- **NOT-083** When a note finishes, an open Notes pane showing that session and format shows it, unless the note is being edited, and the main window shows a "<format> note ready" notice in its lower-right corner with the patient and session date, **Dismiss** and **Open Note**, which selects the patient, opens the session's Notes tab on that format and clears a search that is showing. The notice stays until dismissed, opened or replaced by the next note; VoiceOver hears its title only. The "Summary ready" notification is still posted as before.
+- **NOT-083** When a note finishes, an open Notes pane showing that session and format shows it, unless the note is being edited, and the main window shows a "<format> note ready" notice in its lower-right corner with the patient and session date, **Dismiss** and **Open Note**, which selects the patient, opens the session's Notes tab on that format and clears a search that is showing. The notice stays until dismissed, opened or replaced by the next note, or until its patient is deleted or another data folder is opened; VoiceOver hears its title only. The "Summary ready" notification is still posted as before.
   `surface: ui` · `evidence: Sources/App/Services/SessionAI/NoteReadyCenter.swift, Sources/App/Views/NoteReadyToast.swift, Sources/App/Views/RootView.swift` · `qa: NOTE-22`
 - **NOT-084** With "Write the summary after recording" on, once a recording's transcript is saved the session's note is written in the chosen format at the note effort, after the session's summary if it needs one and before other sessions' summaries, saved as an unsigned AI draft, and "Summary ready" is posted through `PatientLabel` (no name or initials unless names are opted in and the app is unlocked). A session that already has a note in that format, or a signed note, is skipped.
   `surface: background` · `evidence: Sources/App/Services/SessionAI/AutoNoteDrafter.swift, Sources/App/Services/Digest/DigestScheduler.swift, Sources/App/Services/TranscriptionCoordinator.swift` · `qa: NOTE-23`
@@ -1082,7 +1082,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift, Sources/App/Views/MarkdownMessageView.swift` · `qa: CHAT-02`
 - **CHT-007** When an answer is being written, the answer appears gradually, and a Stop button replaces Send.
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift:365, Sources/App/Services/StreamSmoother.swift` · `qa: CHAT-02`
-- **CHT-008** When the user stops an answer, the part already shown is kept and saved in the conversation.
+- **CHT-008** When the user stops an answer, the part already shown is kept and saved in the conversation. Stopped before its first word, only the question is.
   `surface: ui` · `evidence: Sources/App/Views/ChatStreamRunner.swift:19, Sources/App/Views/ChatStreamRunner.swift:259` · `qa: CHAT-04`
 - **CHT-009** When an answer streams, the conversation follows the newest text unless the reader has scrolled up, and sending a new question resumes following.
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift:519` · `qa: CHAT-04`
@@ -1205,7 +1205,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:228` · `qa: CHAT-11`
 - **CHT-064** When a therapist-typed field was only excerpted for lack of room, the what-was-read label adds a note saying so.
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:192, Sources/App/Services/TherapistInput.swift` · `qa: CHAT-12`
-- **CHT-065** When a patient conversation leaves no room to read the sessions, the question fails with "This conversation leaves no room to read the sessions. Use Compact to shorten it, or start a new chat, and ask again."
+- **CHT-065** When a patient conversation leaves no room to read the sessions, the question fails with "This conversation leaves no room to read the sessions. Use Compact to shorten it, or start a new chat, and ask again." The question goes back into the empty box.
   `surface: ui` · `evidence: Sources/App/Services/ContextBudget.swift` · `qa: CHAT-13`
 - **CHT-066** When a therapist-typed field is under that limit but too big for the room, only the parts matching the question are sent, and the coverage label says they were excerpted.
   `surface: ui` · `evidence: Sources/App/Services/TherapistInput.swift` · `qa: CHAT-12`
@@ -1215,7 +1215,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/PatientChatWindow.swift:30-33` · `qa: CHAT-10`
 - **CHT-069** When the user copies a code block in an answer, its Copy button changes to "Copied"; other answer text has no Copy button.
   `surface: ui` · `evidence: Sources/App/Views/MarkdownMessageView.swift:240-300` · `qa: CHAT-15`
-- **CHT-070** When the app quits while an answer is being written, the unfinished answer is not saved, and the earlier conversation is kept.
+- **CHT-070** When the app quits while an answer is being written, the unfinished answer is not saved; the question and the earlier conversation are kept.
   `surface: invariant` · `evidence: Sources/App/Views/ChatStreamRunner.swift:253` · `qa: CHAT-06`
 - **CHT-072** When text containing line breaks is pasted into the chat box and sent, each run of line breaks in the sent question becomes a single space.
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift:35` · `qa: CHAT-02`

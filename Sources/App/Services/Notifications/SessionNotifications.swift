@@ -131,7 +131,7 @@ enum SessionNotifications {
         case .recordingNotSaving:
             title = "Recording isn't being saved"
             body = "Some of this recording couldn't be saved. Open Aletheia to see what to do."
-        case .repeatedUnlockFailures, .auditLogBroken, .recordingEncryptionDeferred, .lowDiskSpace:
+        case .repeatedUnlockFailures, .auditLogBroken, .recordingEncryptionDeferred, .recordingNotInSession, .lowDiskSpace:
             return nil
         }
         return AppNotificationContent(
