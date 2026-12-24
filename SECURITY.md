@@ -55,7 +55,8 @@ a restore. A backup also keeps copies of anything you later delete. Settings ›
 Backups › Export All Records copies every patient's background, progress notes,
 transcripts, consent records and kept recordings into a folder you choose as
 ordinary files that open without Aletheia. Psychotherapy notes and private
-comments are left out (export them separately), so it is not a complete backup.
+comments are left out (export them separately), and so are clinical history,
+medications and AI conversations, so it is not a complete backup.
 That export is not encrypted by Aletheia: save it to a disk with FileVault on or
 an encrypted drive, and avoid synced folders (Aletheia warns about both).
 Settings › Backups › **Back Up Now** writes an encrypted archive of the whole data
