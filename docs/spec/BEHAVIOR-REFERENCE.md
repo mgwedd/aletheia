@@ -126,7 +126,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:444, Sources/App/Services/Crypto/FileProtector.swift:171` · `qa: ENCRYPT-05`
 - **REC-043** When a recording stops and encryption is off, the staged audio is moved into the session folder.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:444, Sources/App/Services/Crypto/FileProtector.swift:177` · `qa: BUILD-11`
-- **REC-044** When a recording cannot be encrypted on stop (for example the encrypted folder is locked), the audio stays in the private staging folder, never as plaintext in the session folder, and is added to the session, encrypted, the next time Aletheia opens.
+- **REC-044** When a recording cannot be encrypted on stop (for example the encrypted folder is locked), the audio stays in the private staging folder, never as plaintext in the session folder, and is added to the session, encrypted, the next time Aletheia opens. A strip in the main window says so. With encryption off, or when the session's folder can't be found, the strip says the recording couldn't be added to its session, and doesn't mention encryption.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:460, Sources/App/Services/OrphanAudioSweep.swift:45` · `qa: ENCRYPT-10`
 - **REC-045** When a recording could not be encrypted on stop, automatic transcription does not start for it.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:437` · `qa: ENCRYPT-10`

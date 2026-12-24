@@ -185,7 +185,7 @@ final class SessionRecorder: ObservableObject {
     /// whatever screen (if any) is showing.
     var onLongRunning: ((ActiveRecording) -> Void)?
     /// Called when something the user must be told about happens outside the
-    /// recording screen: a finished recording that couldn't be encrypted yet, or a
+    /// recording screen: a finished recording that couldn't be put in its session yet, or a
     /// microphone that couldn't be restarted. The app shows it as a banner.
     var onNotice: ((SecurityAlert) -> Void)?
     /// Called with a notice that no longer applies: sound was heard after all, or
@@ -553,7 +553,7 @@ final class SessionRecorder: ObservableObject {
         callAudioProblem = nil
         isPaused = false
         clock = nil
-        let sealError = await finalizeRecordings()
+        let unfinished = await finalizeRecordings()
         let finished = active
         active = nil
         stagingSessionID = nil
@@ -562,17 +562,18 @@ final class SessionRecorder: ObservableObject {
         stagingCallURL = nil
         micURL = nil
         callURL = nil
-        state = sealError.map { .error($0) } ?? .idle
+        state = unfinished.map { .error($0.reason) } ?? .idle
         // The error state has no screen of its own, so tell the user here.
-        if sealError != nil { onNotice?(.recordingEncryptionDeferred) }
-        if let finished, sealError == nil, !isQuitting { onStopped?(finished) }
+        if let unfinished { onNotice?(unfinished.notice) }
+        if let finished, unfinished == nil, !isQuitting { onStopped?(finished) }
     }
 
     /// Finalizes recordings from staging to the session destination folder:
     /// sealed into place when encryption is on, moved when it's off. Runs off
     /// the main actor (chunked streaming, bounded memory). A recording that
-    /// can't be sealed stays staged for the launch sweep, and the error is surfaced.
-    private func finalizeRecordings() async -> String? {
+    /// can't be put in place stays staged for the launch sweep; returns why, and
+    /// the notice that says so.
+    private func finalizeRecordings() async -> (reason: String, notice: SecurityAlert)? {
         let protector = self.protector
         let pairs: [(stage: URL, dest: URL)] = [
             (stagingMicURL, micURL),
@@ -583,17 +584,17 @@ final class SessionRecorder: ObservableObject {
         }
         let stagingDir = self.currentStagingDir
 
-        return await Task.detached(priority: .utility) { () -> String? in
-            var sealErrorMessage: String? = nil
-            var kept = false
+        return await Task.detached(priority: .utility) { () -> (reason: String, notice: SecurityAlert)? in
+            var unfinished: (reason: String, notice: SecurityAlert)?
 
             for pair in pairs {
                 guard FileManager.default.fileExists(atPath: pair.stage.path) else { continue }
                 // The session's folder is gone: keep the take staged, where the next launch finds it, rather
                 // than put it in a new folder that isn't a session and that nothing lists.
                 guard FileManager.default.fileExists(atPath: pair.dest.deletingLastPathComponent().path) else {
-                    kept = true
-                    sealErrorMessage = "The recording was kept, but its session's folder couldn't be found. If it's still missing the next time Aletheia opens, the recording is listed in Settings under Set-aside recordings."
+                    unfinished = (
+                        reason: "The recording was kept, but its session's folder couldn't be found. If it's still missing the next time Aletheia opens, the recording is listed in Settings under Set-aside recordings.",
+                        notice: SecurityAlert.recordingNotInSession)
                     continue
                 }
                 do {
@@ -602,16 +603,23 @@ final class SessionRecorder: ObservableObject {
                 } catch {
                     // Never dropped, and never left as plaintext in the session folder:
                     // it stays in the private staging folder and the next launch seals it.
-                    kept = true
-                    sealErrorMessage = "The recording was kept but couldn't be encrypted yet (\(error.localizedDescription)). It's added to the session, encrypted, the next time Aletheia opens."
+                    if protector.requiresProtection {
+                        unfinished = (
+                            reason: "The recording was kept but couldn't be encrypted yet (\(error.localizedDescription)). It's added to the session, encrypted, the next time Aletheia opens.",
+                            notice: SecurityAlert.recordingEncryptionDeferred)
+                    } else {
+                        unfinished = (
+                            reason: "The recording was kept but couldn't be added to its session yet (\(error.localizedDescription)). It's added the next time Aletheia opens.",
+                            notice: SecurityAlert.recordingNotInSession)
+                    }
                 }
             }
 
-            if let stagingDir, !kept {
+            if let stagingDir, unfinished == nil {
                 try? FileManager.default.removeItem(at: stagingDir)
             }
 
-            return sealErrorMessage
+            return unfinished
         }.value
     }
 
