@@ -74,28 +74,36 @@ struct CallAudioWatch: Equatable {
     static let defaultGrace: TimeInterval = 90
     /// Meter position (0...1, see `AudioLevel`) that counts as sound.
     static let audibleLevel: Float = 0.02
+    /// Sound adding up to this is a call. Less may be a chime.
+    static let callLength: TimeInterval = 30
 
     let grace: TimeInterval
     private(set) var heardSound = false
+    /// Seconds of sound so far, pauses in the talk left out.
+    private(set) var heard: TimeInterval = 0
     private(set) var listened: TimeInterval = 0
 
     init(grace: TimeInterval = CallAudioWatch.defaultGrace) { self.grace = grace }
 
     /// True once `grace` seconds have been listened to with no sound at all.
     var isSilent: Bool { !heardSound && listened >= grace }
+    /// True once there has been enough sound to be a call.
+    var heardCall: Bool { heard >= Self.callLength }
 
     /// Feed the latest raw level every poll; `dt` is the time it covers.
     mutating func observe(level: Float, dt: TimeInterval) {
-        guard !heardSound, dt > 0 else { return }
+        guard dt > 0 else { return }
         if level.isFinite, level > Self.audibleLevel {
             heardSound = true
-        } else {
+            heard += dt
+        } else if !heardSound {
             listened += dt
         }
     }
 
     mutating func reset() {
         heardSound = false
+        heard = 0
         listened = 0
     }
 }
@@ -167,7 +175,8 @@ final class SessionRecorder: ObservableObject {
     /// Recordings in a row without call audio. The app gives it a saved count.
     var callAudioAbsence = CallAudioAbsence()
     /// Whether the current recording was at some point flagged as having no call
-    /// audio. Stays true if a sound follows: that may be a chime, not a call.
+    /// audio. Stays true if a sound follows: `CallAudioWatch.heardCall` says
+    /// whether that was a chime or a client who joined late.
     private var lackedCallAudio = false
     /// Called after a recording has been stopped and saved (not when sealing it
     /// failed), with the session it belonged to.
@@ -669,7 +678,7 @@ final class SessionRecorder: ObservableObject {
 
     /// A recording too short to tell counts for neither.
     private func noteWhetherItHadCallAudio() {
-        if lackedCallAudio {
+        if lackedCallAudio, !callWatch.heardCall {
             callAudioAbsence.note(hadCallAudio: false)
         } else if callWatch.heardSound {
             callAudioAbsence.note(hadCallAudio: true)

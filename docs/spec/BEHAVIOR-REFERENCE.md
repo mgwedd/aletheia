@@ -232,7 +232,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift` · `qa: NOTIFY-09`
 - **REC-096** Warnings about a recording never name the patient. Closing a strip leaves the line in the menu bar panel, and starting the next recording removes any that are left. The menu bar panel hides them while paused.
   `surface: ui` · `evidence: Sources/App/Services/SecurityAlerts.swift, Sources/App/Views/RecordingMenuBar.swift` · `qa: NOTIFY-09`
-- **REC-097** After five recordings in a row in which call audio didn't start or nothing was heard on it for the first 90 seconds, the "Call audio isn't being recorded" and "No call audio heard" notifications are no longer sent; the strip and the menu bar line still show. A recording that hears call audio in its first 90 seconds starts the count again. Shorter recordings with no call audio heard don't count. Only the count is stored, in the app's settings.
+- **REC-097** After five recordings in a row in which call audio didn't start or nothing was heard on it for the first 90 seconds, the "Call audio isn't being recorded" and "No call audio heard" notifications are no longer sent; the strip and the menu bar line still show. A recording that hears call audio in its first 90 seconds, or at least 30 seconds of it later on (a client who joins late), starts the count again. Shorter recordings with no call audio heard don't count. Only the count is stored, in the app's settings.
   `surface: background` · `evidence: Sources/App/Services/CallAudioAbsence.swift, Sources/App/Services/SessionRecorder.swift` · `qa: NOTIFY-10`
 
 ## Set-aside recordings (SAR)
