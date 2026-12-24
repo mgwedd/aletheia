@@ -307,6 +307,9 @@ enum OrphanAudioSweep {
             FileManager.default.fileExists(atPath: sessionDir.appendingPathComponent($0).path)
         }) else { return false }
         if recover(item, into: patient, session: session, store: store, protector: protector, overwrites: false) {
+            // As in the sweep: what was just added hasn't been transcribed, so a failed or
+            // cancelled run must not leave it to an earlier discard at the next launch.
+            clearDiscardPending(for: session.id, stagingRoot: stagingRoot)
             _ = try? audit?.record(.recordingRecovered, subjectID: session.id.uuidString, detail: "staged")
         }
         return stagedAudio(in: item).isEmpty

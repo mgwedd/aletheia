@@ -307,10 +307,9 @@ final class TranscribeSpec: AcceptanceCase {
 
         let result = try await desk.transcribe(session)
 
-        then(result).finishedOneSided(
-            saying: Copy.noSpeechInCallAudio, Copy.theRecordingWasKept, Copy.encryptionIsOffNotice)
+        then(result).finishedOneSided(saying: Copy.noSpeechInCallAudio, Copy.everyLineIsYou)
         then(result).savedATranscript()
-        then(result).keptTheRecording()
+        then(result).deletedTheRecording()
     }
 
     func test_TRANSCRIBE_24() async throws {

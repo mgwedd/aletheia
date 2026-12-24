@@ -100,8 +100,8 @@ Don't promise a client that a recording or transcript will be deleted on
 request. Under HIPAA a client can see and get a copy of their records and ask
 for corrections (amendments), and the law or your board may require you to
 keep records for a set time. By default Aletheia deletes the audio after it is
-transcribed, except when the transcript comes out blank or no speech is found
-in call audio that has sound (then the audio is kept so nothing is lost) or you have chosen to keep recordings; the transcript
+transcribed, except when the transcript comes out blank (then the audio is
+kept so nothing is lost) or you have chosen to keep recordings; the transcript
 is kept as part of the record.
 
 ## Not supported: 42 CFR Part 2
