@@ -144,10 +144,9 @@ extension When {
     func tryTheDataFolderAgain(diskConnected: Bool) -> FolderAfterTryAgain {
         let folder = app.root
         if diskConnected {
-            _ = app.settings.reconnectDataFolder(operations: .init(
+            _ = app.appModel.reconnectDataFolder(operations: .init(
                 resolveData: { _ in (url: folder, isStale: false) }, startAccessing: { _ in true },
                 makeBookmark: { _ in Data() }))
-            app.appModel.rebuildStore()
         } else {
             _ = app.appModel.reconnectDataFolder()
         }

@@ -83,6 +83,24 @@ final class DataFolderAvailabilityTests: XCTestCase {
         XCTAssertEqual(defaults.data(forKey: bookmarkKey), saved)
     }
 
+    /// The activity log in it is checked then, as it would have been at launch.
+    func testOpeningTheSavedFolderLaterStillChecksItsActivityLog() async throws {
+        let key = SymmetricKey(size: .bits256)
+        let log = AuditLog(root: root, keyProvider: { key })
+        try log.record(.appUnlocked)
+        try log.record(.appLocked)
+        try log.core?.executeRaw("DROP TRIGGER IF EXISTS audit_no_update;")
+        try log.core?.executeRaw("UPDATE audit_events SET detail = 'changed' WHERE seq = 2;")
+        defaults.set(saved, forKey: bookmarkKey)
+        let model = makeModel(AppSettings(defaults: defaults))
+        XCTAssertNil(model.audit, "no folder was open at launch")
+
+        XCTAssertTrue(model.reconnectDataFolder(operations: connected()))
+        let deadline = Date().addingTimeInterval(10)
+        while model.securityAlerts.isEmpty, Date() < deadline { try await Task.sleep(nanoseconds: 50_000_000) }
+        guard case .auditLogBroken? = model.securityAlerts.first else { return XCTFail("the log was not checked") }
+    }
+
     /// An encrypted folder whose disk went away: nobody in it stays listed once it
     /// locks, and nothing says that the keystore was lost.
     func testAFolderThatLocksWhileItsDiskIsAwayShowsNobody() throws {
