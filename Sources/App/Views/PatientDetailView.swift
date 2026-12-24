@@ -226,7 +226,8 @@ struct PatientDetailView: View {
         Binding(
             get: { selectedSessionID },
             set: { newValue in
-                guard let newValue else { return }
+                // The open session reported back is not a new pick: it keeps its target.
+                guard let newValue, newValue != selectedSessionID else { return }
                 sessionTarget = nil
                 requestSelection(newValue)
             }
