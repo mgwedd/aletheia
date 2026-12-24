@@ -20,7 +20,7 @@ struct SettingsView: View {
     @EnvironmentObject private var updateService: UpdateService
     @EnvironmentObject private var encryption: EncryptionManager
     @EnvironmentObject private var exports: ExportJobCenter
-    @StateObject private var whisperDownloader = WhisperModelDownloader()
+    @ObservedObject private var whisperDownloader = WhisperModelDownloader.shared
     @ObservedObject private var llamaDownloader = LlamaModelDownloader.shared
     @State private var healthChecks: [ToolHealthCheck] = []
     @State private var isCheckingHealth = false

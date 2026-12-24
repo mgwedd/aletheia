@@ -29,6 +29,7 @@ final class SettingsSpec: AcceptanceCase {
 
     func test_SETTINGS_05() async throws {
         then(try await when.downloadSpeechModel()).barFilled()
+        then(try await when.askForTheSpeechModelFromTwoScreens()).downloadedItOnce()
     }
 
     func test_SETTINGS_06() async throws {

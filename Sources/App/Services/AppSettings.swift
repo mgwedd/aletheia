@@ -756,9 +756,5 @@ final class AppSettings: ObservableObject {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
     }
 
-    var whisperModelPath: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Aletheia", isDirectory: true)
-            .appendingPathComponent(whisperModel.fileName)
-    }
+    var whisperModelPath: URL { WhisperModelFile.url(for: whisperModel) }
 }

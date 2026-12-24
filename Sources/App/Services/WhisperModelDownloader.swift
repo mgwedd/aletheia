@@ -15,7 +15,8 @@ enum ModelDownloadError: LocalizedError, Equatable {
         case .integrityCheckFailed:
             return "The downloaded model failed its integrity check and was discarded. Please try downloading it again."
         case .insufficientDiskSpace(let neededMB):
-            let formatted = String(format: "%.1f GB", Double(neededMB) / 1024.0)
+            // In GB as Finder counts them, rounded up so "at least" stays true.
+            let formatted = String(format: "%.1f GB", (Double(neededMB) / 100).rounded(.up) / 10)
             return "Not enough free disk space to download the model (at least \(formatted) required)."
         case .withdrawn:
             return "This model can no longer be downloaded. Choose another in Settings › AI and models."
@@ -29,19 +30,55 @@ enum ModelDownloadError: LocalizedError, Equatable {
 /// The transfer is made by the bundled network helper (the app has no network
 /// access); this class asks it for the model by `AssetID`, then the client
 /// verifies the pinned SHA-256 and swaps the file in.
+///
+/// One app-wide instance (`shared`), like `LlamaModelDownloader`, so Settings
+/// and the setup checklist see the same transfer: progress survives closing a
+/// window, and a second request joins the running download.
 final class WhisperModelDownloader: ObservableObject {
+    static let shared = WhisperModelDownloader()
+
     @Published var progress: Double = 0
     @Published var isDownloading = false
     @Published var lastError: String?
 
     private let helper: NetworkHelping
+    private let availableBytes: (URL) -> Int64?
+    /// The running `download`, so a second caller waits on it.
+    @MainActor private var inFlight: (destination: URL, task: Task<Void, Error>)?
 
-    init(helper: NetworkHelping = NetworkHelperClient.forModelDownloads) {
+    init(
+        helper: NetworkHelping = NetworkHelperClient.forModelDownloads,
+        availableBytes: @escaping (URL) -> Int64? = ModelDiskSpace.availableBytes(at:)
+    ) {
         self.helper = helper
+        self.availableBytes = availableBytes
+    }
+
+    /// Fetches a speech model, driving `@Published progress`. A call while the
+    /// same file is downloading waits for that download; a different file is refused.
+    @MainActor
+    func download(_ model: WhisperModel, to destinationURL: URL) async throws {
+        if let inFlight {
+            guard inFlight.destination == destinationURL else {
+                throw ModelDownloadError.downloadFailed("Another speech model is downloading. Try again when it finishes.")
+            }
+            return try await inFlight.task.value
+        }
+        let task = Task { @MainActor in
+            try await fetch(model, to: destinationURL)
+        }
+        inFlight = (destinationURL, task)
+        defer { inFlight = nil }
+        try await task.value
     }
 
     @MainActor
-    func download(_ model: WhisperModel, to destinationURL: URL) async throws {
+    private func fetch(_ model: WhisperModel, to destinationURL: URL) async throws {
+        // First, so an interrupted download doesn't take the room this one needs.
+        ModelFileInstaller.removeLeftovers(for: destinationURL)
+        try ModelDiskSpace.verify(
+            sizeMB: model.approximateSizeMB, at: destinationURL.deletingLastPathComponent(), availableBytes: availableBytes)
+
         isDownloading = true
         progress = 0
         lastError = nil
@@ -63,6 +100,13 @@ final class WhisperModelDownloader: ObservableObject {
 }
 
 enum WhisperModelFile {
+    /// On-disk location of a downloaded speech model.
+    static func url(for model: WhisperModel) -> URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Aletheia", isDirectory: true)
+            .appendingPathComponent(model.fileName)
+    }
+
     /// Puts `new` at `destination` without a window where neither model exists:
     /// an existing file is swapped atomically, so a failure leaves it untouched.
     static func replace(_ destination: URL, with new: URL) throws {

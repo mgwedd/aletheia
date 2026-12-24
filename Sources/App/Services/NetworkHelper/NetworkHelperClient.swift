@@ -66,7 +66,7 @@ struct NetworkHelperClient: NetworkHelping {
 
         // An empty file the helper streams into. It is opened write-only here,
         // so the helper can neither read it back nor reach any other file.
-        let staging = destination.appendingPathExtension("download")
+        let staging = ModelFileInstaller.stagingURL(for: destination)
         try? fm.removeItem(at: staging)
         guard fm.createFile(atPath: staging.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
             throw ModelDownloadError.noDestination

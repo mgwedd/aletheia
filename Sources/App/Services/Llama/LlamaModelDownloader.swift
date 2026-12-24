@@ -13,20 +13,22 @@ import Foundation
 final class LlamaModelDownloader: ObservableObject {
     static let shared = LlamaModelDownloader()
 
-    /// Extra free disk space required beyond the model's own size (512 MB).
-    static let diskSpaceHeadroomMB = 512
-
     @Published var progress: Double = 0
     @Published var isDownloading = false
     @Published var statusText = ""
     @Published var lastError: String?
 
     private let helper: NetworkHelping
+    private let availableBytes: (URL) -> Int64?
     /// The running `download`, so a second caller waits on it.
     @MainActor private var inFlight: (destination: URL, task: Task<Void, Error>)?
 
-    init(helper: NetworkHelping = NetworkHelperClient.forModelDownloads) {
+    init(
+        helper: NetworkHelping = NetworkHelperClient.forModelDownloads,
+        availableBytes: @escaping (URL) -> Int64? = ModelDiskSpace.availableBytes(at:)
+    ) {
         self.helper = helper
+        self.availableBytes = availableBytes
     }
 
     /// Fetches a built-in `LlamaModel`, driving `@Published progress`. A call
@@ -63,7 +65,9 @@ final class LlamaModelDownloader: ObservableObject {
     ) async throws {
         let directory = destinationURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try Self.verifyAvailableDiskSpace(for: asset, at: directory)
+        // First, so an interrupted download doesn't take the room this one needs.
+        ModelFileInstaller.removeLeftovers(for: destinationURL)
+        try ModelDiskSpace.verify(sizeMB: asset.approximateSizeMB, at: directory, availableBytes: availableBytes)
 
         isDownloading = true
         progress = 0
@@ -74,7 +78,6 @@ final class LlamaModelDownloader: ObservableObject {
             statusText = ""
         }
 
-        try? FileManager.default.removeItem(at: ModelFileInstaller.partialURL(for: destinationURL))
         guard let model = LlamaModel(rawValue: asset.id) else {
             throw ModelDownloadError.downloadFailed("That model isn't one Aletheia can download.")
         }
@@ -94,34 +97,6 @@ final class LlamaModelDownloader: ObservableObject {
         } catch {
             lastError = error.localizedDescription
             throw error
-        }
-    }
-
-    /// Free bytes on the volume holding `url`, or `nil` if the filesystem doesn't report it.
-    static func availableDiskBytes(at url: URL) -> Int64? {
-        if let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
-           let available = values.volumeAvailableCapacityForImportantUsage {
-            return available
-        }
-        if let attrs = try? FileManager.default.attributesOfFileSystem(forPath: url.path),
-           let free = attrs[.systemFreeSize] as? NSNumber {
-            return free.int64Value
-        }
-        return nil
-    }
-
-    /// Checks that the volume holding `directory` has enough free space for
-    /// `asset.approximateSizeMB` plus `diskSpaceHeadroomMB`.
-    static func verifyAvailableDiskSpace(
-        for asset: ModelAsset,
-        at directory: URL,
-        availableBytesProvider: (URL) -> Int64? = LlamaModelDownloader.availableDiskBytes(at:)
-    ) throws {
-        guard asset.approximateSizeMB > 0, let available = availableBytesProvider(directory) else { return }
-        let neededMB = asset.approximateSizeMB + diskSpaceHeadroomMB
-        let neededBytes = Int64(neededMB) * 1_048_576
-        if available < neededBytes {
-            throw ModelDownloadError.insufficientDiskSpace(neededMB: neededMB)
         }
     }
 }

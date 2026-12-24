@@ -299,7 +299,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift:425, Sources/App/Services/AppSettings.swift:6` · `qa: SETTINGS-05`
 - **TRN-002** When the selected speech model is not downloaded, Settings shows its approximate size and a Download button; when it is installed, a Re-download button is shown instead.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift:450` · `qa: SETTINGS-05`
-- **TRN-003** When the user presses Download for a speech model, a progress bar with a percentage is shown while it downloads, and it is fetched only through the sandboxed network helper.
+- **TRN-003** When the user presses Download for a speech model, a progress bar with a percentage is shown while it downloads, and it is fetched only through the sandboxed network helper. Settings and Setup show the same download: closing Settings doesn't stop it, asking for the same model again joins it, and a different speech model is refused with "Another speech model is downloading. Try again when it finishes."
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift:450, Sources/App/Services/WhisperModelDownloader.swift` · `qa: SETTINGS-05`
 - **TRN-004** When a downloaded speech model's file size does not match the expected size at the start of a transcription, no transcript is produced and the user is told "The speech-to-text model file is damaged or incomplete. Open Settings and download it again."
   `surface: ui` · `evidence: Sources/App/Services/WhisperTranscriber.swift:50-54, Sources/App/Services/WhisperModelDownloader.swift:73` · `qa: TRANSCRIBE-01`
@@ -1214,8 +1214,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/NetworkHelper/AssetCatalog.swift, Sources/NetworkHelper/HelperFetcher.swift, Sources/App/Services/NetworkHelper/NetworkHelperClient.swift` · `qa: BUILD-07`
 - **AIE-008** When a downloaded model's checksum does not match, the file is deleted and the download fails.
   `surface: invariant` · `evidence: Sources/App/Services/NetworkHelper/ModelFileInstaller.swift, Sources/App/Services/ModelDigest.swift` · `qa: BUILD-09`
-- **AIE-009** When a download is requested, it needs the model size plus 512 MB of free disk space and otherwise refuses with a message.
-  `surface: ui` · `evidence: Sources/App/Services/Llama/LlamaModelDownloader.swift` · `qa: SETTINGS-08`
+- **AIE-009** When a speech or AI model download is requested, anything an interrupted download of it left behind is removed first; then it needs the model size plus 512 MB of free disk space and otherwise refuses with a message.
+  `surface: ui` · `evidence: Sources/App/Services/NetworkHelper/ModelDiskSpace.swift, Sources/App/Services/Llama/LlamaModelDownloader.swift, Sources/App/Services/WhisperModelDownloader.swift` · `qa: SETTINGS-08`
 - **AIE-010** When a download is running, asking for the same model again joins it.
   `surface: background` · `evidence: Sources/App/Services/Llama/LlamaModelDownloader.swift` · `qa: SETTINGS-08`
 - **AIE-011** When a model downloads, the status reads "Downloading model… (N%)" and then "Verifying downloaded model…" before the model becomes usable.
@@ -1801,7 +1801,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/NetworkHelper/AssetCatalog.swift, Sources/App/Services/NetworkHelper/ModelFileInstaller.swift, Sources/App/Services/ModelDigest.swift` · `qa: BUILD-08`
 - **NET-011** When a downloaded model's checksum does not match, the partial file is deleted, any existing good model file is left untouched, and the user sees "The downloaded model failed its integrity check and was discarded. Please try downloading it again."
   `surface: background` · `evidence: Sources/App/Services/NetworkHelper/ModelFileInstaller.swift, Sources/App/Services/WhisperModelDownloader.swift` · `qa: BUILD-09`
-- **NET-012** When a model is downloading, the app creates a "<name>.download" file readable only by its owner and hands the helper a write-only handle to it; the file is moved to "<name>.partial", verified, and only then swapped into place.
+- **NET-012** When a model is downloading, the app creates a "<name>.download" file readable only by its owner and hands the helper a write-only handle to it; the file is moved to "<name>.partial", verified, and only then swapped into place. Files left by a run that ended mid-download are removed at the next launch (unless another copy of Aletheia is running), and when the model is removed.
   `surface: background` · `evidence: Sources/App/Services/NetworkHelper/NetworkHelperClient.swift, Sources/App/Services/NetworkHelper/ModelFileInstaller.swift` · `qa: BUILD-08`
 - **NET-013** When the user cancels a download, or the app quits or crashes mid-download, the helper cancels the running transfer.
   `surface: background` · `evidence: Sources/NetworkHelper/HelperTasks.swift, Sources/NetworkHelper/HelperService.swift` · `qa: BUILD-08`

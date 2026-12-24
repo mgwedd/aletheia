@@ -26,6 +26,19 @@ enum ModelFileInstaller {
         }
     }
 
+    /// The file the network helper streams into, before it is checked.
+    static func stagingURL(for destination: URL) -> URL {
+        destination.appendingPathExtension("download")
+    }
+
+    /// Removes whatever an interrupted download of `destination` left beside it.
+    /// Only while no download of that file is running.
+    static func removeLeftovers(for destination: URL) {
+        for url in [stagingURL(for: destination), partialURL(for: destination), legacyResumeDataURL(for: destination)] {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
     static func partialURL(for destination: URL) -> URL {
         destination.appendingPathExtension("partial")
     }

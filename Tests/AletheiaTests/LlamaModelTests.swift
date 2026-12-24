@@ -212,12 +212,14 @@ final class LlamaRuntimeTests: XCTestCase {
         let gemmaURL = dir.appendingPathComponent(LlamaModel.gemma4_e2b.fileName)
         try Data("weights".utf8).write(to: gemmaURL)
         try Data("resume".utf8).write(to: ModelFileInstaller.legacyResumeDataURL(for: gemmaURL))
+        try Data("half".utf8).write(to: ModelFileInstaller.stagingURL(for: gemmaURL))
 
         XCTAssertEqual(LlamaRuntime.unusedDownloadedModels(besides: .llama31_8b, in: dir), [.gemma4_e2b])
         XCTAssertTrue(LlamaRuntime.unusedDownloadedModels(besides: .gemma4_e2b, in: dir).isEmpty)
 
         try LlamaRuntime.removeModel(.gemma4_e2b, in: dir)
         XCTAssertFalse(FileManager.default.fileExists(atPath: gemmaURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ModelFileInstaller.stagingURL(for: gemmaURL).path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: ModelFileInstaller.legacyResumeDataURL(for: gemmaURL).path))
         XCTAssertTrue(LlamaRuntime.unusedDownloadedModels(besides: .llama31_8b, in: dir).isEmpty)
     }
@@ -259,25 +261,33 @@ final class LlamaInstallVerifiedTests: XCTestCase {
 
     func testDiskSpaceCheckRefusesWhenVolumeIsTooFull() throws {
         let dir = try tmpDir()
-        let asset = LlamaModel.gemma4_e2b.asset
-        let neededMB = asset.approximateSizeMB + LlamaModelDownloader.diskSpaceHeadroomMB
+        let sizeMB = LlamaModel.gemma4_e2b.approximateSizeMB
+        let neededMB = sizeMB + ModelDiskSpace.headroomMB
         XCTAssertThrowsError(
-            try LlamaModelDownloader.verifyAvailableDiskSpace(
-                for: asset,
-                at: dir,
-                availableBytesProvider: { _ in Int64(neededMB - 1) * 1_048_576 }
-            )
+            try ModelDiskSpace.verify(sizeMB: sizeMB, at: dir) { _ in Int64(neededMB) * 1_000_000 - 1 }
         ) { error in
             XCTAssertEqual(error as? ModelDownloadError, .insufficientDiskSpace(neededMB: neededMB))
         }
 
+        // MB of 10^6 bytes, like the model sizes: exactly what the message asks for is enough.
         XCTAssertNoThrow(
-            try LlamaModelDownloader.verifyAvailableDiskSpace(
-                for: asset,
-                at: dir,
-                availableBytesProvider: { _ in Int64(neededMB) * 1_048_576 }
-            )
+            try ModelDiskSpace.verify(sizeMB: sizeMB, at: dir) { _ in Int64(neededMB) * 1_000_000 }
         )
+    }
+
+    /// What an interrupted download left must not count against the next one.
+    @MainActor
+    func testLeftoverFromAnInterruptedDownloadIsRemovedBeforeTheSpaceCheck() async throws {
+        let dest = try tmpDir().appendingPathComponent("m.gguf")
+        let leftover = ModelFileInstaller.stagingURL(for: dest)
+        try Data("half".utf8).write(to: leftover)
+        let helper = CountingHelper()
+        let downloader = LlamaModelDownloader(helper: helper) { _ in
+            FileManager.default.fileExists(atPath: leftover.path) ? 0 : Int64.max
+        }
+        try await downloader.download(.medgemma15_4b, to: dest)
+        XCTAssertEqual(helper.downloads, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
     }
 
     func testStatusLabelShowsVerificationAt100Percent() {
@@ -287,18 +297,13 @@ final class LlamaInstallVerifiedTests: XCTestCase {
 
     func testDiskSpaceCheckAllowsUnknownVolumeCapacityAndFormatsError() throws {
         let dir = try tmpDir()
-        let asset = LlamaModel.llama31_8b.asset
         XCTAssertNoThrow(
-            try LlamaModelDownloader.verifyAvailableDiskSpace(
-                for: asset,
-                at: dir,
-                availableBytesProvider: { _ in nil }
-            )
+            try ModelDiskSpace.verify(sizeMB: LlamaModel.llama31_8b.approximateSizeMB, at: dir) { _ in nil }
         )
         let err = ModelDownloadError.insufficientDiskSpace(neededMB: 3353)
         XCTAssertEqual(
             err.errorDescription,
-            "Not enough free disk space to download the model (at least 3.3 GB required)."
+            "Not enough free disk space to download the model (at least 3.4 GB required)."
         )
     }
 }
