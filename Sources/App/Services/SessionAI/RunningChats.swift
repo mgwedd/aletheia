@@ -6,7 +6,8 @@ import Foundation
 /// next save would replace the first's.
 ///
 /// In memory only. A chat is let go the moment it has nothing under way, and
-/// all of them before the data folder locks or another one opens (`closeAll`).
+/// all of them before the data folder locks, another one opens or the app quits
+/// (`closeAll`).
 @MainActor
 final class RunningChats {
     private var sessions: [UUID: SessionChatModel] = [:]
@@ -34,8 +35,8 @@ final class RunningChats {
         }
     }
 
-    /// The data folder is about to lock or change: ends every run, with its
-    /// question saved while the folder can still be written.
+    /// The data folder is about to lock or change, or the app is quitting: ends
+    /// every run, with its question saved while the folder can still be written.
     func closeAll() {
         let sessionChats = Array(sessions.values)
         let patientChats = Array(patients.values)
@@ -44,4 +45,8 @@ final class RunningChats {
         for chat in sessionChats { chat.close() }
         for chat in patientChats { chat.close() }
     }
+}
+
+extension RunningChats: ShutdownJob {
+    func shutDown() async { closeAll() }
 }

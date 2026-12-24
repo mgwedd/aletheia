@@ -163,7 +163,8 @@ struct PatientChatView: View {
                     effortFeature: .patientChat,
                     depth: $chat.depth,
                     isSessionRecording: recorder.isRecording,
-                    returnedQuestion: $chat.returnedQuestion
+                    returnedQuestion: $chat.returnedQuestion,
+                    draftID: patient.id
                 )
             } else {
                 noChatSelected

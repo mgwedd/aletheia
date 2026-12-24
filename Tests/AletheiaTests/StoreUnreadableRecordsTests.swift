@@ -32,6 +32,32 @@ final class StoreUnreadableRecordsTests: XCTestCase {
         store.patientDir(for: patient).appendingPathComponent("patient.json")
     }
 
+    // MARK: - The data folder itself is gone
+
+    /// A disk disconnected while the app is open: its patients still have their sessions.
+    func testAFolderThatWentAwayIsNotAFolderWithoutSessions() throws {
+        let patient = try store.createPatient(name: "Test Patient")
+        let session = try store.createSession(for: patient)
+        let elsewhere = tempRoot.deletingLastPathComponent()
+            .appendingPathComponent(tempRoot.lastPathComponent + "-away", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: elsewhere) }
+        try FileManager.default.moveItem(at: tempRoot, to: elsewhere)
+
+        XCTAssertThrowsError(try store.sessionListing(for: patient)) {
+            XCTAssertEqual($0.localizedDescription, DataFolderUnavailable.whileOpen)
+        }
+        XCTAssertThrowsError(try store.patientListing()) {
+            XCTAssertEqual($0.localizedDescription, DataFolderUnavailable.whileOpen)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tempRoot.path), "no empty folder is made in its place")
+
+        try FileManager.default.moveItem(at: elsewhere, to: tempRoot)
+        XCTAssertEqual(try store.listSessions(for: patient).map(\.id), [session.id])
+        // A patient's own folder missing from a folder that is there is as before.
+        try FileManager.default.removeItem(at: store.patientDir(for: patient))
+        XCTAssertTrue(try store.listSessions(for: patient).isEmpty)
+    }
+
     // MARK: - session.json present but corrupt
 
     func testCorruptSessionJSONIsNotRewrittenAndYieldsTypedError() throws {

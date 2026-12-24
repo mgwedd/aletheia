@@ -363,9 +363,10 @@ final class AppModel: ObservableObject {
 
     /// Tries the saved data folder again, once its disk is connected. False while
     /// it still can't be reached.
-    func reconnectDataFolder() -> Bool {
-        guard settings.reconnectDataFolder() else { return false }
+    func reconnectDataFolder(operations: SecurityScopedBookmark.Operations = .system) -> Bool {
+        guard settings.reconnectDataFolder(operations: operations) else { return false }
         rebuildStore()
+        runLaunchIntegrityCheck()
         // As at launch: a key kept on this Mac opens the folder only behind the
         // app lock. Without it the folder asks for its passphrase.
         if settings.appLockEnabled { encryption.autoUnlockFromDevice() }
@@ -490,7 +491,8 @@ final class AppModel: ObservableObject {
         failedUnlocks.recordSuccess()
     }
 
-    /// Checks the activity log's chain once, in the background, at launch.
+    /// Checks the activity log's chain once, in the background: at launch, or when
+    /// a folder that couldn't be reached then is opened.
     private func runLaunchIntegrityCheck() {
         guard !didRunLaunchIntegrityCheck, let log = audit else { return }
         didRunLaunchIntegrityCheck = true
@@ -555,6 +557,11 @@ final class AppModel: ObservableObject {
             unreadableDatabaseRecords = commentStore?.unreadableEntries ?? []
             reindexSpotlight()
         } catch {
+            // A folder that locked shows no names, also when it can't be listed.
+            if store.isLocked {
+                patients = []
+                unreadablePatients = []
+            }
             errorMessage = error.localizedDescription
         }
     }

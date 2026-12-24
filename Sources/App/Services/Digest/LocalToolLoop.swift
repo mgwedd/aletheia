@@ -935,6 +935,9 @@ enum LocalToolLoop {
 enum LongSessionChat {
     static let headerReserve = 1_200
     static let digestShare = 2_500
+    /// Said with an answer whose session summary is `incomplete`.
+    static let unfinishedSummaryNotice =
+        "Part of this session's summary didn't finish, so something may be missing; check the transcript."
 
     static func stream(
         transcript: String,
@@ -953,6 +956,7 @@ enum LongSessionChat {
         loadDigest: @escaping () async -> SessionDigest?,
         saveDigest: @escaping (SessionDigest) throws -> Void,
         sectionCache: SectionCacheAccess? = nil,
+        onUnfinishedSummary: @escaping () -> Void = {},
         live: @escaping DigestBuilder.Live,
         coverage: @escaping (String?) -> Void
     ) -> AsyncThrowingStream<String, Error> {
@@ -1086,10 +1090,12 @@ enum LongSessionChat {
                             text += " and \(toolLookups) follow-up lookup\(toolLookups == 1 ? "" : "s")"
                         }
                         text += " · \(effort.displayName)."
+                        if digest.incomplete == true { text += " " + unfinishedSummaryNotice }
                         if let note = fields.coverageNote { text += " " + note }
                         return text
                     }
                     coverage(makeCoverageLabel(toolLookups: 0))
+                    if digest.incomplete == true { onUnfinishedSummary() }
 
                     var followUps = ""
                     if effort.maxToolCalls > 0 {

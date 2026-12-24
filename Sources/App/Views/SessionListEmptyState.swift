@@ -6,5 +6,6 @@ enum SessionListEmptyState {
     static let detail = "Start a session to record, transcribe, and summarize it."
     static let newSessionButton = "New session"
 
-    static func isShown(sessionCount: Int) -> Bool { sessionCount == 0 }
+    /// Not when the sessions couldn't be listed: the patient may well have some.
+    static func isShown(sessionCount: Int, listingFailed: Bool = false) -> Bool { sessionCount == 0 && !listingFailed }
 }

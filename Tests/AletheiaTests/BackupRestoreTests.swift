@@ -106,6 +106,37 @@ final class BackupRestoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("patients/abc/notes.json")), Data("notes one".utf8))
     }
 
+    /// The app may write in the folder the user picked, not in the one around it.
+    func testRestoreWritesNothingOutsideTheChosenFolder() throws {
+        let key = SymmetricKey(size: .bits256)
+        let archive = try makeArchive(root: try sampleFolder(), key: key)
+        let around = try dir("around")
+        let target = try dir("around/chosen")
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: around.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: around.path) }
+
+        try FolderBackupArchive.restore(archive: archive, to: target, using: key)
+        XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("Aletheia.sqlite")), Data("db snapshot".utf8))
+        let names = try FileManager.default.contentsOfDirectory(atPath: target.path)
+        XCTAssertFalse(names.contains { $0.hasPrefix(".aletheia-restore") }, "the staging folder is gone")
+        let mode = try FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions] as? Int
+        XCTAssertEqual(mode, 0o700)
+    }
+
+    /// A restore cut short leaves a hidden folder the user can't see, which must
+    /// not make the folder count as full for ever.
+    func testAFolderHoldingOnlyAnUnfinishedRestoreCanBeUsedAgain() throws {
+        let key = SymmetricKey(size: .bits256)
+        let archive = try makeArchive(root: try sampleFolder(), key: key)
+        let target = try dir("again")
+        let left = ".aletheia-restore-\(UUID().uuidString)"
+        try write("part of it", "\(left)/patients/abc/notes.json", in: target)
+
+        try FolderBackupArchive.restore(archive: archive, to: target, using: key)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.appendingPathComponent(left).path))
+        XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("patients/abc/notes.json")), Data("notes one".utf8))
+    }
+
     func testNonEmptyDestinationIsRefusedAndUntouched() throws {
         let root = try sampleFolder()
         let key = SymmetricKey(size: .bits256)
@@ -246,6 +277,26 @@ final class BackupRestoreTests: XCTestCase {
         try own.write(file: LocalEncryptedBackupService.keyFile(for: archive))
         try BackupRestore.restore(archive: archive, passphrase: passphrase, into: target, fallbackKeystoreRoot: nil)
         XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("Aletheia.sqlite")), Data("db snapshot".utf8))
+    }
+
+    /// Choosing a backup gives access to that file alone, so its key file is chosen too.
+    func testAChosenKeyFileOpensABackupWithNoneBesideIt() throws {
+        let root = try sampleFolder()
+        let recovery = RecoveryKey.generate()
+        let (keystore, dek) = try Keystore.create(passphrase: passphrase, recoveryKey: recovery, iterations: 100_000)
+        let archive = try dir("out").appendingPathComponent("a.aletheiabackup")
+        try FolderBackupArchive.create(folder: root, databaseSnapshot: try snapshot(), to: archive, using: dek)
+        let keyFile = try dir("elsewhere").appendingPathComponent("a.aletheiabackup.keystore.json")
+        try keystore.write(file: keyFile)
+
+        let target = base.appendingPathComponent("restored")
+        XCTAssertFalse(BackupRestore.findsKeyFile(for: archive))
+        try BackupRestore.restore(
+            archive: archive, keyFile: keyFile, passphrase: recovery, into: target, fallbackKeystoreRoot: nil)
+        XCTAssertEqual(try Data(contentsOf: target.appendingPathComponent("Aletheia.sqlite")), Data("db snapshot".utf8))
+
+        try keystore.write(file: LocalEncryptedBackupService.keyFile(for: archive))
+        XCTAssertTrue(BackupRestore.findsKeyFile(for: archive), "one that can be read isn't asked for")
     }
 
     func testMissingKeyFileAndRefusedFolder() throws {

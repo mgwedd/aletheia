@@ -23,6 +23,7 @@ enum AppLifecycle {
             recorder: recorder, transcribesAfterRecording: { settings.autoTranscribeAfterRecording }))
         coordinator.register(transcription)
         coordinator.register(integrations.digestScheduler)
+        coordinator.register(integrations.chats)
         coordinator.register(integrations.inferenceQueue)
         coordinator.register(exports)
         coordinator.register(EncryptionShutdownJob(encryption: appModel.encryption))

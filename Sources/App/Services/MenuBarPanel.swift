@@ -23,6 +23,14 @@ enum MenuBarPanel {
         static let stopAndSave = "Stop and save"
         static let noPatients = "Add a patient in the main window first."
         static let converting = "Your data folder is being encrypted or decrypted. You can record once that has finished."
+        static let folderNotOpen = "Your data folder isn't open. Open it in the main window first."
+
+        /// Why the panel has nobody to record. A folder that is locked or can't be
+        /// reached may well hold patients.
+        static func nobodyListed(folderIsOpen: Bool, isConverting: Bool = false) -> String {
+            if isConverting { return converting }
+            return folderIsOpen ? noPatients : folderNotOpen
+        }
     }
 
     enum State: Equatable {

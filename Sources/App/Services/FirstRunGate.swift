@@ -113,6 +113,16 @@ enum DataFolderUnavailable {
     static let moved = "If you moved the folder, choose it where it is now. Choosing a different folder opens that one instead and moves nothing."
     static let tryAgainButton = "Try Again"
     static let stillMissing = "The folder still can't be reached."
+    /// When it goes away while the app has it open: reopening starts over from the folder.
+    static let whileOpen = "\(title). It may be on a disk that was disconnected or locked. Connect the disk, then quit and reopen Aletheia."
+
+    /// What covers an encrypted folder whose keystore can't be found: the keystore
+    /// is lost only if the folder it belongs in is there.
+    static func keystoreCover(folderIsThere: Bool) -> (title: String, detail: String) {
+        guard folderIsThere else { return (title: title, detail: detail) }
+        return (title: "The encryption keystore is missing",
+                detail: EncryptionManager.ManagerError.keystoreMissing.localizedDescription)
+    }
 }
 
 /// What the Data folder step of setup says.

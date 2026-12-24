@@ -126,7 +126,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:444, Sources/App/Services/Crypto/FileProtector.swift:171` · `qa: ENCRYPT-05`
 - **REC-043** When a recording stops and encryption is off, the staged audio is moved into the session folder.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:444, Sources/App/Services/Crypto/FileProtector.swift:177` · `qa: BUILD-11`
-- **REC-044** When a recording cannot be encrypted on stop (for example the encrypted folder is locked), the audio stays in the private staging folder, never as plaintext in the session folder, and is added to the session, encrypted, the next time Aletheia opens.
+- **REC-044** When a recording cannot be encrypted on stop (for example the encrypted folder is locked), the audio stays in the private staging folder, never as plaintext in the session folder, and is added to the session, encrypted, the next time Aletheia opens. A strip in the main window says so. With encryption off, or when the session's folder can't be found, the strip says the recording couldn't be added to its session, and doesn't mention encryption.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:460, Sources/App/Services/OrphanAudioSweep.swift:45` · `qa: ENCRYPT-10`
 - **REC-045** When a recording could not be encrypted on stop, automatic transcription does not start for it.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:437` · `qa: ENCRYPT-10`
@@ -164,7 +164,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:44` · `qa: MENUBAR-09`
 - **REC-062** When the menu bar panel is open, nothing is recording and at least one patient exists, it shows "Not recording", a Patient picker, a Start recording button and the note "Records a new session. Make sure your client has consented first."
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:225` · `qa: MENUBAR-02`
-- **REC-063** When there are no patients, the menu bar panel says "Add a patient in the main window first." and offers no way to start a recording.
+- **REC-063** When there are no patients, the menu bar panel says "Add a patient in the main window first." and offers no way to start a recording. While the data folder is locked or can't be reached, it says that the folder isn't open instead.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:234` · `qa: MENUBAR-07`
 - **REC-064** When the disk is known to be unencrypted and the user presses Start recording in the menu bar panel, no session is created, nothing is recorded, and the panel shows "The disk holding your data folder isn't encrypted, so Aletheia can't add new patients, sessions or recordings yet." followed by how to turn on FileVault.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:281, Sources/App/Services/DiskEncryption.swift:47` · `qa: MENUBAR-08`
@@ -232,7 +232,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift` · `qa: NOTIFY-09`
 - **REC-096** Warnings about a recording never name the patient. Closing a strip leaves the line in the menu bar panel, and starting the next recording removes any that are left. The menu bar panel hides them while paused.
   `surface: ui` · `evidence: Sources/App/Services/SecurityAlerts.swift, Sources/App/Views/RecordingMenuBar.swift` · `qa: NOTIFY-09`
-- **REC-097** After five recordings in a row in which call audio didn't start or nothing was heard on it for the first 90 seconds, the "Call audio isn't being recorded" and "No call audio heard" notifications are no longer sent; the strip and the menu bar line still show. A recording that hears call audio in its first 90 seconds starts the count again. Shorter recordings with no call audio heard don't count. Only the count is stored, in the app's settings.
+- **REC-097** After five recordings in a row in which call audio didn't start or nothing was heard on it for the first 90 seconds, the "Call audio isn't being recorded" and "No call audio heard" notifications are no longer sent; the strip and the menu bar line still show. A recording that hears call audio in its first 90 seconds, or at least 30 seconds of it later on (a client who joins late), starts the count again. Shorter recordings with no call audio heard don't count. Only the count is stored, in the app's settings.
   `surface: background` · `evidence: Sources/App/Services/CallAudioAbsence.swift, Sources/App/Services/SessionRecorder.swift` · `qa: NOTIFY-10`
 
 ## Set-aside recordings (SAR)
@@ -568,7 +568,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/AppLock.swift` · `qa: LOCK-06`
 - **ENC-030** When the app is locked and later unlocked, a remembered key is loaded again only after the user has authenticated to the app.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/AppLock.swift` · `qa: ENCRYPT-06`
-- **ENC-031** When the encrypted folder's keystore file is missing, a screen titled "The encryption keystore is missing" offers "Use a different data folder…" and "Check again". A folder in which nothing is sealed opens normally, even if this Mac remembers it as encrypted.
+- **ENC-031** When the encrypted folder's keystore file is missing, a screen titled "The encryption keystore is missing" offers "Use a different data folder…" and "Check again". While the folder itself isn't there (its disk was disconnected), the screen says "Your data folder can't be reached" instead. In a folder that is locked, no patient stays listed. A folder in which nothing is sealed opens normally, even if this Mac remembers it as encrypted.
   `surface: ui` · `evidence: Sources/App/Views/RootView.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: ENCRYPT-06`
 - **ENC-032** When the user turns off encryption, a "Turn off encryption?" confirmation with "Turn Off and Decrypt" runs and files are decrypted before the key is removed.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
@@ -810,7 +810,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/BackupLayout.swift` · `qa: BACKUP-04`
 - **BAK-009** When Doctor warns that the data folder is kept out of Time Machine, its next step names the pane "Settings > Backups" and the toggle "Keep my data out of Time Machine & iCloud backups".
   `surface: ui` · `evidence: Sources/App/Services/Features/Doctor/DoctorRunner.swift` · `qa: BACKUP-02`
-- **BAK-010** When a backup archive is restored, it unlocks with Touch ID or the passphrase, or with the recovery key on a new Mac.
+- **BAK-010** When a backup archive is restored, it unlocks with Touch ID or the passphrase, or with the recovery key on a new Mac. When Aletheia can't read the key file beside the archive (choosing a file gives access to that file only), it asks for the key file too.
   `surface: ui` · `evidence: Sources/App/Services/Crypto/BackupService.swift, Sources/App/Services/Crypto/BackupCoordinator.swift` · `qa: BACKUP-09`
 - **BAK-011** When Back Up Now writes an archive, it saves a key file with the same name next to it, and the backup fails if that can't be saved; the archive opens with the passphrase or recovery key in use when it was made.
   `surface: background` · `evidence: Sources/App/Services/Crypto/BackupService.swift, Sources/App/Services/Crypto/BackupRestore.swift` · `qa: BACKUP-08`
@@ -963,7 +963,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift` · `qa: NOTE-20`
 - **NOT-082** While a note streams, its reader keeps the newest text in view; scrolling more than about two lines up from the end stops this until the reader is back within that distance, and each new note starts following again. When the note finishes, the open reader scrolls to its end.
   `surface: ui` · `evidence: Sources/App/Views/NoteFollow.swift, Sources/App/Views/NoteReaderView.swift` · `qa: NOTE-21`
-- **NOT-083** When a note finishes, an open Notes pane showing that session and format shows it, unless the note is being edited, and the main window shows a "<format> note ready" notice in its lower-right corner with the patient and session date, **Dismiss** and **Open Note**, which selects the patient, opens the session's Notes tab on that format and clears a search that is showing. The notice stays until dismissed, opened or replaced by the next note; VoiceOver hears its title only. The "Summary ready" notification is still posted as before.
+- **NOT-083** When a note finishes, an open Notes pane showing that session and format shows it, unless the note is being edited, and the main window shows a "<format> note ready" notice in its lower-right corner with the patient and session date, **Dismiss** and **Open Note**, which selects the patient, opens the session's Notes tab on that format and clears a search that is showing. The notice stays until dismissed, opened or replaced by the next note, or until its patient is deleted or another data folder is opened; VoiceOver hears its title only. The "Summary ready" notification is still posted as before.
   `surface: ui` · `evidence: Sources/App/Services/SessionAI/NoteReadyCenter.swift, Sources/App/Views/NoteReadyToast.swift, Sources/App/Views/RootView.swift` · `qa: NOTE-22`
 - **NOT-084** With "Write the summary after recording" on, once a recording's transcript is saved the session's note is written in the chosen format at the note effort, after the session's summary if it needs one and before other sessions' summaries, saved as an unsigned AI draft, and "Summary ready" is posted through `PatientLabel` (no name or initials unless names are opted in and the app is unlocked). A session that already has a note in that format, or a signed note, is skipped.
   `surface: background` · `evidence: Sources/App/Services/SessionAI/AutoNoteDrafter.swift, Sources/App/Services/Digest/DigestScheduler.swift, Sources/App/Services/TranscriptionCoordinator.swift` · `qa: NOTE-23`
@@ -1084,7 +1084,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift, Sources/App/Views/MarkdownMessageView.swift` · `qa: CHAT-02`
 - **CHT-007** When an answer is being written, the answer appears gradually, and a Stop button replaces Send.
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift:365, Sources/App/Services/StreamSmoother.swift` · `qa: CHAT-02`
-- **CHT-008** When the user stops an answer, the part already shown is kept and saved in the conversation.
+- **CHT-008** When the user stops an answer, the part already shown is kept and saved in the conversation. Stopped before its first word, only the question is.
   `surface: ui` · `evidence: Sources/App/Views/ChatStreamRunner.swift:19, Sources/App/Views/ChatStreamRunner.swift:259` · `qa: CHAT-04`
 - **CHT-009** When an answer streams, the conversation follows the newest text unless the reader has scrolled up, and sending a new question resumes following.
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift:519` · `qa: CHAT-04`
@@ -1128,11 +1128,11 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift, Sources/App/Views/PatientChatView.swift` · `qa: CHAT-11`
 - **CHT-029** When the source-citations feature is not registered, the raw answer is shown without dates or a Sources line.
   `surface: ui` · `evidence: Sources/App/Services/SourceCitationsFeatureModule.swift` · `qa: CHAT-11`
-- **CHT-030** When a patient answer finishes, it shows what was read, for example "Read: notes and comments from 22 sessions · transcript passages from 6 of 22 sessions (search: 14 mentions)", followed by the effort level.
+- **CHT-030** When a patient answer finishes, it shows what was read, for example "Read: notes and comments from 22 sessions · transcript passages from 6 of 22 sessions (search: 14 mentions)", followed by the effort level. Sessions it could not read in full are named by date, the newest three and then "and N more": those only search reached, those with no summary yet, those it could not read, and those whose summary didn't finish ("the summary of 1 session didn't finish, so something may be missing: Mar 5, 2026").
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:170-192, Sources/App/Views/PatientChatView.swift` · `qa: CHAT-12`
-- **CHT-031** When some sessions' transcripts could not be read, the what-was-read label says "N sessions could not be read, so answers may be incomplete".
+- **CHT-031** When some sessions' transcripts could not be read, the what-was-read label says "N sessions could not be read, so answers may be incomplete", then which sessions by date.
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:188` · `qa: CHAT-12`
-- **CHT-032** When a session chat answer finishes, no "Read:" line is shown under it; the effort bar says how much is read.
+- **CHT-032** When a session chat answer finishes, no "Read:" line is shown under it; the effort bar says how much is read. An answer that used a summary of the session that never finished says "Part of this session's summary didn't finish, so something may be missing; check the transcript."
   `surface: ui` · `evidence: Sources/App/Services/Digest/LocalToolLoop.swift:1071, Sources/App/Views/SessionDetailView.swift` · `qa: CHAT-03`
 - **CHT-033** When a search finds no match for a word the user asked about, the AI is told to say "no match found in the recorded sessions" rather than that the topic was never discussed; when the search itself could not run, it is told that no count was made and not to call anything undiscussed.
   `surface: ui` · `evidence: Sources/App/Services/Prompts+Search.swift:8-20` · `qa: CHAT-12`
@@ -1148,7 +1148,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/TherapistInput.swift` · `qa: NOTE-14`
 - **CHT-039** When the messages since the last summary pass a quarter of the model's room (6,144 characters on an 8K window, 12,288 on 16K, at most 24,000), the conversation is compacted before the next question is sent.
   `surface: background` · `evidence: Sources/App/Services/ChatMemory.swift, Sources/App/Views/ChatPaneView.swift` · `qa: CHAT-22`
-- **CHT-076** When the compaction a send started fails, is stopped, comes back empty or is cancelled while waiting, the question is not sent and goes back into the empty Ask box.
+- **CHT-076** When the compaction a send started fails, is stopped, comes back empty or is cancelled while waiting, the question is not sent and goes back into the empty Ask box. A question typed and not sent is held in memory when the box goes off screen (another tab, session or patient, the app lock on an encrypted folder) and is back in it when that Ask box is shown again. Quitting loses it.
   `surface: ui` · `evidence: Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift, Sources/App/Views/ChatPaneView.swift` · `qa: CHAT-23`
 - **CHT-077** In the patient chat window, the divider between the Chats list and the chat drags to resize the list (200 to 320 points, leaving the chat at least 360); dragged under its narrowest, the list gives way, then springs back when let go. The width is kept per window, and the grab area is 12 points wide, the same as every pane divider.
   `surface: ui` · `evidence: Sources/App/Views/PatientChatView.swift, Sources/App/Views/LeadingPaneSplit.swift, Sources/App/Views/PaneDividerGrip.swift` · `qa: CHAT-24`
@@ -1207,7 +1207,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:228` · `qa: CHAT-11`
 - **CHT-064** When a therapist-typed field was only excerpted for lack of room, the what-was-read label adds a note saying so.
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:192, Sources/App/Services/TherapistInput.swift` · `qa: CHAT-12`
-- **CHT-065** When a patient conversation leaves no room to read the sessions, the question fails with "This conversation leaves no room to read the sessions. Use Compact to shorten it, or start a new chat, and ask again."
+- **CHT-065** When a patient conversation leaves no room to read the sessions, the question fails with "This conversation leaves no room to read the sessions. Use Compact to shorten it, or start a new chat, and ask again." The question goes back into the empty box.
   `surface: ui` · `evidence: Sources/App/Services/ContextBudget.swift` · `qa: CHAT-13`
 - **CHT-066** When a therapist-typed field is under that limit but too big for the room, only the parts matching the question are sent, and the coverage label says they were excerpted.
   `surface: ui` · `evidence: Sources/App/Services/TherapistInput.swift` · `qa: CHAT-12`
@@ -1217,7 +1217,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/PatientChatWindow.swift:30-33` · `qa: CHAT-10`
 - **CHT-069** When the user copies a code block in an answer, its Copy button changes to "Copied"; other answer text has no Copy button.
   `surface: ui` · `evidence: Sources/App/Views/MarkdownMessageView.swift:240-300` · `qa: CHAT-15`
-- **CHT-070** When the app quits while an answer is being written, the unfinished answer is not saved, and the earlier conversation is kept.
+- **CHT-070** When the app quits while an answer is being written, the unfinished answer is not saved; the question and the earlier conversation are kept.
   `surface: invariant` · `evidence: Sources/App/Views/ChatStreamRunner.swift:253` · `qa: CHAT-06`
 - **CHT-072** When text containing line breaks is pasted into the chat box and sent, each run of line breaks in the sent question becomes a single space.
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift:35` · `qa: CHAT-02`
@@ -1650,7 +1650,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/Search/SearchIndexSweep.swift` · `qa: SEARCH-09`
 - **SRC-042** When the index file is damaged, from another version, or found corrupt while in use, it is thrown away and rebuilt from the transcripts.
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndex.swift, Sources/App/Services/AppModel.swift` · `qa: SEARCH-10`
-- **SRC-043** When the search index is stored, it lives in the data folder as its own file, holds an unencrypted copy of the searchable words (stemmed, with patient, session and date), is excluded from Time Machine and zeroes freed pages.
+- **SRC-043** When the search index is stored, it lives in the data folder as its own file, holds an unencrypted copy of the searchable words (stemmed, with patient, session and date), is excluded from Time Machine and zeroes freed pages. Words edited out of a record stop matching at once and leave the file when the index is next checked, at the latest the next launch.
   `surface: invariant` · `evidence: Sources/App/Services/Search/SearchIndex.swift, Sources/App/Services/BackupExclusion.swift` · `qa: BUILD-10`
 - **SRC-044** When the app locks, the index connection is closed but the file stays, and search returns nothing until unlock, with no fallback scan of the files.
   `surface: invariant` · `evidence: Sources/App/Services/AppLock.swift, Sources/App/Services/Search/SearchIndex.swift` · `qa: SEARCH-11`
@@ -1689,7 +1689,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: COMMENT-01`
 - **CMT-002** When the transcript has unsaved edits, is being composed on, or cannot be read, the Comment button does not appear.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: COMMENT-01`
-- **CMT-003** When the therapist presses ⌥⌘M or the Comment button, a composer card titled "Comment on selected text" opens under the passage showing the quoted text.
+- **CMT-003** When the therapist presses ⌥⌘M or the Comment button, a composer card titled "Comment on selected text" opens under the passage showing the quoted text. If it goes off screen by a route that cannot ask first (another patient, the app lock on an encrypted folder, another note format), the passage and the typed text are held in memory and come back, still unsaved, when the same text is shown again. Quitting loses them.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: COMMENT-02`
 - **CMT-004** When the composer is open, the time stamp of the passage's line is shown if one can be found, and the comment is pinned to the exact occurrence selected, even when the same words repeat.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/CommentStore.swift` · `qa: COMMENT-02`
@@ -2174,8 +2174,10 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/FirstRunGate.swift, Sources/App/Views/FirstRunView.swift` · `qa: SETUP-14`
 - **STP-031** On an Intel Mac the setup sheet has a Summaries step with a switch, off by default, "After recording, write the summary automatically", explaining that summaries take a while on this Mac and that a notification comes when one is ready. Apple silicon doesn't show the step.
   `surface: ui` · `evidence: Sources/App/Services/FirstRunGate.swift, Sources/App/Views/FirstRunView.swift` · `qa: SETUP-15`
-- **STP-032** When a data folder was chosen before but can't be reached at launch (its disk isn't connected or is still locked, or the folder was moved), a "Your data folder can't be reached" sheet covers the app in place of the setup sheet, with **Try Again**, which opens the folder once it is back, and **Choose another folder…**. The saved choice is kept until another folder is chosen, the standard location isn't offered, and Settings and the Data folder check say the folder can't be reached.
+- **STP-032** When a data folder was chosen before but can't be reached at launch (its disk isn't connected or is still locked, or the folder was moved), a "Your data folder can't be reached" sheet covers the app in place of the setup sheet, with **Try Again**, which opens the folder once it is back, and **Choose another folder…**. The saved choice is kept until another folder is chosen, the standard location isn't offered, and Settings, the Data folder check, Aletheia Doctor and the Shortcuts actions say the folder can't be reached.
   `surface: ui` · `evidence: Sources/App/Views/DataFolderUnavailableView.swift, Sources/App/Services/AppSettings.swift, Sources/App/Services/FirstRunGate.swift` · `qa: SETUP-16`
+- **STP-033** When the data folder goes away while it is open (its disk was disconnected or locked), listing patients or sessions says "Your data folder can't be reached" and to connect the disk and reopen Aletheia. The patients and sessions listed so far stay, "No Sessions Yet" isn't shown for a list that couldn't be read, and no empty folder is made in its place.
+  `surface: ui` · `evidence: Sources/App/Services/Store.swift, Sources/App/Views/PatientDetailView.swift, Sources/App/Services/FirstRunGate.swift` · `qa: SETUP-17`
 
 ## Settings (SET)
 

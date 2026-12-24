@@ -89,6 +89,9 @@ struct ChatPaneView: View {
     /// A question the model handed back unsent (its compaction failed); it
     /// goes back into the box, then is cleared.
     var returnedQuestion: Binding<String?>? = nil
+    /// The session or patient the questions are about: what is typed and not
+    /// sent is kept under it while the pane is off screen (`UnsentQuestions`).
+    var draftID: UUID? = nil
 
     @State private var draft: String = ""
     @State private var inputFocused = false
@@ -126,7 +129,13 @@ struct ChatPaneView: View {
         .selectablePatientText()
         // Esc from anywhere else in the pane; idle, it is left alone.
         .onExitCommand(perform: ChatComposerLayout.escapeStops(isSending: isSending, canStop: onStop != nil) ? { _ = escapeStops() } : nil)
-        .onAppear(perform: takeReturnedQuestion)
+        .onAppear {
+            takeReturnedQuestion()
+            takeKeptDraft()
+        }
+        .onDisappear {
+            if let draftID { UnsentQuestions.stash(draft, for: draftID) }
+        }
         .onChange(of: returnedQuestion?.wrappedValue) { _, _ in takeReturnedQuestion() }
     }
 
@@ -138,6 +147,15 @@ struct ChatPaneView: View {
         // that update too sends layout into a loop.
         DispatchQueue.main.async {
             if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = question }
+        }
+    }
+
+    /// What was typed when this pane last went off screen, back in the box.
+    private func takeKeptDraft() {
+        guard let draftID, let kept = UnsentQuestions.take(for: draftID) else { return }
+        // On the next turn, as a returned question is.
+        DispatchQueue.main.async {
+            if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft = kept }
         }
     }
 

@@ -161,6 +161,7 @@ final class SessionNotificationsTests: XCTestCase {
 
     func testAlertsOnlyTheMainWindowShowsPostNothing() {
         XCTAssertNil(SessionNotifications.recordingProblem(.recordingEncryptionDeferred))
+        XCTAssertNil(SessionNotifications.recordingProblem(.recordingNotInSession))
         XCTAssertNil(SessionNotifications.recordingProblem(.auditLogBroken(entry: 1)))
         XCTAssertNil(SessionNotifications.recordingProblem(.lowDiskSpace))
     }

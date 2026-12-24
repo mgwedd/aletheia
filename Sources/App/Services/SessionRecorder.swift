@@ -74,28 +74,36 @@ struct CallAudioWatch: Equatable {
     static let defaultGrace: TimeInterval = 90
     /// Meter position (0...1, see `AudioLevel`) that counts as sound.
     static let audibleLevel: Float = 0.02
+    /// Sound adding up to this is a call. Less may be a chime.
+    static let callLength: TimeInterval = 30
 
     let grace: TimeInterval
     private(set) var heardSound = false
+    /// Seconds of sound so far, pauses in the talk left out.
+    private(set) var heard: TimeInterval = 0
     private(set) var listened: TimeInterval = 0
 
     init(grace: TimeInterval = CallAudioWatch.defaultGrace) { self.grace = grace }
 
     /// True once `grace` seconds have been listened to with no sound at all.
     var isSilent: Bool { !heardSound && listened >= grace }
+    /// True once there has been enough sound to be a call.
+    var heardCall: Bool { heard >= Self.callLength }
 
     /// Feed the latest raw level every poll; `dt` is the time it covers.
     mutating func observe(level: Float, dt: TimeInterval) {
-        guard !heardSound, dt > 0 else { return }
+        guard dt > 0 else { return }
         if level.isFinite, level > Self.audibleLevel {
             heardSound = true
-        } else {
+            heard += dt
+        } else if !heardSound {
             listened += dt
         }
     }
 
     mutating func reset() {
         heardSound = false
+        heard = 0
         listened = 0
     }
 }
@@ -167,7 +175,8 @@ final class SessionRecorder: ObservableObject {
     /// Recordings in a row without call audio. The app gives it a saved count.
     var callAudioAbsence = CallAudioAbsence()
     /// Whether the current recording was at some point flagged as having no call
-    /// audio. Stays true if a sound follows: that may be a chime, not a call.
+    /// audio. Stays true if a sound follows: `CallAudioWatch.heardCall` says
+    /// whether that was a chime or a client who joined late.
     private var lackedCallAudio = false
     /// Called after a recording has been stopped and saved (not when sealing it
     /// failed), with the session it belonged to.
@@ -176,7 +185,7 @@ final class SessionRecorder: ObservableObject {
     /// whatever screen (if any) is showing.
     var onLongRunning: ((ActiveRecording) -> Void)?
     /// Called when something the user must be told about happens outside the
-    /// recording screen: a finished recording that couldn't be encrypted yet, or a
+    /// recording screen: a finished recording that couldn't be put in its session yet, or a
     /// microphone that couldn't be restarted. The app shows it as a banner.
     var onNotice: ((SecurityAlert) -> Void)?
     /// Called with a notice that no longer applies: sound was heard after all, or
@@ -548,7 +557,7 @@ final class SessionRecorder: ObservableObject {
         callAudioProblem = nil
         isPaused = false
         clock = nil
-        let sealError = await finalizeRecordings()
+        let unfinished = await finalizeRecordings()
         let finished = active
         active = nil
         stagingSessionID = nil
@@ -557,17 +566,18 @@ final class SessionRecorder: ObservableObject {
         stagingCallURL = nil
         micURL = nil
         callURL = nil
-        state = sealError.map { .error($0) } ?? .idle
+        state = unfinished.map { .error($0.reason) } ?? .idle
         // The error state has no screen of its own, so tell the user here.
-        if sealError != nil { onNotice?(.recordingEncryptionDeferred) }
-        if let finished, sealError == nil, !isQuitting { onStopped?(finished) }
+        if let unfinished { onNotice?(unfinished.notice) }
+        if let finished, unfinished == nil, !isQuitting { onStopped?(finished) }
     }
 
     /// Finalizes recordings from staging to the session destination folder:
     /// sealed into place when encryption is on, moved when it's off. Runs off
     /// the main actor (chunked streaming, bounded memory). A recording that
-    /// can't be sealed stays staged for the launch sweep, and the error is surfaced.
-    private func finalizeRecordings() async -> String? {
+    /// can't be put in place stays staged for the launch sweep; returns why, and
+    /// the notice that says so.
+    private func finalizeRecordings() async -> (reason: String, notice: SecurityAlert)? {
         let protector = self.protector
         let pairs: [(stage: URL, dest: URL)] = [
             (stagingMicURL, micURL),
@@ -578,17 +588,17 @@ final class SessionRecorder: ObservableObject {
         }
         let stagingDir = self.currentStagingDir
 
-        return await Task.detached(priority: .utility) { () -> String? in
-            var sealErrorMessage: String? = nil
-            var kept = false
+        return await Task.detached(priority: .utility) { () -> (reason: String, notice: SecurityAlert)? in
+            var unfinished: (reason: String, notice: SecurityAlert)?
 
             for pair in pairs {
                 guard FileManager.default.fileExists(atPath: pair.stage.path) else { continue }
                 // The session's folder is gone: keep the take staged, where the next launch finds it, rather
                 // than put it in a new folder that isn't a session and that nothing lists.
                 guard FileManager.default.fileExists(atPath: pair.dest.deletingLastPathComponent().path) else {
-                    kept = true
-                    sealErrorMessage = "The recording was kept, but its session's folder couldn't be found. If it's still missing the next time Aletheia opens, the recording is listed in Settings under Set-aside recordings."
+                    unfinished = (
+                        reason: "The recording was kept, but its session's folder couldn't be found. If it's still missing the next time Aletheia opens, the recording is listed in Settings under Set-aside recordings.",
+                        notice: SecurityAlert.recordingNotInSession)
                     continue
                 }
                 do {
@@ -597,16 +607,23 @@ final class SessionRecorder: ObservableObject {
                 } catch {
                     // Never dropped, and never left as plaintext in the session folder:
                     // it stays in the private staging folder and the next launch seals it.
-                    kept = true
-                    sealErrorMessage = "The recording was kept but couldn't be encrypted yet (\(error.localizedDescription)). It's added to the session, encrypted, the next time Aletheia opens."
+                    if protector.requiresProtection {
+                        unfinished = (
+                            reason: "The recording was kept but couldn't be encrypted yet (\(error.localizedDescription)). It's added to the session, encrypted, the next time Aletheia opens.",
+                            notice: SecurityAlert.recordingEncryptionDeferred)
+                    } else {
+                        unfinished = (
+                            reason: "The recording was kept but couldn't be added to its session yet (\(error.localizedDescription)). It's added the next time Aletheia opens.",
+                            notice: SecurityAlert.recordingNotInSession)
+                    }
                 }
             }
 
-            if let stagingDir, !kept {
+            if let stagingDir, unfinished == nil {
                 try? FileManager.default.removeItem(at: stagingDir)
             }
 
-            return sealErrorMessage
+            return unfinished
         }.value
     }
 
@@ -673,7 +690,7 @@ final class SessionRecorder: ObservableObject {
 
     /// A recording too short to tell counts for neither.
     private func noteWhetherItHadCallAudio() {
-        if lackedCallAudio {
+        if lackedCallAudio, !callWatch.heardCall {
             callAudioAbsence.note(hadCallAudio: false)
         } else if callWatch.heardSound {
             callAudioAbsence.note(hadCallAudio: true)

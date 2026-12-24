@@ -35,8 +35,8 @@ import SQLite3
 ///            stored, common ones too, so any word can be searched for.
 ///   word     every distinct stored word, to expand fuzzy and sound-alike terms
 ///            (fts5vocab would have to walk every posting list to list them).
-///            Words of edited text stay (they just match nothing) until a
-///            deletion has the file rewritten (`compactIfNeeded`).
+///            Words of edited text stay (they just match nothing) until the
+///            next sweep has the file rewritten (`compactIfNeeded`).
 ///
 /// Thread-safe: every database use holds `lock`, and tokenizing happens outside
 /// it, so a search can run while another thread is indexing.
@@ -45,7 +45,7 @@ final class SearchIndex {
     private static let schemaVersion: Int32 = 4
     private static let lineBits: Int64 = 24
     /// The file's `application_id` while nothing deleted is left in it. Any other value (0 in a file from before
-    /// this was tracked, and after a patient is removed) means `compactIfNeeded` has work to do.
+    /// this was tracked, after a patient is removed and after a session's text is replaced) means `compactIfNeeded` has work to do.
     private static let compactedMark: Int32 = 1
     /// Rows `matchLive` reads between asking whether to go on.
     static let checkEvery = 1024
@@ -356,6 +356,8 @@ final class SearchIndex {
                 if !keep.contains(id) { self.pendingDelete.append(id) }
             }
         }
+        // The text this replaces leaves the file at the next sweep.
+        if !pendingDelete.isEmpty { exec(db, "PRAGMA application_id = 0") }
         removeDocs(db)
         if let stamp {
             run(db, "INSERT OR REPLACE INTO session(id, patient, stamp) VALUES(?1, ?2, ?3)",
