@@ -16,6 +16,7 @@ extension Copy {
     static let downloadModel = "Download Model"
     static let copied = "Copied"
     static let bullet = "•"
+    static let saveNoteEdits = "Save your note edits?"
     /// What a check sends back when it copies the session instead of correcting the note.
     static let echoedTranscript = "<transcript>\n[15:44] You: Trust, yes.\n[15:50] Jane: It has been hard.\n</transcript>"
     static let echoedLine = "[15:44]"

@@ -485,6 +485,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/SpeakerLeakageFilter.swift, Sources/App/Services/WhisperTranscriber.swift` · `qa: TRANSCRIBE-21`
 - **TRN-100** While a session is being transcribed or is waiting to be, its transcript cannot be edited.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: TRANSCRIBE-25`
+- **TRN-101** When Save is pressed on transcript edits after a note in the session was signed, an alert says why they can't be saved and the edits stay.
+  `surface: ui` · `evidence: Sources/App/Services/TranscriptEditBar.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-32`
 
 ## Encryption at rest (ENC)
 
@@ -823,7 +825,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-10`
 - **NOT-025** Edit opens a formatted editor for the note with a banner "Editing the <format> note. Regenerating asks before replacing your edits.", the format picker is locked and Regenerate is disabled while editing.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/RichNoteEditor.swift` · `qa: NOTE-10`
-- **NOT-026** In the note editor, the Save button is enabled only when the edited text is non-blank and differs from what is saved (ignoring line-ending and surrounding whitespace differences); Cancel leaves the saved note untouched.
+- **NOT-026** In the note editor, the Save button (⌘S) is enabled only when the edited text is non-blank and differs from what is saved (ignoring line-ending and surrounding whitespace differences); Cancel leaves the saved note untouched.
   `surface: ui` · `evidence: Sources/App/Services/NoteEditing.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-10`
 - **NOT-027** The note editor shows headings, bold, italic and lists as formatted text (not raw "##" or "**"), with a toolbar and the shortcuts ⌘B bold, ⌘I italic, ⇧⌘7 bulleted list, ⇧⌘9 numbered list, ⇧⌘B body, ⇧⌘H heading, ⇧⌘J subheading, active only while typing in the editor.
   `surface: ui` · `evidence: Sources/App/Views/RichNoteEditor.swift, Sources/App/Services/ShortcutCatalog.swift` · `qa: NOTE-11`
@@ -935,6 +937,10 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Prompts.swift` · `qa: NOTE-26`
 - **NOT-088** A Summary longer than its depth's ceiling (`AnswerDepth.summaryWordCeiling`: 150, 300 or 600 words) keeps its leading whole sentences within the ceiling, then every later sentence with a risk phrase; nothing is cut mid-sentence and the first sentence always stays. The trim applies to every snapshot as the note writes and to the saved note. Sectioned notes are not trimmed. A small model told the target still wrote about the same length at every depth.
   `surface: background` · `evidence: Sources/App/Services/Digest/SummaryLength.swift, Sources/App/Services/Digest/LongSessionNote.swift` · `qa: NOTE-27`
+- **NOT-095** When a note being edited goes off screen by a route that cannot ask (another patient, the app lock on an encrypted folder, a change of format from Settings or Open Note), its unsaved edits are held in memory per session and format and come back in the editor, still unsaved, when that note is shown again. Quitting loses them.
+  `surface: ui` · `evidence: Sources/App/Views/UnsavedTranscriptGuard.swift, Sources/App/Services/SessionAI/SessionNoteModel.swift` · `qa: NOTE-31`
+- **NOT-096** When Sign note… is pressed while the transcript has unsaved edits, "Save your transcript edits first?" offers Save, Discard Edits and Cancel, and nothing is signed.
+  `surface: ui` · `evidence: Sources/App/Services/SessionAI/SessionNoteModel.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-32`
 
 ## Digests (DIG)
 
@@ -1429,7 +1435,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Views/PatientDetailView.swift` · `qa: SESSION-03`
 - **SES-011** When the therapist clicks the empty space of the session list, the open session stays open.
   `surface: ui` · `evidence: Sources/App/Views/PatientDetailView.swift` · `qa: SESSION-02`
-- **SES-012** When the open session has unsaved transcript edits and another session is chosen, a "Save your transcript edits?" prompt ("This session's transcript has changes you haven't saved.") offers Save, Discard Edits or Cancel before switching.
+- **SES-012** When the open session has unsaved transcript edits, note edits or a typed comment and another session is chosen, a prompt that names what is unsaved ("Save your transcript edits?", "Save your note edits?", "Save your comment?", or "Save your edits?" for more than one) offers Save, Discard Edits or Cancel before switching.
   `surface: ui` · `evidence: Sources/App/Views/PatientDetailView.swift, Sources/App/Views/UnsavedTranscriptGuard.swift` · `qa: TRANSCRIBE-11`
 - **SES-013** When a session disappears from the listing, the selection is cleared instead of pointing at a missing session.
   `surface: invariant` · `evidence: Sources/App/Views/PatientDetailView.swift` · `qa: SESSION-03`
