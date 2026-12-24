@@ -1026,6 +1026,10 @@ struct SettingsView: View {
     /// Asks for a folder, then checks it before writing anything.
     private func chooseExportAllFolder() {
         guard appModel.store != nil, !exports.isRunning else { return }
+        if let refusal = UnsavedTranscriptGuard.ofOpenSession?.unsavedEdits.exportRefusal {
+            errorMessage = refusal
+            return
+        }
         guard let folder = FileSaver.chooseFolder(
             prompt: "Export Here",
             message: "Choose where to put a folder with all your records. Pick an encrypted disk that doesn't sync to the cloud."

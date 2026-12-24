@@ -27,6 +27,14 @@ struct UnsavedEdits: OptionSet {
         if contains(.comment) { parts.append("a comment") }
         return "This session has changes you haven't saved: \(parts.joined(separator: " and "))."
     }
+
+    /// Why an export can't start while these are unsaved, or nil when it can. Exports
+    /// are made from what is saved, so the file would differ from the screen. Comments
+    /// are in no export of the record, so one being written doesn't matter.
+    var exportRefusal: String? {
+        guard contains(.transcript) || contains(.note) else { return nil }
+        return "The open session has edits you haven't saved, so nothing was exported. Save or discard them, then export again."
+    }
 }
 
 /// Lets the session list ask the open session whether it holds edits to the
@@ -43,6 +51,9 @@ final class UnsavedTranscriptGuard: ObservableObject {
     private var editsCheck: () -> UnsavedEdits = { [] }
     private var saveAction: () -> Bool = { true }
     private var discardAction: () -> Void = {}
+    /// The one attached to the open session, for Settings, which exports every
+    /// record from its own sheet.
+    private(set) static weak var ofOpenSession: UnsavedTranscriptGuard?
 
     /// What the open session has that was not saved.
     var unsavedEdits: UnsavedEdits { editsCheck() }
@@ -61,6 +72,7 @@ final class UnsavedTranscriptGuard: ObservableObject {
         editsCheck = edits
         saveAction = save
         discardAction = discard
+        Self.ofOpenSession = self
     }
 
     /// Lets go of `owner`'s session. When one session replaces another, the new
@@ -72,6 +84,7 @@ final class UnsavedTranscriptGuard: ObservableObject {
         editsCheck = { [] }
         saveAction = { true }
         discardAction = {}
+        if Self.ofOpenSession === self { Self.ofOpenSession = nil }
     }
 
     /// Saves the open session's edits. True if there was nothing to save or the

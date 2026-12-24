@@ -247,6 +247,7 @@ Before you start: two patients with transcripts, notes and comments, one session
 - **EXPORT-12** Pick a folder on a disk that isn't encrypted → a "This disk isn't encrypted" warning appears and nothing has been written to the folder.
 - **EXPORT-13** Click **Export psychotherapy notes…** for a patient with no psychotherapy notes or private comments → "No psychotherapy notes to export" appears before any confirmation or save panel, and nothing is written.
 - **EXPORT-14** Export all records when one saved note can't be read → the export finishes, the toast says 1 item couldn't be read, and the patient's "Read me.txt" names the session and the note, and says what an export never includes.
+- **EXPORT-15** Change a session's transcript or note without saving, then export the session, the patient's records or all records → a message says to save or discard the edits first, and nothing is exported.
 
 ## 12. Lock and privacy shield (LOCK)
 Before you start: a Mac that can authenticate with Touch ID or a password.

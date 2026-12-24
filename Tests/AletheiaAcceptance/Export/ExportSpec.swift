@@ -190,4 +190,16 @@ final class ExportSpec: AcceptanceCase {
         then(patientFolder).readMeNames(unreadable: "DAP note")
         then(try when.openSessionFolder(in: patientFolder)).holds([Copy.exportTranscript, "Note - SOAP.txt"])
     }
+
+    func test_EXPORT_15() async throws {
+        let jane = try await given.patient(named: "Jane Doe")
+        let session = try given.exportSession(for: jane, transcript: "Therapist: hello")
+        let edited = given.unsavedTranscriptEdit("Therapist: hello again", in: session)
+
+        then(when.askToExportWhileEditing(edited)).saysToSaveTheEditsFirst()
+
+        try when.saveTranscriptEdit(edited)
+        then(when.askToExportWhileEditing(edited)).goesAhead()
+        then(try await when.exportWholeSession(session, as: .markdown)).opensWith(["hello again"])
+    }
 }

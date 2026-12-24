@@ -857,6 +857,10 @@ struct SessionDetailView: View {
 
     private func exportSession(as format: ExportFormat) {
         guard appModel.store != nil else { return }
+        if let refusal = unsavedEdits.exportRefusal {
+            exportResult = .failed(refusal)
+            return
+        }
         ExportConfirmation(
             patientName: patient.name, noun: "session (note and transcript)", count: 1, fileType: format.title,
             scope: .session

@@ -1856,6 +1856,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/PatientArchive.swift, Sources/App/Services/PsychotherapyExport.swift, Sources/App/Views/ExportStatusToast.swift` · `qa: EXPORT-14`
 - **EXP-051** When an all-records export has finished, it removes from the chosen folder what an interrupted one left there: only folders with the app's own "Aletheia records YYYY-MM-DD (incomplete) <id>" name, or the hidden ".partial-<id>" name earlier versions used.
   `surface: background` · `evidence: Sources/App/Services/AllRecordsExport.swift` · `qa: EXPORT-02`
+- **EXP-052** When the open session has unsaved edits to its transcript or progress note, exporting that session, the patient's records or all records is refused before anything is asked or written: "The open session has edits you haven't saved, so nothing was exported. Save or discard them, then export again." A comment being written doesn't stop an export, since comments are in none of these.
+  `surface: ui` · `evidence: Sources/App/Views/UnsavedTranscriptGuard.swift, Sources/App/Views/SessionDetailView.swift, Sources/App/Views/PatientDetailView.swift, Sources/App/Views/SettingsView.swift` · `qa: EXPORT-15`
 
 ## Network, privacy invariants & helper (NET)
 

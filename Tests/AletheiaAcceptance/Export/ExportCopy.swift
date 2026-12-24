@@ -8,5 +8,6 @@ extension Copy {
     static let exportUnreadableItem = "1 item couldn't be read"
     static let exportUnreadableHeading = "Couldn't be read, so not included:"
     static let exportLeftOutOnPurpose = "Not included: clinical history, medications, AI conversations"
+    static let exportHasUnsavedEdits = "Save or discard them, then export again."
     static let nothingToExportPsychotherapy = "No psychotherapy notes to export"
 }

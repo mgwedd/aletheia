@@ -489,6 +489,10 @@ struct PatientDetailView: View {
 
     private func exportRecords() {
         guard appModel.store != nil, !exports.isRunning else { return }
+        if let refusal = editGuard.unsavedEdits.exportRefusal {
+            errorMessage = refusal
+            return
+        }
         pendingExport = ExportConfirmation(
             patientName: patient.name, noun: "session", count: sessions.count, fileType: "zip", scope: .patientWide
         ) { saveRecords() }
