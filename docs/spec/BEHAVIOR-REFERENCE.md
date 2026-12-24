@@ -1556,7 +1556,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Search/SessionSearch.swift, README.md:97-102` · `qa: CHAT-12`
 - **SRC-034** When an index exists, the sidebar and home search read original text only for the results they show, so cost stays about the same for 10 sessions as for 1,000.
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/Search/GlobalSearchEngine.swift` · `qa: SEARCH-10`
-- **SRC-035** When the index is missing or cannot be read, the sidebar and home search fall back to scanning every file with plain substring matching (no stems or date words) and no "incomplete" line, stopping early if the query is superseded.
+- **SRC-035** When the index is missing or cannot be read (but not while a lock holds it shut), the sidebar and home search fall back to scanning every file with plain substring matching (no stems or date words) and no "incomplete" line, stopping early if the query is superseded.
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/TextSearch.swift` · `qa: SEARCH-10`
 - **SRC-036** When the index is still being checked or built, or a transcript has changed since it was indexed, a line above the results says "Checking the search index; results may be incomplete." or "Indexing N sessions; results may be incomplete." ("Indexing 1 session" for one).
   `surface: ui` · `evidence: Sources/App/Services/Search/GlobalSearch.swift, Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-09`
