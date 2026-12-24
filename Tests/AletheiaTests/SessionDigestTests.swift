@@ -339,6 +339,23 @@ final class DigestStoreTests: XCTestCase {
         XCTAssertNil(store.digest(for: patient, session: session, model: "m"))
     }
 
+    /// Version 2 changed only how a transcript with one speaker label is read.
+    func testAnEarlierDigestStandsOnlyForATranscriptWithCallAudio() throws {
+        let store = Store(root: root)
+        for (text, stands) in [
+            ("[00:01] You: hello\n[00:04] Call audio: hi", true),
+            ("[00:01] You: hello\n[00:04] Call audio (overlapping): hi", true),
+            ("[00:01] You: hello\n[00:04] You: hi, the call audio was off", false),
+        ] {
+            let (patient, session) = try makeSession(store, transcript: text)
+            let earlier = digest(for: text, promptVersion: 1)
+            try store.saveDigest(earlier, for: patient, session: session)
+            XCTAssertEqual(store.digest(for: patient, session: session, model: "m") != nil, stands, text)
+            XCTAssertEqual(earlier.isCurrent(transcript: text, model: "m"), stands, text)
+        }
+        XCTAssertFalse(Prompts.digestIsCurrent(version: 3, transcript: "[00:04] Call audio: hi"), "written by a newer app")
+    }
+
     /// A digest calls the client by first name, so a new first name makes it
     /// stale; a new last name doesn't, and one that doesn't say (saved before
     /// the name was kept) is still read.

@@ -1481,7 +1481,7 @@ final class Store {
         decoder.dateDecodingStrategy = .iso8601
         guard let digest = try? decoder.decode(SessionDigest.self, from: data),
               digest.version == SessionDigest.currentVersion,
-              digest.promptVersion == Prompts.digestVersion,
+              Prompts.digestIsCurrent(version: digest.promptVersion, transcript: actualTranscript),
               digest.transcriptFingerprint == NoteFreshness.fingerprint(of: actualTranscript),
               !digest.namesClientDifferently(from: patient.name) else { return nil }
         if let model, digest.model != model { return nil }

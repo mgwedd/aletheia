@@ -423,7 +423,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/TranscriptionProgress.swift:150-166, Sources/App/Views/SessionDetailView.swift:476-486` · `qa: TRANSCRIBE-03`
 - **TRN-058** When the transcript is read aloud by VoiceOver, the call speaker is announced by the patient's first name and overlap marks are not read.
   `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift:179-190` · `qa: TRANSCRIBE-07`
-- **TRN-059** When a transcript is sent to the AI assistant, speakers are given as short codes and the assistant is told to write only "You" and the patient's first name.
+- **TRN-059** When a transcript is sent to the AI assistant, speakers are given as short codes and the assistant is told to write only "You" and the patient's first name. It is also told that with only the microphone, as in a session held in person, both people may be under "You": to tell from the words who is speaking, and to say so when it can't.
   `surface: background` · `evidence: Sources/App/Services/TranscriptCompactor.swift, Sources/App/Services/Prompts.swift:92-112` · `qa: NOTE-14`
 - **TRN-060** When a transcript is prepared for the assistant, the standalone filler words um, uh, erm and hmm are dropped.
   `surface: background` · `evidence: Sources/App/Services/TranscriptCompactor.swift:107-150` · `qa: NOTE-14`
@@ -1010,7 +1010,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/Digest/DigestBuilder.swift` · `qa: DIGEST-02`
 - **DIG-007** A failed build shows "Couldn't build the digest: …" with a Retry button on the Transcript tab; Retry clears the failure and queues the session first.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/Digest/DigestScheduler.swift` · `qa: DIGEST-05`
-- **DIG-008** A stored summary counts as current only if its file version, instruction version, model and the transcript's fingerprint all match and it calls the client by their present first name (one saved before the name was kept is taken as it is); any change means it is rebuilt. Saved section summaries are not reused under a new first name either.
+- **DIG-008** A stored summary counts as current only if its file version, instruction version, model and the transcript's fingerprint all match and it calls the client by their present first name (one saved before the name was kept is taken as it is); any change means it is rebuilt. Instruction version 2 changed only how a transcript with nothing but "You" lines is read, so a version 1 summary of a transcript with call audio still counts. Saved section summaries are not reused under a new first name either.
   `surface: invariant` · `evidence: Sources/App/Services/Digest/SessionDigest.swift, Sources/App/Services/Digest/DigestBuilder.swift` · `qa: DIGEST-04`
 - **DIG-009** Editing a transcript makes its summary stale and the app prepares a new one; unchanged sections are reused from saved section summaries.
   `surface: background` · `evidence: Sources/App/Services/Digest/DigestBuilder.swift, Sources/App/Services/Digest/DigestScheduler.swift` · `qa: DIGEST-04`

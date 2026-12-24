@@ -3,7 +3,15 @@ import Foundation
 extension Prompts {
     /// Bump when the digest prompts change meaningfully: stored digests carry it,
     /// and a different value marks them stale so they are rebuilt.
-    static let digestVersion = 1
+    /// 2: the client's words in a transcript with only "You" lines.
+    static let digestVersion = 2
+
+    /// Whether a digest of `transcript` written at `version` still stands. Version
+    /// 2 changed how a transcript with only one speaker label is read, so a digest
+    /// from version 1 of one that has call audio is as good as a new one.
+    static func digestIsCurrent(version: Int, transcript: String) -> Bool {
+        version == digestVersion || (version == 1 && transcript.contains("] Call audio"))
+    }
 
     /// Compact notes on one stretch of a session, tied to its time range.
     static func sectionDigest(text: String, anchor: String, clientName: String = "") -> String {

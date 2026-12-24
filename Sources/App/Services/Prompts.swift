@@ -122,6 +122,8 @@ enum Prompts {
     /// The transcript guide, telling the model what to call each speaker in
     /// anything it writes: the microphone speaker is "You" (the therapist), the
     /// call-audio speaker is the patient's first name ("the client" if unknown).
+    /// A session held in person has only the microphone, so its "You" lines hold
+    /// both people and can't all be the therapist's.
     /// The letter codes are shorthand for reading only and must never be written.
     static func legend(clientName: String) -> String {
         let first = clientFirstName(clientName)
@@ -135,16 +137,16 @@ enum Prompts {
         on, not from voice analysis. "Y" (You) is the microphone, normally the \
         therapist. "C" (Call audio) is normally \
         the client, \(client). In a session recorded with the microphone only, both people \
-        may appear as "Y". A "~" after the letter ("Y~", "C~") means \
-        "(overlapping)": both tracks had speech at the same time, so the two \
-        people spoke over each other. "(repeated ×N)" after a sentence means the same \
+        may appear as "Y": tell from the words who is speaking, and say so when you \
+        can't. A "~" after the letter ("Y~", "C~") means "(overlapping)": the two \
+        people spoke at the same time. "(repeated ×N)" after a sentence means the same \
         sentence was repeated N times in a row (often a transcription loop, but it \
         can be the speaker repeating it). Filler sounds such as "um" and "uh" were left out. Line order \
         is approximate to within a few seconds.
         Naming speakers: Y and C are reading shorthand only. Never write "Y", \
-        "C", "Y:" or "C:" in your answer. Refer to the Y speaker as "You" (the \
-        therapist reading this) and to the C speaker as \(clientQuoted). Never \
-        call the client "Y" or "C".
+        "C", "Y:" or "C:" in your answer. Refer to the therapist, normally Y, \
+        as "You" (they are reading this) and to the client, normally C, as \
+        \(clientQuoted).
         """
     }
 

@@ -27,6 +27,17 @@ final class SpeakerNamesTests: XCTestCase {
         XCTAssertTrue(legend.contains("\"You\""))
     }
 
+    /// With one microphone both people are "Y", so "You" is the therapist, not every "Y".
+    func testLegendDoesNotGiveEveryMicrophoneLineToTheTherapist() {
+        for (name, who) in [("Jane Doe", "\"Jane\""), ("", "the client")] {
+            let legend = Prompts.legend(clientName: name)
+            XCTAssertTrue(legend.contains("both people may appear as \"Y\": tell from the words who is speaking, and say so when you can't."))
+            XCTAssertTrue(legend.contains("Refer to the therapist, normally Y, as \"You\""))
+            XCTAssertTrue(legend.contains("to the client, normally C, as \(who)."))
+            XCTAssertFalse(legend.contains("Y speaker"))
+        }
+    }
+
     func testLegendFallsBackToTheClient() {
         XCTAssertTrue(Prompts.legend(clientName: "  ").contains("the client"))
         XCTAssertEqual(Prompts.legend(clientName: ""), Prompts.transcriptLegend)
