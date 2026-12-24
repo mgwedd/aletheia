@@ -689,6 +689,22 @@ final class Store {
         return PatientSessionMeta(count: count, newestDate: newestDate)
     }
 
+    /// Which sessions a patient's folder holds, by when something in it was last
+    /// added, removed or renamed. Two equal stamps mean the same session folders.
+    struct SessionFoldersStamp: Equatable {
+        let path: String
+        let changed: Date
+    }
+
+    /// nil when that can't be told: no folder, or one changed in the last two
+    /// seconds, which is as finely as some disks tell the time.
+    func sessionFoldersStamp(for patient: Patient, now: Date = Date()) -> SessionFoldersStamp? {
+        let path = patientDir(for: patient).path
+        guard let changed = (try? fileManager.attributesOfItem(atPath: path))?[.modificationDate] as? Date,
+              now.timeIntervalSince(changed) > 2 else { return nil }
+        return SessionFoldersStamp(path: path, changed: changed)
+    }
+
     /// Healthy sessions only, newest first. A session whose `session.json` is
     /// present but unreadable is left out of this list but recorded in
     /// `unreadableEntries` (use `sessionListing(for:)` to get both together).

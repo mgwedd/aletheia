@@ -76,6 +76,14 @@ final class AppModel: ObservableObject {
     /// encryption is locked it rejects access, including writes.
     let encryption: EncryptionManager
     private let spotlightIndexer: SpotlightIndexing
+    /// Each patient's Spotlight entries as last built, with what they were built
+    /// from: the session folders and the label. Emptied when Spotlight is off or locked.
+    private var spotlightEntries: [UUID: BuiltSpotlightEntries] = [:]
+    private struct BuiltSpotlightEntries {
+        let folders: Store.SessionFoldersStamp
+        let label: PatientLabel
+        let entries: [SpotlightEntry]
+    }
     /// The feature modules this build ships, composed once at launch from the
     /// full catalog. See `FeatureRegistry`.
     let featureRegistry: FeatureRegistry
@@ -567,16 +575,32 @@ final class AppModel: ObservableObject {
             return
         }
         guard settings.spotlightIndexingEnabled, !SystemSurfaceAccess.isLocked else {
+            spotlightEntries = [:]
             spotlightIndexer.clear()
             return
         }
         guard let store else { return }
-        let patients = self.patients
+        // Runs each time the patient list is read, on the main thread: only the
+        // patients whose sessions or name changed have their sessions read again.
+        var built: [UUID: BuiltSpotlightEntries] = [:]
         var entries: [SpotlightEntry] = []
         for patient in patients {
-            let sessions = (try? store.listSessions(for: patient)) ?? []
-            entries += SpotlightItemBuilder.entries(for: patient, sessions: sessions)
+            let folders = store.sessionFoldersStamp(for: patient)
+            let label = PatientLabel(patient)
+            if let folders, let known = spotlightEntries[patient.id], known.folders == folders, known.label == label {
+                built[patient.id] = known
+                entries += known.entries
+                continue
+            }
+            let listing = try? store.sessionListing(for: patient)
+            let own = SpotlightItemBuilder.entries(for: patient, sessions: listing?.sessions ?? [])
+            // A session that couldn't be read may be readable next time, in the same folder.
+            if let folders, let listing, listing.unreadable.isEmpty {
+                built[patient.id] = BuiltSpotlightEntries(folders: folders, label: label, entries: own)
+            }
+            entries += own
         }
+        spotlightEntries = built
         spotlightIndexer.replaceIndex(with: entries)
     }
 
