@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import XCTest
 @testable import Aletheia
@@ -72,6 +73,25 @@ final class LockStateTests: XCTestCase {
         XCTAssertTrue(m.requiresAppLock)
         m.forgetOnDevice()
         XCTAssertFalse(m.requiresAppLock)
+    }
+
+    /// The idle clock starts when the key is kept, not at the next change in Settings or the next launch.
+    @MainActor
+    func testKeepingTheKeyStartsTheIdleClockEvenWithThePreferenceOff() async throws {
+        let settings = AppSettings(defaults: defaults())
+        settings.appLockEnabled = false
+        settings.idleAutoLockMinutes = 5
+        let m = manager(defaults: defaults())
+        try m.enable(passphrase: "test-passphrase-1", iterations: iterations)
+        let lock = AppLock(
+            settings: settings, canAuthenticate: { true }, lockRequired: { m.requiresAppLock },
+            lockRequirementChanges: m.objectWillChange.eraseToAnyPublisher())
+        XCTAssertFalse(lock.isWatchingForIdle, "nothing asks for the lock yet")
+
+        try m.rememberOnDevice()
+        let deadline = Date().addingTimeInterval(5)
+        while !lock.isWatchingForIdle, Date() < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(lock.isWatchingForIdle)
     }
 
     func testLaunchSourceDecidesTheLockBeforeTheKeyComesOffTheKeychain() throws {
