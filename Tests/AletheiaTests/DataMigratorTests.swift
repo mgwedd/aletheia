@@ -570,6 +570,17 @@ final class DataMigratorTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: transcript), before)
     }
 
+    /// A crash while a file was being written leaves its text under a hidden name.
+    func testEnableSealsWhatACrashLeftHalfWritten() throws {
+        let (patient, session, _) = try seedPlaintextFolder()
+        let left = Store(root: root).sessionDir(for: patient, session: session)
+            .appendingPathComponent(".transcript.txt.\(UUID().uuidString).tmp")
+        try Data("hello trans".utf8).write(to: left)
+        XCTAssertTrue(DataMigrator.migrate(root: root, from: .passthrough, to: keyed).isComplete)
+        XCTAssertTrue(ChunkedCipher.isEnvelope(fileAt: left))
+        XCTAssertFalse(DataMigrator.holdsPlaintext(root: root))
+    }
+
     // MARK: older plaintext database copies
 
     func testEnableRemovesOlderPlaintextSnapshots() throws {

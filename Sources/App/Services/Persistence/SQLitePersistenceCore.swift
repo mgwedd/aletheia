@@ -423,6 +423,30 @@ final class SQLitePersistenceCore: PersistenceCore {
         return exec("VACUUM INTO '\(escaped)';")
     }
 
+    /// Whether any record in the database copy at `url` has a payload that `matches`.
+    /// The copy is opened for reading only, whatever its schema version, and isn't
+    /// changed. An empty payload holds nothing and is passed over. Throws a
+    /// `DatabaseOpenFailure` when the copy can't be read to the end.
+    static func anyPayload(inCopyAt url: URL, where matches: (Data) -> Bool) throws -> Bool {
+        var handle: OpaquePointer?
+        let openCode = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil)
+        defer { if let handle { sqlite3_close(handle) } }
+        guard openCode == SQLITE_OK else { throw DatabaseOpenFailure(sqliteCode: openCode) }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT payload FROM records;", -1, &stmt, nil) == SQLITE_OK else {
+            throw DatabaseOpenFailure(sqliteCode: sqlite3_extended_errcode(handle))
+        }
+        defer { sqlite3_finalize(stmt) }
+        var code = sqlite3_step(stmt)
+        while code == SQLITE_ROW {
+            if let bytes = sqlite3_column_blob(stmt, 0),
+               matches(Data(bytes: bytes, count: Int(sqlite3_column_bytes(stmt, 0)))) { return true }
+            code = sqlite3_step(stmt)
+        }
+        guard code == SQLITE_DONE else { throw DatabaseOpenFailure(sqliteCode: sqlite3_extended_errcode(handle)) }
+        return false
+    }
+
     // MARK: - Row / query helpers
 
     /// The rows `sql` finds, and why it stopped early if it did.

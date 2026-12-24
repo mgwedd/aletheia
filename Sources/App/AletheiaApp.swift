@@ -111,6 +111,7 @@ struct AletheiaApp: App {
         #else
         let encryption = EncryptionManager(dataRootProvider: { settings.dataRootURL }, autoUnlockAtLaunch: false)
         #endif
+        encryption.isAnotherCopyRunning = { LeftoverDownloads.anotherCopyIsRunning }
         _encryption = StateObject(wrappedValue: encryption)
         let appLock = AppLock(
             settings: settings,

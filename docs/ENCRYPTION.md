@@ -126,7 +126,8 @@ recovery key once, and runs `DataMigrator` to seal the folder's existing PHI; tu
 everything back to plain files first and only then removes the keystore, so a
 failure never leaves data unreadable. Before converting anything it checks that
 every item opens, and before removing the keystore it looks through the folder for
-anything still sealed; it is refused while a recording, transcription, export or backup runs. A disable
+anything still sealed; it is refused while a recording, transcription, export or backup runs, or while a second
+copy of the app is open, which would hold a key of its own. A disable
 that fails, or is cut short, leaves the folder encrypted: what had been decrypted is
 sealed again at once, or at the next unlock. Afterwards a database snapshot that
 opens without the key is added to `.backups/snapshots/`; the older ones stay sealed

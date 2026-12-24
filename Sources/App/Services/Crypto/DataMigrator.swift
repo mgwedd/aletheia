@@ -48,6 +48,9 @@ enum DataMigrator {
         var isComplete: Bool { failures.isEmpty && !wasStopped }
     }
 
+    /// Why the snapshot taken before a conversion was taken, as its file name has it.
+    private static let preImageReason = "pre-encryption-change"
+
     @discardableResult
     static func migrate(
         root: URL, from: FileProtector, to: FileProtector, monitor: ConversionMonitor? = nil
@@ -55,7 +58,8 @@ enum DataMigrator {
         let fm = FileManager.default
         var result = Result()
 
-        let found = items(root: root, failures: &result.failures)
+        // What a crash left half written is readable too, so it is sealed with the rest.
+        let found = items(root: root, includingUnfinishedWrites: to.requiresProtection, failures: &result.failures)
         var tally = Tally(found, monitor: monitor)
         for item in found {
             if monitor?.isStopped == true {
@@ -77,7 +81,7 @@ enum DataMigrator {
         let dbURL = CommentStore.databaseURL(root: root)
         if fm.fileExists(atPath: dbURL.path) {
             if let store = CommentStore(root: root, protector: from) {
-                let preImage = DatabaseSnapshotManager(root: root).makeSnapshot(of: store, reason: "pre-encryption-change")
+                let preImage = DatabaseSnapshotManager(root: root).makeSnapshot(of: store, reason: preImageReason)
                 if store.reencrypt(to: to) {
                     result.converted += 1
                     // A pre-image is sealed under `from`, so when *enabling*
@@ -106,12 +110,30 @@ enum DataMigrator {
     /// values in it are plaintext and it would sit beside the keystore for good.
     /// Only the `.sqlite` copies go; the JSON bundles are resealed above.
     private static func removeOlderPlaintextDatabaseCopies(root: URL) {
+        for url in databaseCopies(root: root) { try? FileManager.default.removeItem(at: url) }
+    }
+
+    private static func databaseCopies(root: URL) -> [URL] {
         let fm = FileManager.default
         BackupLayout.adoptLegacy(dataRoot: root, fileManager: fm)
-        for kind in [BackupLayout.Kind.snapshots, .migrations] {
+        return [BackupLayout.Kind.snapshots, .migrations].flatMap { kind -> [URL] in
             let dir = BackupLayout.directory(kind, dataRoot: root)
             let entries = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-            for url in entries where url.pathExtension == "sqlite" { try? fm.removeItem(at: url) }
+            return entries.filter { $0.pathExtension == "sqlite" }
+        }
+    }
+
+    /// The copies that turning encryption on would have removed, had it not been cut
+    /// short: those with a readable record in them, and a pre-image it was still
+    /// writing. Copies made while encryption was on are sealed and aren't among them.
+    static func readableDatabaseCopies(root: URL) -> [URL] {
+        databaseCopies(root: root).filter { url -> Bool in
+            do {
+                return try SQLitePersistenceCore.anyPayload(inCopyAt: url) { !RecordPayloadCodec.isSealed($0) }
+            } catch {
+                return (error as? DatabaseOpenFailure)?.kind == .corrupt
+                    && url.lastPathComponent.hasSuffix("-\(preImageReason).sqlite")
+            }
         }
     }
 
@@ -215,8 +237,17 @@ enum DataMigrator {
         }
         let dbURL = CommentStore.databaseURL(root: root)
         if FileManager.default.fileExists(atPath: dbURL.path) {
-            let sealed = CommentStore(root: root, protector: protector)?.sealPlaintextRecords() ?? false
-            if !sealed { result.failures.append(dbURL.lastPathComponent) }
+            let store = CommentStore(root: root, protector: protector)
+            if store?.sealPlaintextRecords() != true {
+                result.failures.append(dbURL.lastPathComponent)
+            } else if store?.everyRecordOpens == true {
+                // Not before: a readable copy may be the only one of a damaged record.
+                for copy in readableDatabaseCopies(root: root) {
+                    do { try FileManager.default.removeItem(at: copy) } catch {
+                        result.failures.append(label(copy, in: root))
+                    }
+                }
+            }
         }
         return result
     }

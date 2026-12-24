@@ -344,6 +344,7 @@ final class EncryptionConversionTests: XCTestCase {
             "?? PatientDeletionPolicy.refusal(",
             "locked: (appLock?.isLocked ?? true) || (encryption?.isConverting ?? false)",
             "(exports?.isRunning ?? false) || (appModel?.isBackingUp ?? false)",
+            "encryption.isAnotherCopyRunning = { LeftoverDownloads.anotherCopyIsRunning }",
         ] {
             XCTAssertTrue(app.contains(needle), "missing \(needle)")
         }
@@ -469,6 +470,120 @@ final class EncryptionConversionTests: XCTestCase {
                 try assertEverything(sealed: true, what)
             }
         }
+    }
+
+    /// Written with the key the lock took away, and in place only after the unlock.
+    func testAnUnlockWaitsForAWriteThatBeganBeforeTheLock() async throws {
+        try await turnOn()
+        let transcript = sessionDir.appendingPathComponent("transcript.txt")
+        let sealed = try manager.protector.seal(Data("hello transcript".utf8))
+        let held = WriteUnderWay(through: manager.protector) { try SecureFS.write(sealed, to: transcript) }
+        manager.lock()
+        try SecureFS.write(Data("an older transcript".utf8), to: transcript)
+        try SecureFS.write(Data("converting\n".utf8), to: root.appendingPathComponent(EncryptionManager.markerFileName))
+        try manager.unlock(passphrase: Self.passphrase)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(manager.isConverting, "it waits for the write")
+        XCTAssertEqual(try Data(contentsOf: transcript), Data("an older transcript".utf8), "and has converted nothing yet")
+        held.release()
+        try await untilConverted()
+        try assertEverything(sealed: true)
+    }
+
+    /// A turn-on that is cut short leaves the copies of the readable database it would have removed.
+    func testTheNextUnlockRemovesTheReadableCopiesATurnOnLeft() async throws {
+        let marker = root.appendingPathComponent(EncryptionManager.markerFileName)
+        let snapshots = DatabaseSnapshotManager(root: root)
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        let readable = try XCTUnwrap(snapshots.makeSnapshot(
+            of: try XCTUnwrap(appModel.commentStore), reason: "manual", at: day))
+        let halfWritten = snapshots.directory.appendingPathComponent("20231116-000000-pre-encryption-change.sqlite")
+        try Data(repeating: 0x41, count: 8192).write(to: halfWritten)
+        let (keystore, key) = try Keystore.create(passphrase: Self.passphrase, iterations: 100_000)
+        try keystore.write(to: root)
+        try SecureFS.write(Data("converting\n".utf8), to: marker)
+        let result = DataMigrator.migrate(
+            root: root, from: .passthrough, to: FileProtector(key: key), monitor: StopAfter.monitor(reports: 1))
+        XCTAssertTrue(result.wasStopped)
+        XCTAssertEqual(snapshots.snapshots().count, 2, "still there")
+
+        relaunch()
+        try manager.unlock(passphrase: Self.passphrase)
+        try await untilConverted()
+        XCTAssertEqual(snapshots.snapshots(), [])
+        XCTAssertEqual(try Data(contentsOf: marker), Data("1\n".utf8))
+        try assertEverything(sealed: true)
+
+        // Cut short with everything sealed and only the copy still to go. A sealed one stays.
+        let sealed = try XCTUnwrap(snapshots.makeSnapshot(
+            of: try XCTUnwrap(appModel.commentStore), reason: "sealed", at: day))
+        let plain = root.deletingLastPathComponent().appendingPathComponent("plain-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: plain) }
+        let comments = try XCTUnwrap(CommentStore(root: plain))
+        XCTAssertTrue(comments.saveNote(sessionID: session.id, text: "private note"))
+        XCTAssertTrue(comments.snapshot(to: readable))
+        try SecureFS.write(Data("converting\n".utf8), to: marker)
+        relaunch()
+        try manager.unlock(passphrase: Self.passphrase)
+        try await untilConverted()
+        XCTAssertEqual(snapshots.snapshots().map(\.lastPathComponent), [sealed.lastPathComponent])
+        try assertEverything(sealed: true)
+    }
+
+    // MARK: A second copy of the app
+
+    func testNothingIsConvertedWhileASecondCopyOfTheAppIsOpen() async throws {
+        manager.isAnotherCopyRunning = { true }
+        do { try await manager.enable(passphrase: Self.passphrase); XCTFail("expected it to be refused") } catch {
+            XCTAssertEqual(error as? EncryptionManager.ManagerError, .openTwice)
+        }
+        XCTAssertFalse(Keystore.exists(at: root))
+        XCTAssertEqual(manager.state, .disabled)
+
+        manager.isAnotherCopyRunning = { false }
+        try await turnOn()
+        manager.isAnotherCopyRunning = { true }
+        do { try await manager.disable(); XCTFail("expected it to be refused") } catch {
+            XCTAssertEqual(error as? EncryptionManager.ManagerError, .openTwice)
+        }
+        XCTAssertEqual(manager.state, .unlocked)
+        try assertEverything(sealed: true)
+    }
+
+    /// It may have sealed something after the last look through the folder, so the key stays.
+    func testTheKeyIsKeptWhenASecondCopyOpensMeanwhile() async throws {
+        try await turnOn()
+        var asked = 0
+        manager.isAnotherCopyRunning = {
+            asked += 1
+            return asked > 1
+        }
+        do { try await manager.disable(); XCTFail("expected it to be refused") } catch {
+            XCTAssertEqual(error as? EncryptionManager.ManagerError, .openTwice)
+        }
+        XCTAssertTrue(Keystore.exists(at: root))
+        XCTAssertEqual(manager.state, .unlocked)
+        try assertEverything(sealed: true)
+    }
+
+    func testASecondCopyDoesNotOpenAFolderThatIsBeingConverted() async throws {
+        try await turnOn()
+        try manager.rememberOnDevice()
+        try SecureFS.write(Data("converting\n".utf8), to: root.appendingPathComponent(EncryptionManager.markerFileName))
+        manager.lock()
+        manager.isAnotherCopyRunning = { true }
+        XCTAssertThrowsError(try manager.unlock(passphrase: Self.passphrase)) {
+            XCTAssertEqual($0 as? EncryptionManager.ManagerError, .openTwice)
+        }
+        manager.autoUnlockFromDevice()
+        XCTAssertEqual(manager.state, .lockedNeedsPassphrase)
+
+        manager.isAnotherCopyRunning = { false }
+        manager.autoUnlockFromDevice()
+        try await untilConverted()
+        XCTAssertEqual(manager.state, .unlocked)
+        try assertEverything(sealed: true)
     }
 
     /// Once the keystore is gone there is nothing left to finish.

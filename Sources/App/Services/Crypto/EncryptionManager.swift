@@ -61,6 +61,7 @@ final class EncryptionManager: ObservableObject {
         case passphraseTooShort
         case throttled(retryAfter: TimeInterval)
         case busy
+        case openTwice
         case converting
 
         var errorDescription: String? {
@@ -77,6 +78,8 @@ final class EncryptionManager: ObservableObject {
                 return "Too many incorrect attempts. Try again in \(Int(retryAfter.rounded(.up))) seconds."
             case .busy:
                 return "Wait for the recording or transcription to finish, and for any export or backup, then try again."
+            case .openTwice:
+                return "Aletheia is open twice on this Mac. Quit the other copy, then try again."
             case .converting:
                 return FileProtector.ProtectorError.converting.localizedDescription
             case let .decryptionIncomplete(items):
@@ -121,11 +124,19 @@ final class EncryptionManager: ObservableObject {
     /// that work reads or writes the folder in the form it started with.
     var isWritingInBackground: () -> Bool = { false }
 
+    /// Whether another copy of Aletheia is open on this Mac. Set by the app. The other
+    /// copy holds a key of its own that nothing here can shut, so a file it sealed
+    /// late would be lost with the keystore.
+    var isAnotherCopyRunning: () -> Bool = { false }
+
     private let dataRootProvider: () -> URL?
     private let deviceKeys: DeviceKeyStoring
     private let defaults: UserDefaults
     private var throttle: UnlockThrottle
     private var keyReference: ProtectionKey?
+    /// What the last lock took the key from: a write that had begun with it may still
+    /// be ending when the folder is unlocked again.
+    private var revokedReference: ProtectionKey?
     /// What the stores hold while encryption is off: no key, but it can be shut, so
     /// nothing readable is written behind a conversion that seals the folder.
     private var plainAccess = ProtectionKey(nil)
@@ -135,7 +146,10 @@ final class EncryptionManager: ObservableObject {
     private var dek: SymmetricKey? {
         get { keyReference?.key }
         set {
-            keyReference?.revoke()
+            if let keyReference {
+                keyReference.revoke()
+                revokedReference = keyReference
+            }
             keyReference = newValue.map { ProtectionKey($0) }
             keyedRoot = newValue == nil ? nil : dataRoot
         }
@@ -228,6 +242,13 @@ final class EncryptionManager: ObservableObject {
         defaults.removeObject(forKey: sealCheckedDefaultsKey(root))
     }
 
+    /// Another copy of Aletheia is converting the folder, or may be: nothing here may
+    /// open it meanwhile. The marker is gone for a moment before the keystore is.
+    private func isConvertedElsewhere(_ root: URL) -> Bool {
+        let marker = try? Data(contentsOf: markerURL(root))
+        return (marker == nil || marker == Self.convertingMark) && isAnotherCopyRunning()
+    }
+
     /// Whether a conversion that failed or was cut short left anything readable.
     /// Looks through the folder only after such a conversion, and once for a folder
     /// this Mac hasn't checked before. A keystore without the marker file is a
@@ -237,7 +258,8 @@ final class EncryptionManager: ObservableObject {
         let wasConverting = marker == nil || marker == Self.convertingMark
         guard wasConverting || !defaults.bool(forKey: sealCheckedDefaultsKey(root)),
               !DataSchema.isFromNewerApp(root: root) else { return false }
-        guard DataMigrator.holdsPlaintext(root: root) else {
+        guard DataMigrator.holdsPlaintext(root: root)
+                || (wasConverting && !DataMigrator.readableDatabaseCopies(root: root).isEmpty) else {
             noteEverythingSealed(at: root)
             return false
         }
@@ -266,7 +288,7 @@ final class EncryptionManager: ObservableObject {
         state = .converting   // now, not when the task starts: nothing may use the folder before it
         let sealing = FileProtector(keyReference: keyReference, requiresKey: true)
         Task { @MainActor in
-            let result = await convert(.encrypting, after: nil) { monitor in
+            let result = await convert(.encrypting, after: revokedReference) { monitor in
                 self.sealLeftovers(at: root, using: sealing, monitor: monitor)
             }
             if !result.wasStopped { endConversion(as: .unlocked) }
@@ -376,7 +398,7 @@ final class EncryptionManager: ObservableObject {
     /// authentication. A state refresh or lock must never call this.
     func autoUnlockFromDevice() {
         refreshState()
-        guard state == .lockedNeedsPassphrase, let root = dataRoot,
+        guard state == .lockedNeedsPassphrase, let root = dataRoot, !isConvertedElsewhere(root),
               let id = Keystore.load(from: root)?.id,
               let key = deviceKeys.load(for: id) else { return }
         dek = key
@@ -462,6 +484,7 @@ final class EncryptionManager: ObservableObject {
         guard !DataSchema.isFromNewerApp(root: root) else { throw FileProtector.ProtectorError.folderNeedsNewerApp }
         guard PassphraseStrength.meetsRequirement(passphrase) else { throw ManagerError.passphraseTooShort }
         guard !isWritingInBackground() else { throw ManagerError.busy }
+        guard !isAnotherCopyRunning() else { throw ManagerError.openTwice }
         let (keystore, dek) = try Keystore.create(
             passphrase: passphrase, recoveryKey: recoveryKey, iterations: iterations
         )
@@ -505,6 +528,7 @@ final class EncryptionManager: ObservableObject {
         guard let root = dataRoot, Keystore.exists(at: root) else { throw ManagerError.notEnabled }
         guard let key = dek else { throw ManagerError.locked }
         guard !isWritingInBackground() else { throw ManagerError.busy }
+        guard !isAnotherCopyRunning() else { throw ManagerError.openTwice }
         guard !DataSchema.isFromNewerApp(root: root) else { throw FileProtector.ProtectorError.folderNeedsNewerApp }
         let rememberedID = Keystore.load(from: root)?.id
         turnOffError = nil
@@ -556,6 +580,9 @@ final class EncryptionManager: ObservableObject {
             let result = DataMigrator.migrate(root: root, from: protector, to: .passthrough, monitor: monitor)
             if result.wasStopped { return .stopped }
             guard result.isComplete else { throw ManagerError.decryptionIncomplete(result.failures) }
+            // One opened since the start may have unlocked the folder before the marker
+            // was there to stop it. One opened from here on can't.
+            guard !isAnotherCopyRunning() else { throw ManagerError.openTwice }
             monitor.begin(.finishing)
             let scan = DataMigrator.scanForSealedItems(root: root)
             let left = scan.sealed + scan.unchecked
@@ -591,6 +618,7 @@ final class EncryptionManager: ObservableObject {
         guard let root = dataRoot, isEnabled else { throw ManagerError.notEnabled }
         guard Keystore.exists(at: root) else { throw ManagerError.keystoreMissing }
         guard let keystore = Keystore.load(from: root) else { throw Keystore.KeystoreError.malformed }
+        guard !isConvertedElsewhere(root) else { throw ManagerError.openTwice }
         let wait = throttle.remainingDelay
         guard wait <= 0 else { throw ManagerError.throttled(retryAfter: wait) }
         do {
@@ -612,6 +640,7 @@ final class EncryptionManager: ObservableObject {
         guard let root = dataRoot, isEnabled else { throw ManagerError.notEnabled }
         guard Keystore.exists(at: root) else { throw ManagerError.keystoreMissing }
         guard let keystore = Keystore.load(from: root) else { throw Keystore.KeystoreError.malformed }
+        guard !isConvertedElsewhere(root) else { throw ManagerError.openTwice }
         _ = try RecoveryKey.normalizeAndValidate(recoveryKey)
         let wait = throttle.remainingDelay
         guard wait <= 0 else { throw ManagerError.throttled(retryAfter: wait) }
