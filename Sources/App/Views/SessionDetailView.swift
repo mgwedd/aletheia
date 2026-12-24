@@ -350,7 +350,7 @@ struct SessionDetailView: View {
             .background(Theme.panel.color)
         }
         
-        .navigationTitle(Self.dateFormatter.string(from: session.date))
+        .patientWindowTitle(Self.dateFormatter.string(from: session.date))
         .background(Theme.window.color)
         .onChange(of: selectedTab) { refreshConsent() }
         .selectablePatientText()

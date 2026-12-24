@@ -13,6 +13,28 @@ extension EnvironmentValues {
     }
 }
 
+private struct PatientContentCoveredKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether the app lock, the passphrase cover or the missing-keystore cover
+    /// is over this window. Set by the window's lock cover.
+    var isPatientContentCovered: Bool {
+        get { self[PatientContentCoveredKey.self] }
+        set { self[PatientContentCoveredKey.self] = newValue }
+    }
+}
+
+private struct PatientWindowTitle: ViewModifier {
+    @Environment(\.isPatientContentCovered) private var isCovered
+    let title: String
+
+    func body(content: Content) -> some View {
+        content.navigationTitle(LockCoverPolicy.windowTitle(title, isCovered: isCovered))
+    }
+}
+
 private struct DismissOnLock: ViewModifier {
     @Environment(\.lockGeneration) private var generation
     @State private var shownGeneration: Int?
@@ -32,6 +54,12 @@ private struct DismissOnLock: ViewModifier {
 }
 
 extension View {
+    /// The window's title where it names a patient or a session: the app's name
+    /// while a lock cover is up. Use it instead of `navigationTitle`.
+    func patientWindowTitle(_ title: String) -> some View {
+        modifier(PatientWindowTitle(title: title))
+    }
+
     /// Runs `action` when the app locks, for the view that owns sheets: it resets
     /// the flags that present them, so they close and do not return on unlock.
     func dismissOnLock(_ action: @escaping () -> Void) -> some View {

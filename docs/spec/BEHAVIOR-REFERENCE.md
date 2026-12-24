@@ -599,7 +599,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/AppSettings.swift, Sources/App/Views/SettingsView.swift, Sources/App/Services/AppLock.swift` · `qa: LOCK-03`
 - **LCK-005** When App lock is off, the "Auto-lock after" control is disabled.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: LOCK-03`
-- **LCK-006** When the app is locked, patient content in every window, sheet, popover and the menu-bar panel is covered or hidden, and keyboard and mouse input to hidden windows is ignored.
+- **LCK-006** When the app is locked, patient content in every window, sheet, popover and the menu-bar panel is covered or hidden, and keyboard and mouse input to hidden windows is ignored. While a window is covered, by the lock screen, the passphrase prompt or the missing-keystore notice, its title is "Aletheia" where it would name a patient or a session.
   `surface: ui` · `evidence: Sources/App/Services/LockCoverPolicy.swift, Sources/App/Services/WindowSharingPolicy.swift` · `qa: LOCK-04`
 - **LCK-007** When the app locks, the cover goes up immediately, and the Touch ID or password prompt appears only once the app is active.
   `surface: ui` · `evidence: Sources/App/Services/AppLock.swift` · `qa: LOCK-01`

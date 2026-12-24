@@ -88,7 +88,7 @@ struct PatientDetailView: View {
         // The pane, its line and its grip slide together; with Reduce Motion
         // the change is instant.
         .animation(paneAnimation, value: showsSession)
-        .navigationTitle(storedPatient.name)
+        .patientWindowTitle(storedPatient.name)
         .onAppear {
             appModel.access.viewedPatient(patient.id)
             refresh()

@@ -38,6 +38,13 @@ enum LockCoverPolicy {
         cover(appLocked: appLocked, hasDataFolder: hasDataFolder, encryption: encryption).first
     }
 
+    static let appTitle = "Aletheia"
+
+    /// What a window's title bar says. A cover only hides the content, and the
+    /// title is also listed in the Window menu and the Dock, so while any cover
+    /// is up a title that could name a patient or a session is the app's name.
+    static func windowTitle(_ title: String, isCovered: Bool) -> String { isCovered ? appTitle : title }
+
     /// Whether the content under the covers may be used. While the app is locked
     /// the covers only hide it; this also takes away hit testing, keyboard focus
     /// and Accessibility, so nothing behind the cover can be reached.

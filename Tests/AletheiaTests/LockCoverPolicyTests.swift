@@ -33,6 +33,36 @@ final class LockCoverPolicyTests: XCTestCase {
         )
     }
 
+    func testACoveredWindowIsTitledWithTheAppsName() {
+        XCTAssertEqual(LockCoverPolicy.windowTitle("Jane Doe", isCovered: true), "Aletheia")
+        XCTAssertEqual(LockCoverPolicy.windowTitle(ChatWords.windowTitle(patientName: "Jane Doe"), isCovered: true), "Aletheia")
+        XCTAssertEqual(LockCoverPolicy.windowTitle("Jane Doe", isCovered: false), "Jane Doe")
+    }
+
+    /// Every title that isn't fixed wording goes through `patientWindowTitle`,
+    /// and every kind of cover counts, the passphrase cover included.
+    func testEveryWindowTitleFollowsTheCover() throws {
+        let sources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/App")
+        let app = try String(contentsOf: sources.appendingPathComponent("AletheiaApp.swift"), encoding: .utf8)
+        XCTAssertTrue(app.contains(".environment(\\.isPatientContentCovered, !covers.isEmpty)"))
+
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+        var titles = 0
+        for case let file as URL in files where file.pathExtension == "swift" && file.lastPathComponent != "LockDismissal.swift" {
+            for line in try String(contentsOf: file, encoding: .utf8).components(separatedBy: .newlines) {
+                guard let call = line.range(of: ".navigationTitle(") else { continue }
+                titles += 1
+                let argument = line[call.upperBound...]
+                let isFixed = argument.hasPrefix("LockCoverPolicy.appTitle)")
+                    || (argument.hasPrefix("\"") && !argument.contains("\\("))
+                XCTAssertTrue(isFixed, "\(file.lastPathComponent) sets a title the lock can't replace: \(line)")
+            }
+        }
+        XCTAssertGreaterThan(titles, 0)
+    }
+
     func testNoPassphraseCoverWithoutADataFolder() {
         XCTAssertEqual(LockCoverPolicy.cover(appLocked: false, hasDataFolder: false, encryption: .lockedNeedsPassphrase), [])
     }
