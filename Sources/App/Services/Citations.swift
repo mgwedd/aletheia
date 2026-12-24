@@ -106,9 +106,12 @@ struct TranscriptCoverage: Equatable {
     /// The therapist's fields that went in only as the parts matching the
     /// question (`TherapistInput.fit`).
     var excerptedFields: [TherapistInput.Field] = []
+    /// The search itself failed, so nothing is known about what it would have found.
+    var searchUnavailable = false
 
     /// Records what search found, for the status line (`PatientAskSteps.finding`).
     mutating func noteSearch(_ search: SessionSearch.Result) {
+        searchUnavailable = search.unavailable
         searchTerms = search.terms.map(\.text)
         sessionsWithMentions = search.sessionsWithHits
         mentionDate = search.sessionsWithHits == 1 ? search.hits.first?.date : nil
@@ -157,7 +160,8 @@ struct TranscriptCoverage: Equatable {
                 if searched {
                     parts.append("only search reached \(sessions(searchOnlySessions))" + (noSummary.map { " (\($0))" } ?? ""))
                 } else {
-                    let why = ["no words to search for", noSummary].compactMap { $0 }.joined(separator: "; ")
+                    let reason = searchUnavailable ? "search could not run" : "no words to search for"
+                    let why = [reason, noSummary].compactMap { $0 }.joined(separator: "; ")
                     parts.append("nothing from \(sessions(searchOnlySessions)) (\(why))")
                 }
             }

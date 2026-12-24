@@ -1072,7 +1072,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:188` · `qa: CHAT-12`
 - **CHT-032** When a session chat answer finishes, no "Read:" line is shown under it; the effort bar says how much is read.
   `surface: ui` · `evidence: Sources/App/Services/Digest/LocalToolLoop.swift:1071, Sources/App/Views/SessionDetailView.swift` · `qa: CHAT-03`
-- **CHT-033** When a search finds no match for a word the user asked about, the AI is told to say "no match found in the recorded sessions" rather than that the topic was never discussed.
+- **CHT-033** When a search finds no match for a word the user asked about, the AI is told to say "no match found in the recorded sessions" rather than that the topic was never discussed; when the search itself could not run, it is told that no count was made and not to call anything undiscussed.
   `surface: ui` · `evidence: Sources/App/Services/Prompts+Search.swift:8-20` · `qa: CHAT-12`
 - **CHT-034** When a patient question is about one thing found by search and the transcripts total more than 18,000 characters, the chat sends the matching passages rather than whole transcripts, while a question that reads across sessions, or transcripts totalling 18,000 characters or less, are sent whole when they fit.
   `surface: background` · `evidence: Sources/App/Services/PatientContextRetriever.swift:50-55, Sources/App/Services/PatientContextRetriever.swift:105-120` · `qa: CHAT-12`
@@ -1552,7 +1552,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Search/GlobalSearch.swift, Sources/App/Services/Search/GlobalSearchEngine.swift` · `qa: SEARCH-07`
 - **SRC-032** When the README lists typo tolerance, sound-alike names, quoted phrases, "wor*" prefixes and date phrases, those apply to the assistant's retrieval over a patient's history, not to the sidebar or home search field, which has no typo tolerance, sound-alike names or quoted phrases.
   `surface: invariant` · `evidence: README.md:97-102, Sources/App/Services/Search/SessionSearch.swift, Sources/App/Services/Search/GlobalSearchQuery.swift` · `qa: CHAT-12`
-- **SRC-033** When the assistant looks up a patient's history, a misspelled word, a similar-sounding name, a quoted phrase, a word prefix ending in * and a date phrase such as a month all narrow or widen what is found.
+- **SRC-033** When the assistant looks up a patient's history, a misspelled word, a similar-sounding name, a quoted phrase, a word prefix ending in * and a date phrase such as a month all narrow or widen what is found; within a single session a date phrase filters nothing out, since it is something that was talked about.
   `surface: background` · `evidence: Sources/App/Services/Search/SessionSearch.swift, README.md:97-102` · `qa: CHAT-12`
 - **SRC-034** When an index exists, the sidebar and home search read original text only for the results they show, so cost stays about the same for 10 sessions as for 1,000.
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/Search/GlobalSearchEngine.swift` · `qa: SEARCH-10`

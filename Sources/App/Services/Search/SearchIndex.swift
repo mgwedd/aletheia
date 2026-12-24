@@ -245,8 +245,9 @@ final class SearchIndex {
     /// matching passage as raw bytes (nothing is copied or decoded, so a query
     /// that matches a quarter of all lines stays cheap); `top` then names the
     /// passages the caller wants again, and `again` gets just those. All three
-    /// run inside the lock. Returns nil if the database failed and was reset;
-    /// the caller may retry once.
+    /// run inside the lock. Returns nil when the index is closed or the
+    /// database failed (a damaged one was reset, so the caller may retry once):
+    /// no answer, which is not the same as no match.
     func query<Info>(
         items: [Item], passages: [Int: [Passage]],
         plan: (_ vocabulary: () -> [String]) -> (match: String, info: Info)?,
@@ -282,16 +283,17 @@ final class SearchIndex {
         }
         guard let planned = plan(vocabulary) else { return settle() ? (docs, nil) : nil }
 
-        exec(db, "CREATE TEMP TABLE IF NOT EXISTS want(id INTEGER PRIMARY KEY)")
-        exec(db, "DELETE FROM want")
-        if let insert = prepare(db, "INSERT OR IGNORE INTO want(id) VALUES(?)") {
-            for id in docs.keys {
-                sqlite3_bind_int64(insert, 1, id)
-                sqlite3_step(insert)
-                sqlite3_reset(insert)
-            }
-            sqlite3_finalize(insert)
+        guard exec(db, "CREATE TEMP TABLE IF NOT EXISTS want(id INTEGER PRIMARY KEY)"), exec(db, "DELETE FROM want"),
+              let insert = prepare(db, "INSERT OR IGNORE INTO want(id) VALUES(?)") else {
+            settle()
+            return nil
         }
+        for id in docs.keys {
+            sqlite3_bind_int64(insert, 1, id)
+            sqlite3_step(insert)
+            sqlite3_reset(insert)
+        }
+        sqlite3_finalize(insert)
         var stats = Stats(passages: 0, tokens: 0)
         each(db, "SELECT sum(lines), sum(tokens) FROM doc WHERE id IN (SELECT id FROM want)") {
             stats = Stats(passages: Int(sqlite3_column_int64($0, 0)), tokens: Int(sqlite3_column_int64($0, 1)))
@@ -299,7 +301,7 @@ final class SearchIndex {
         func bytes(_ stmt: OpaquePointer, _ column: Int32) -> Bytes {
             Bytes(start: sqlite3_column_text(stmt, column), count: Int(sqlite3_column_bytes(stmt, column)))
         }
-        each(
+        let readEveryMatch = each(
             db,
             "SELECT rowid, text FROM passage WHERE passage MATCH ?1 AND (rowid >> \(Self.lineBits)) IN (SELECT id FROM want)",
             binds: [.text(planned.match)]
@@ -316,7 +318,7 @@ final class SearchIndex {
             }
             sqlite3_finalize(stmt)
         }
-        return settle() ? (docs, planned.info) : nil
+        return settle() && readEveryMatch ? (docs, planned.info) : nil
     }
 
     private func kindOf(_ item: Item) -> SessionSearch.Kind { SessionSearch.Kind(rawValue: item.kind) ?? .transcript }
@@ -665,8 +667,10 @@ final class SearchIndex {
         }
     }
 
-    private func each(_ db: OpaquePointer, _ sql: String, binds: [Bind] = [], row: (OpaquePointer) -> Void) {
-        guard let stmt = prepare(db, sql) else { return }
+    /// Whether every row was read.
+    @discardableResult
+    private func each(_ db: OpaquePointer, _ sql: String, binds: [Bind] = [], row: (OpaquePointer) -> Void) -> Bool {
+        guard let stmt = prepare(db, sql) else { return false }
         defer { sqlite3_finalize(stmt) }
         bind(stmt, binds)
         var code = sqlite3_step(stmt)
@@ -675,6 +679,7 @@ final class SearchIndex {
             code = sqlite3_step(stmt)
         }
         if code != SQLITE_DONE { note(code) }
+        return code == SQLITE_DONE
     }
 
     @discardableResult

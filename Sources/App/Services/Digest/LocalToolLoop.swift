@@ -311,7 +311,10 @@ struct LocalToolScope {
         }
         let bounds = (try? rangeResult.get()) ?? nil
 
+        // With one session there is no session to pick by date: a date is part of the topic.
+        let picksByDate = sessions.count > 1
         let filtered = sessions.filter { session in
+            guard picksByDate else { return true }
             if let from = bounds?.from, session.date < from { return false }
             if let to = bounds?.to, session.date > to { return false }
             return true
@@ -328,7 +331,10 @@ struct LocalToolScope {
                 docs.append(.init(date: s.date, tag: s.tag, kind: .comment, text: comment, session: s.id))
             }
         }
-        let result = SessionSearch.search(docs, question: query, characterBudget: maxCharacters)
+        let result = SessionSearch.search(docs, question: query, characterBudget: maxCharacters, filtersByDate: picksByDate)
+        guard !result.unavailable else {
+            return errorOutcome(call, "Error: the search could not run. Do not say anything was not discussed.")
+        }
         let totalHits = result.totalMentions
         let sessionHits = result.sessionsWithHits
         let stage = "Searched \"\(query)\" · \(totalHits) hit\(totalHits == 1 ? "" : "s") in \(sessionHits) session\(sessionHits == 1 ? "" : "s")"
@@ -1038,7 +1044,8 @@ enum LongSessionChat {
                         text: transcript,
                         session: sessionID
                     )
-                    let searchResult = SessionSearch.search([doc], question: question, characterBudget: passageLimit)
+                    let searchResult = SessionSearch.search(
+                        [doc], question: question, characterBudget: passageLimit, filtersByDate: false)
                     var passageBlocks: [String] = []
                     var usedPassageChars = 0
                     var passageLineCount = 0
@@ -1066,7 +1073,9 @@ enum LongSessionChat {
                     }
 
                     let passagesText = passageBlocks.joined(separator: "\n[…]\n")
-                    let searchStage = "Searched session · \(searchResult.hits.count) matching passage\(searchResult.hits.count == 1 ? "" : "s")"
+                    let searchStage = searchResult.unavailable
+                        ? "Search could not run"
+                        : "Searched session · \(searchResult.hits.count) matching passage\(searchResult.hits.count == 1 ? "" : "s")"
                     live(nil) { $0.recordCompletedStage(searchStage) }
 
                     let baseMaterial = Prompts.sessionMaterial(.excerpts(digest: digestText, passages: passagesText))
