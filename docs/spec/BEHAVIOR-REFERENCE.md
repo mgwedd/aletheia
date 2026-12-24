@@ -823,7 +823,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/RichNoteEditor.swift` · `qa: NOTE-10`
 - **NOT-026** In the note editor, the Save button is enabled only when the edited text is non-blank and differs from what is saved (ignoring line-ending and surrounding whitespace differences); Cancel leaves the saved note untouched.
   `surface: ui` · `evidence: Sources/App/Services/NoteEditing.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-10`
-- **NOT-027** The note editor shows headings, bold, italic and lists as formatted text (not raw "##" or "**"), with a toolbar and the shortcuts ⌘B bold, ⌘I italic, ⇧⌘7 bulleted list, ⇧⌘9 numbered list, ⇧⌘B body, ⇧⌘H heading, ⇧⌘J subheading, active only while typing in the editor.
+- **NOT-027** The note editor shows headings, bold, italic and lists as formatted text (not raw "##" or "**"), with a toolbar and the shortcuts ⌘B bold, ⌘I italic, ⇧⌘7 bulleted list, ⇧⌘9 numbered list, ⇧⌘B body, ⇧⌘H heading, ⇧⌘J subheading, active only while typing in the editor. Typing "1. " starts a numbered list, and the number after the last item goes on with it, with or without bullets between; any other number at the start of a line, such as "1998. ", stays as typed and is saved as typed.
   `surface: ui` · `evidence: Sources/App/Views/RichNoteEditor.swift, Sources/App/Services/ShortcutCatalog.swift` · `qa: NOTE-11`
 - **NOT-028** Pasting into the note editor inserts plain text only, with no foreign styling.
   `surface: ui` · `evidence: Sources/App/Views/RichNoteEditor.swift` · `qa: NOTE-11`
