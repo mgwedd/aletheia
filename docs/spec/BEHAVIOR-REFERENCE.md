@@ -1531,7 +1531,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/ScheduleNextSessionSheet.swift` · `qa: SESSION-06`
 - **SES-024** When the next session is scheduled, the calendar event is titled "Therapy session" with the note "Therapy session.", carries a start, an end and an optional repeat (Never, weekly, every 2 or 4 weeks, monthly), never includes the patient's name, and an .ics file is saved only when "Save an .ics file" is ticked.
   `surface: ui` · `evidence: Sources/App/Views/ScheduleNextSessionSheet.swift, Sources/App/Views/SessionDetailView.swift` · `qa: SESSION-06`
-- **SES-025** When the therapist exports a single session (offered when there is a transcript or summary), it is saved as PDF, Word or Markdown with the patient's name, the date, a Summary and a Transcript section, each omitted when empty, and an audit entry is written.
+- **SES-025** When the therapist exports a single session (offered when there is a transcript or summary), it is saved as PDF, Word or Markdown with the patient's name, the date, a Summary and a Transcript section, each omitted when empty, and an audit entry is written. The transcript reads word for word: characters such as * and _ in it are never taken for formatting.
   `surface: ui` · `evidence: Sources/App/Services/MarkdownExporter.swift, Sources/App/Services/Store.swift, Sources/App/Views/SessionDetailView.swift` · `qa: EXPORT-11`
 - **SES-026** When the Mac is asked a question across a patient's sessions, each session gets a short citation tag (S1, S2…) newest first, with same-day sessions sharing one tag.
   `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: CHAT-12`
