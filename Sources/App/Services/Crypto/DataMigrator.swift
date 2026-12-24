@@ -157,10 +157,16 @@ enum DataMigrator {
 
     /// Seals every item that is still plaintext and leaves sealed ones alone.
     /// For a folder that is encrypted but was left partly readable by a pass
-    /// that failed or was cut short.
+    /// that failed or was cut short. Seals nothing with a key that isn't the
+    /// folder's, which would split its files between two keys.
     static func sealPlaintext(root: URL, using protector: FileProtector) -> Result {
         var result = Result()
-        for item in items(root: root, includingUnfinishedWrites: true, failures: &result.failures) {
+        let found = items(root: root, includingUnfinishedWrites: true, failures: &result.failures)
+        guard fits(protector, found) else {
+            result.failures.append(Keystore.fileName)
+            return result
+        }
+        for item in found {
             do {
                 guard try !isSealed(item.url) else { continue }
                 try convert(item, from: .passthrough, to: protector)
@@ -175,6 +181,19 @@ enum DataMigrator {
             if !sealed { result.failures.append(dbURL.lastPathComponent) }
         }
         return result
+    }
+
+    /// Whether `protector` holds the key `items` are sealed with, judged by the
+    /// first few sealed text files: one that opens is enough, since the others may
+    /// be damaged. A folder with none sealed has no key to disagree with.
+    private static func fits(_ protector: FileProtector, _ items: [Item]) -> Bool {
+        var refused = 0
+        for item in items where !item.isAudio && refused < 5 {
+            guard (try? isSealed(item.url)) == true else { continue }
+            if (try? protector.data(contentsOf: item.url)) != nil { return true }
+            refused += 1
+        }
+        return refused == 0
     }
 
     /// What a look through the whole data folder found.

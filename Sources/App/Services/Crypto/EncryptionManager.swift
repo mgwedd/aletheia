@@ -192,9 +192,11 @@ final class EncryptionManager: ObservableObject {
     /// Seals anything a conversion that failed or was cut short left readable.
     /// Runs before the stores are rebuilt with the key, so nothing else is writing.
     /// Looks through the folder only after such a conversion, and once for a folder
-    /// this Mac hasn't checked before.
+    /// this Mac hasn't checked before. A keystore without the marker file is a
+    /// conversion too: turning encryption off removes the marker first.
     private func sealLeftovers(at root: URL) {
-        let converting = (try? Data(contentsOf: markerURL(root))) == Self.convertingMark
+        let marker = try? Data(contentsOf: markerURL(root))
+        let converting = marker == nil || marker == Self.convertingMark
         guard dek != nil, converting || !defaults.bool(forKey: sealCheckedDefaultsKey(root)) else { return }
         guard DataMigrator.sealPlaintext(root: root, using: protector).isComplete else { return }
         noteEverythingSealed(at: root)
@@ -225,8 +227,10 @@ final class EncryptionManager: ObservableObject {
             return
         }
         if keyedRoot != root { dek = nil }
-        // Folders encrypted before the marker existed get one now.
-        if Keystore.exists(at: root), !markerPresent(at: root) { try? writeMarker(at: root) }
+        // Folders encrypted before the marker existed get one now. So does one whose
+        // conversion stopped between the marker and the keystore, so the next unlock
+        // looks through it.
+        if Keystore.exists(at: root), !markerPresent(at: root) { try? writeMarker(at: root, converting: true) }
         if dek != nil {
             state = .unlocked
         } else {
