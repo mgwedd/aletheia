@@ -715,7 +715,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 
 - **DAT-001** When the data folder was written by an older version, opening it upgrades it in place and records the new version.
   `surface: background` · `evidence: Sources/App/Services/DataSchema.swift, Sources/App/Services/Persistence/SchemaMigrator.swift, Sources/App/Services/Store.swift` · `qa: BACKUP-05`
-- **DAT-002** When the data folder or database was written by a newer version, this version does not change it and an "Update Aletheia" alert tells the user to update before adding or changing anything. The records can be read; saving, adding and deleting them, and turning encryption on or off, are refused, and adding a patient or a session shows the alert again. The activity log is still written.
+- **DAT-002** When the data folder or database was written by a newer version, this version does not change it and an "Update Aletheia" alert tells the user to update before adding or changing anything. The records can be read; saving, adding and deleting them, and turning encryption on or off or changing its passphrase or recovery key, are refused, and adding a patient or a session shows the alert again. The activity log and the search index are still written.
   `surface: ui` · `evidence: Sources/App/Services/Store.swift, Sources/App/Views/RootView.swift, Sources/App/Services/DataSchema.swift` · `qa: BACKUP-06`
 - **DAT-003** When an upgrade changes patient folder names, patients and sessions keep their identity and a copy of the original patient and session information files is retained.
   `surface: background` · `evidence: Sources/App/Services/PatientFolderMigration.swift, Sources/App/Services/BackupLayout.swift` · `qa: BACKUP-05`
@@ -1854,7 +1854,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/PatientDetailView.swift, Sources/App/Services/PsychotherapyExport.swift` · `qa: EXPORT-13`
 - **EXP-050** When a saved note, or a psychotherapy note or private comment in its own export, can't be read, the rest is exported, the "Read me.txt" lists it under "Couldn't be read, so not included:" with its session, and the toast adds "N items couldn't be read and aren't included. See Read me.txt." One patient's zip also counts session records that couldn't be read.
   `surface: ui` · `evidence: Sources/App/Services/PatientArchive.swift, Sources/App/Services/PsychotherapyExport.swift, Sources/App/Views/ExportStatusToast.swift` · `qa: EXPORT-14`
-- **EXP-051** When an all-records export starts, it removes from the chosen folder what an interrupted one left there: only folders with the app's own "Aletheia records YYYY-MM-DD (incomplete) <id>" name, or the hidden ".partial-<id>" name earlier versions used.
+- **EXP-051** When an all-records export has finished, it removes from the chosen folder what an interrupted one left there: only folders with the app's own "Aletheia records YYYY-MM-DD (incomplete) <id>" name, or the hidden ".partial-<id>" name earlier versions used.
   `surface: background` · `evidence: Sources/App/Services/AllRecordsExport.swift` · `qa: EXPORT-02`
 
 ## Network, privacy invariants & helper (NET)
