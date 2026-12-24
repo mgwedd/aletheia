@@ -186,5 +186,46 @@ final class RunningChatsTests: XCTestCase {
         appModel.rebuildStore()
         XCTAssertEqual(try savedPatientChats(), [[question]])
     }
+
+    /// Choosing a folder gives up the sandbox's access to the one before, so the
+    /// question has to be saved by then, not when the stores are rebuilt.
+    func testChoosingAnotherFolderSavesTheQuestionBeforeAccessToThisOneIsGivenUp() async throws {
+        holdTheAnswer(after: "She is sleeping")
+        let chat = openAsk()
+        chat.send(question)
+        try await wait("the answer to start") { chat.messages.last?.text == "She is sleeping" }
+
+        settings.dataFolderChangeRefusal = { "busy" }
+        try? settings.setDataRoot(otherRoot)
+        XCTAssertTrue(chat.isSending, "a refused change ends nothing")
+
+        settings.dataFolderChangeRefusal = { nil }
+        // Whether this Mac grants a test the bookmark doesn't matter here.
+        try? settings.setDataRoot(otherRoot)
+
+        XCTAssertFalse(chat.isSending)
+        XCTAssertFalse(integrations.chats.chat(session: session.id) === chat)
+        XCTAssertEqual(try savedAsk(), [question], "saved while its own store is still the open one")
+    }
+
+    /// The folder is still the chosen one, but it may no longer hold the data:
+    /// the next folder to open can be a copy with the same session in it.
+    func testAFolderThatStopsBeingAllowedLetsTheChatGo() async throws {
+        holdTheAnswer(after: "She is sleeping")
+        let chat = openAsk()
+        chat.send(question)
+        try await wait("the answer to start") { chat.messages.last?.text == "She is sleeping" }
+
+        try Data().write(to: root.appendingPathComponent(".dropbox"))
+        appModel.rebuildStore()
+
+        XCTAssertNil(appModel.store, "a synced folder isn't opened")
+        XCTAssertFalse(chat.isSending)
+        XCTAssertFalse(integrations.chats.chat(session: session.id) === chat)
+
+        try FileManager.default.removeItem(at: root.appendingPathComponent(".dropbox"))
+        appModel.rebuildStore()
+        XCTAssertEqual(try savedAsk(), [question])
+    }
 }
 #endif

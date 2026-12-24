@@ -284,8 +284,8 @@ struct AletheiaApp: App {
             .environmentObject(encryption)
             .environmentObject(exports)
             .environmentObject(license)
-            .sheet(isPresented: showFirstRun) {
-                FirstRunView()
+            .sheet(isPresented: showFirstRun, onDismiss: offerDataFolderMove) {
+                LaunchSheet(folderUnavailable: settings.dataFolderUnavailable, setupIsDue: { setupPresentation.wrappedValue })
                     .noWritingTools()
                     .environmentObject(settings)
                     .environmentObject(appModel)
@@ -306,13 +306,8 @@ struct AletheiaApp: App {
                     .environmentObject(appModel)
                     .noWritingTools()
             }
-            .modifier(DataFolderUnavailableSheet(settings: settings, appModel: appModel) {
-                showDataFolderMove = settings.dataRootURL != nil && settings.dataRootVerdict != .ok
-            })
             .frame(minWidth: 900, minHeight: 600)
-            .onAppear {
-                showDataFolderMove = settings.dataRootURL != nil && settings.dataRootVerdict != .ok
-            }
+            .onAppear(perform: offerDataFolderMove)
             .task {
                 // Separate from the update check, so a slow one doesn't hold it up.
                 Task { await revocations.refreshIfDue() }
@@ -465,8 +460,19 @@ struct AletheiaApp: App {
         MenuBarPanel.iconSymbol(isRecording: recorder.isRecording, isPaused: recorder.isPaused)
     }
 
+    /// Setup, or the notice that the data folder can't be reached (see `LaunchSheet`).
     private var showFirstRun: Binding<Bool> {
+        let setup = setupPresentation
+        return Binding(get: { settings.dataFolderUnavailable || setup.wrappedValue }, set: { _ in })
+    }
+
+    private var setupPresentation: Binding<Bool> {
         FirstRunGate.presentation(settings: settings, licenseCoversCurrentTerms: { license.licenseCoversCurrentTerms })
+    }
+
+    /// Asks to move a data folder that is open but kept in a place it shouldn't be.
+    private func offerDataFolderMove() {
+        showDataFolderMove = settings.dataRootURL != nil && settings.dataRootVerdict != .ok
     }
 }
 

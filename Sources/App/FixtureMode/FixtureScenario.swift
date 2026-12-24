@@ -28,6 +28,8 @@ struct FixtureScenario: Codable, Equatable {
         /// The patient's record file overwritten with bytes that aren't JSON,
         /// as a damaged disk or a bad copy leaves it.
         var damaged: Bool?
+        /// The SOAP note the AI already wrote for the first session. Needs `transcript`.
+        var soapNote: String?
     }
 
     /// One segment the speech model hears on one track ("You" for the

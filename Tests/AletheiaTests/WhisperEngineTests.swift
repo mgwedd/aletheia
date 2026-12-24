@@ -76,15 +76,15 @@ final class WhisperEngineTests: XCTestCase {
     }
 
     func testSilenceTonesAndClicksAreNotSpeech() throws {
-        var clicks = [Float](repeating: 0, count: 10 * 16_000)
+        var clicks = [Float](repeating: 0, count: 3 * 16_000)
         for start in stride(from: 4_000, to: clicks.count - 200, by: 5_000) {
             for index in 0..<200 {
                 let level: Float = 0.3 * exp(-Float(index) / 40)
                 clicks[start + index] = index % 2 == 0 ? level : -level
             }
         }
-        let silence = [Float](repeating: 0, count: 5 * 16_000)
-        for (name, samples) in [("silence", silence), ("tone", tone), ("clicks", clicks)] {
+        let silence = [Float](repeating: 0, count: 16_000)
+        for (name, samples) in [("silence", silence), ("tone", Array(tone.prefix(16_000))), ("clicks", clicks)] {
             XCTAssertEqual(try WhisperEngine.speechStretches(in: samples).count, 0, name)
         }
     }

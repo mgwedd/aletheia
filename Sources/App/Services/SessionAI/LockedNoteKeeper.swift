@@ -27,11 +27,14 @@ struct FinishedNote {
 
 /// Keeps notes that finished after their encrypted folder locked, and saves
 /// them when that folder is unlocked. In memory only, as unsaved edits are, so
-/// the lock never has to keep the folder's key for them; quitting drops them.
+/// the lock never has to keep the folder's key for them. Quitting drops them, and
+/// so does opening another folder: a client's text isn't kept behind other records.
 @MainActor
 final class LockedNoteKeeper {
     static let noteChangedMessage = "A note finished while Aletheia was locked, but that session's note was changed "
         + "or signed in the meantime, so the new one wasn't saved. Generate it again if you still want it."
+    static let folderChangedMessage = "A note finished after its data folder was locked or closed, and another folder was "
+        + "opened, so the note wasn't saved. Open that folder and generate it again if you still want it."
 
     private struct Held {
         let note: FinishedNote
@@ -64,17 +67,17 @@ final class LockedNoteKeeper {
     }
 
     private func save(into appModel: AppModel) {
-        guard let store = appModel.store, !store.isLocked, store !== triedOn else { return }
+        // Another folder is open, locked or not: never saved there, and not kept.
+        if let folder = appModel.lastDataRootPath, held.contains(where: { $0.note.folder != folder }) {
+            held.removeAll { $0.note.folder != folder }
+            appModel.errorMessage = Self.folderChangedMessage
+            if held.isEmpty { watcher = nil }
+        }
+        guard !held.isEmpty, let store = appModel.store, !store.isLocked, store !== triedOn else { return }
         triedOn = store
-        let folder = appModel.lastDataRootPath
         var left: [Held] = []
         var saved: [(held: Held, patient: Patient, session: SessionRecord)] = []
         for item in held {
-            // Never into another folder; it waits for its own.
-            guard item.note.folder == folder else {
-                left.append(item)
-                continue
-            }
             do {
                 switch try store.saveFinishedNote(item.note) {
                 case let .saved(patient, session): saved.append((item, patient, session))

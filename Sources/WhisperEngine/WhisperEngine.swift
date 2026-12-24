@@ -174,7 +174,11 @@ extension WhisperEngine {
     /// whisper. Uses only the bundled voice detector, no speech model.
     public static func speechStretches(in samples: [Float]) throws -> [SpeechStretch] {
         _ = routeLogs
-        guard let detector = whisper_vad_init_from_file_with_params(vadModelPath, whisper_vad_default_context_params())
+        // The detector is tiny and works through the audio in order: one thread
+        // does it, where four mostly wait for each other on a small machine.
+        var contextParams = whisper_vad_default_context_params()
+        contextParams.n_threads = 1
+        guard let detector = whisper_vad_init_from_file_with_params(vadModelPath, contextParams)
         else { throw WhisperEngineError.modelLoadFailed }
         defer { whisper_vad_free(detector) }
         let result: OpaquePointer? = samples.withUnsafeBufferPointer { buffer in

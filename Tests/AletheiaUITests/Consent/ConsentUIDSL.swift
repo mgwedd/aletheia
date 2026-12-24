@@ -159,6 +159,13 @@ extension When {
         narrowTheSessionList()
         let line = ConsentLineOnScreen(driver: app)
         XCTAssertTrue(app.exists(line.line), "no consent line in the session header")
+        // Measured once the drags above have finished moving it.
+        var last = line.line.frame
+        app.settles {
+            let now = line.line.frame
+            defer { last = now }
+            return now == last
+        }
         return line
     }
 
@@ -202,6 +209,8 @@ extension When {
 
 extension Then where Subject == ConsentLineOnScreen {
     func wrapsOnto(moreLinesThan wideHeight: CGFloat) {
+        // The window goes on resizing for a moment after the drag.
+        subject.driver.settles { subject.line.frame.height > wideHeight * 1.5 }
         let frame = subject.line.frame
         expect(frame.height > wideHeight * 1.5, "the consent line is still \(frame.height) high (was \(wideHeight)); it should wrap")
         let window = subject.driver.app.windows.firstMatch.frame

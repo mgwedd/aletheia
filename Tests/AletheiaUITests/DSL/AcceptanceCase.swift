@@ -117,7 +117,7 @@ struct Then<Subject> {
     let line: UInt
 
     func fail(_ message: String) {
-        XCTFail("\(check.headline)\n\(message)", file: file, line: line)
+        XCTFail("\(check.headline) [\(message)]", file: file, line: line)
     }
 
     func expect(_ condition: Bool, _ message: @autoclosure () -> String) {

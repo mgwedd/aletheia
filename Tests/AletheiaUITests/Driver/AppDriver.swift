@@ -237,6 +237,14 @@ final class AppDriver {
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", words, words)).firstMatch
     }
 
+    /// The first lines of text on screen, for a failure message.
+    var wordsOnScreen: [String] {
+        app.staticTexts.allElementsBoundByIndex.prefix(40).map { text in
+            let value = text.value as? String ?? ""
+            return value.isEmpty ? text.label : value
+        }
+    }
+
     /// Any element whose label or value contains `words`, including a card
     /// whose children are combined into one element and a text view (the
     /// note pane) that shows its text as its value.

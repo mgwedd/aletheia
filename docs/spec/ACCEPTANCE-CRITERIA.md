@@ -21,7 +21,7 @@ Before you start: a Release build and a throwaway data folder, with no earlier A
 - **SETUP-13** Read the Data folder step → it recommends the standard location on this Mac and says any other folder must be on this Mac, not in iCloud Drive, Dropbox, Google Drive, OneDrive or Box or on a network drive, and on an encrypted disk if external.
 - **SETUP-14** With the terms already accepted, click **Use the standard location** → the sheet stays up and says where client records will be kept until you click **Finish setup**.
 - **SETUP-15** A fresh install on an Intel Mac → the setup sheet suggests "After recording, write the summary automatically", says summaries take a while on this Mac and a notification comes when one is ready, and leaves it off until you turn it on. Apple silicon Macs don't see the suggestion.
-- **SETUP-16** Open Aletheia while the disk holding the data folder is disconnected → it says **Your data folder can't be reached** in place of the setup sheet and keeps the choice of folder; connect the disk and click **Try Again** → the same folder opens.
+- **SETUP-16** Open Aletheia while the disk holding the data folder is disconnected, then connect the disk and click **Try Again** → it says **Your data folder can't be reached** in place of the setup sheet and keeps the choice of folder, and once the disk is back the same folder opens.
 
 ## 2. Add a patient (PATIENT)
 Before you start: setup finished, a data folder chosen, and the disk encrypted with FileVault.

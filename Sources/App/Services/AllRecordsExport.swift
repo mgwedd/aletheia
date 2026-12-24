@@ -80,8 +80,8 @@ struct StoreAllRecordsSource: AllRecordsSource {
 /// leaving Aletheia. It needs no license key. The folder is written beside its
 /// final name, under one that says it is incomplete, and renamed when complete,
 /// so a cancelled or failed export leaves nothing behind. One that was cut short
-/// (a crash, a power cut) stays under that name, and the next export into the
-/// same place removes it.
+/// (a crash, a power cut) stays under that name until an export into the same
+/// place has finished, so there is a whole copy before anything is removed.
 ///
 ///     Aletheia records 2026-10-23/
 ///       Read me.txt
@@ -113,7 +113,7 @@ enum AllRecordsExport {
         let id = "[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}"
         let dated = #"Aletheia records \d{4}-\d{2}-\d{2}( \(\d+\))?"#
         let pattern = "^(\(dated) \\(incomplete\\) \(id)|\\.\(dated)\\.partial-\(id))$"
-        return name.range(of: pattern, options: .regularExpression) != nil
+        return name.range(of: pattern, options: .regularExpression) == name.startIndex..<name.endIndex
     }
 
     /// Removes what an interrupted export left in `folder`. One export runs at a time.
@@ -159,13 +159,13 @@ enum AllRecordsExport {
     ) throws -> PatientArchiveWriter.Outcome {
         if isSyncedFolder(destination.deletingLastPathComponent()) { throw SyncedFolderRefusal() }
         let fm = FileManager.default
-        removeInterruptedExports(in: destination.deletingLastPathComponent())
         let staging = partialFolder(for: destination)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false)
         do {
             let outcome = try fill(staging, from: source, exportedOn: exportedOn, progress: progress, isCancelled: isCancelled)
             if isCancelled() { throw CancellationError() }
             try fm.moveItem(at: staging, to: destination)
+            removeInterruptedExports(in: destination.deletingLastPathComponent())
             progress(1, "Done")
             return outcome
         } catch {

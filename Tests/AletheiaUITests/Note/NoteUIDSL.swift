@@ -92,7 +92,8 @@ extension Given {
     func aSession(transcript: String, depth: String? = nil, effort: String? = nil,
                   stageMs: Int? = nil, plansLookups: Bool = false, replies: [String]? = nil,
                   streamsWords: Bool? = nil, holdsOpen: Bool? = nil, modelMissing: Bool? = nil,
-                  myNotes: String? = nil, model: String = Copy.smallModel, memoryGB: Int? = nil,
+                  myNotes: String? = nil, soapNote: String? = nil,
+                  model: String = Copy.smallModel, memoryGB: Int? = nil,
                   answers: [Scenario.AIRule] = []) {
         app.seed {
             $0.license = "test"
@@ -100,7 +101,8 @@ extension Given {
             // Pinned, so how much of a long session is read does not depend on the Mac running the test.
             $0.llamaModel = model
             $0.memoryGB = memoryGB
-            $0.patients = [.init(name: "Jane Doe", sessions: 1, transcript: transcript, myNotes: myNotes)]
+            $0.patients = [.init(
+                name: "Jane Doe", sessions: 1, transcript: transcript, myNotes: myNotes, soapNote: soapNote)]
             $0.open = "Jane Doe"
             $0.noteDepth = depth
             $0.noteEffort = effort
@@ -174,8 +176,10 @@ extension When {
 
     /// Clicks the session in the list and goes to its Notes tab.
     func reopenTheSessionsNotes() -> NotesTabOnScreen {
-        app.click(PatientPageOnScreen(driver: app).firstSessionRow, "session in the list")
-        return openNotesTab()
+        let page = PatientPageOnScreen(driver: app)
+        openTheFirstSession(on: page)
+        clickTab(Copy.notesTab, on: page)
+        return NotesTabOnScreen(driver: app)
     }
 
     /// Clicks the right-hand end of the Depth button, well away from its icon.

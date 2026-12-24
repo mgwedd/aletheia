@@ -408,11 +408,13 @@ final class NoteUITests: AcceptanceCase {
     }
 
     func test_NOTE_33_aNoteWrittenWhileTheSessionWasClosedShowsWhenItIsDone() {
-        given.aSession(transcript: SessionContent.shortTranscript, stageMs: 80,
-                       replies: [Copy.soapReply, Self.longNote], streamsWords: true, holdsOpen: false)
+        // The new note comes whole, half a minute after it is asked for. Clicks wait
+        // for the app to go idle, which it never does while words arrive.
+        given.aSession(transcript: SessionContent.shortTranscript, effort: "normal", stageMs: 30_000,
+                       replies: [Self.longNote], soapNote: Copy.soapReply)
         let tab = when.openNotesTab()
         when.pickFormat("SOAP", on: tab)
-        _ = when.generateNote(on: tab, until: "Follow up next week.")
+        then(tab).showsText("Follow up next week.")
         tab.driver.tap(Copy.regenerate)
         when.closeTheSessionWhileTheNoteIsWritten()
 
@@ -424,8 +426,9 @@ final class NoteUITests: AcceptanceCase {
     }
 
     func test_NOTE_34_aNoteThatFailsAfterTheSessionWasClosedSaysSo() {
-        given.aSession(transcript: SessionContent.shortTranscript, stageMs: 80, streamsWords: true, holdsOpen: false,
-                       answers: [.init(whenPromptContains: Copy.soapRequest, reply: Self.longNote, breaksOff: true)])
+        // Long enough to close the session first (see NOTE-33 on clicks).
+        given.aSession(transcript: SessionContent.shortTranscript, effort: "normal", stageMs: 20_000,
+                       answers: [.init(whenPromptContains: Copy.soapRequest, reply: Copy.soapReply, breaksOff: true)])
         let tab = when.openNotesTab()
         when.pickFormat("SOAP", on: tab)
         tab.generateSoapButton.click()
