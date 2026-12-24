@@ -1876,11 +1876,11 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/UpdatePromptView.swift, Sources/App/Services/Updates/UpdateService.swift, docs/SETUP-GUIDE.md` · `qa: UPDATE-07`
 - **UPD-017** When the user opens Settings → General, the software update section shows the current version, the automatic-check switch with the detail "Aletheia checks on launch and when switching back to the app.", a "Check for updates" row and a "View Releases on GitHub" link.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: UPDATE-01`
-- **UPD-018** When a check is running in Settings, a spinner and "Checking…" replace the button, then the row shows "You're up to date (checked at …)", "Couldn't check for updates", or "vX available".
+- **UPD-018** When a check is running in Settings, a spinner and "Checking…" replace the button, then the row shows "You're up to date (checked at …)", "Couldn't check for updates", "vX available", or why a newer version isn't offered: "vX is available. You skipped it.", "vX is available. You already started its download." or "vX needs macOS Y or newer".
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: UPDATE-02`
 - **UPD-019** Versions are compared by their numeric parts (1, 1.2 or 1.2.3), ignoring pre-release and build suffixes.
   `surface: invariant` · `evidence: Sources/App/Services/Updates/SemanticVersion.swift` · `qa: UPDATE-04`
-- **UPD-020** When the user skipped a version, a manual check treats that version as up to date rather than offering it, while a newer version is still offered.
+- **UPD-020** When the user skipped a version, a manual check says that version is available and was skipped rather than offering it, while a newer version is still offered.
   `surface: ui` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-06`
 - **UPD-021** When the user chooses Download update, the prompt closes and Aletheia stays open so unsaved work can be finished.
   `surface: ui` · `evidence: Sources/App/Views/UpdatePromptView.swift, Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-07`
@@ -1888,7 +1888,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Updates/UpdateInstalling.swift` · `qa: UPDATE-08`
 - **UPD-024** When the user chooses "Remind me later", the prompt closes and the same version is offered again at a later check.
   `surface: ui` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-05`
-- **UPD-025** When the user has already downloaded an update during this run, the same version is not offered again until Aletheia is relaunched.
+- **UPD-025** When the user has already downloaded an update during this run, the same version is not offered again until Aletheia is relaunched; a manual check says its download was already started.
   `surface: background` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-07`
 - **UPD-026** When the user chooses "View downloads" in the update prompt, the downloads page on astrealabs.com opens in the browser; links from the update feed are never opened.
   `surface: ui` · `evidence: Sources/App/Views/UpdatePromptView.swift, Sources/App/Services/Updates/UpdateInstalling.swift` · `qa: UPDATE-04`
@@ -1898,6 +1898,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-03`
 - **UPD-029** When the user asks to download an update whose release lists no checksum, nothing is downloaded and the downloads page opens instead.
   `surface: ui` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-10`
+- **UPD-030** When the feed's newest release needs a newer macOS than this Mac runs, it is not offered; a missing or unreadable minimum doesn't hold a release back.
+  `surface: ui` · `evidence: Sources/App/Services/Updates/UpdateService.swift` · `qa: UPDATE-11`
 
 ## OS integrations (OSI)
 
@@ -2161,7 +2163,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: SECURITY-07`
 - **SET-035** On a fresh install, automatic update checks are on and run on launch and when switching back to the app.
   `surface: background` · `evidence: Sources/App/Services/AppSettings.swift:477, Sources/App/AletheiaApp.swift` · `qa: UPDATE-01`
-- **SET-036** When the user presses "Check for updates", the row shows "You're up to date (checked at …)", "Couldn't check for updates" or "v<version> available", with a "View Releases on GitHub" link.
+- **SET-036** When the user presses "Check for updates", the row shows "You're up to date (checked at …)", "Couldn't check for updates", "v<version> available" or why a newer version isn't offered (UPD-018), with a "View Releases on GitHub" link.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: UPDATE-02`
 - **SET-037** When a preview or developer build shows "Find patients in Spotlight", its caption says only initials and dates are indexed, never names, transcripts or summaries, and results are removed while Aletheia is locked.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift:211` · `qa: SEARCH-12`

@@ -5,6 +5,7 @@ struct ReleaseInfo: Decodable, Equatable {
     let version: String
     let downloadURL: URL
     let releaseNotes: String
+    /// The oldest macOS the release runs on. Without one it is offered to every Mac.
     let minimumSystemVersion: String?
     let publishedAt: Date?
     /// SHA-256 of the release archive, written into the feed after the archive

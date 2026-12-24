@@ -315,11 +315,12 @@ Before you start: a Release build of Aletheia and an internet connection; to see
 - **UPDATE-03** Turn off Wi-Fi and click **Check for updates** → Settings says it couldn't check, and no alert appears.
 - **UPDATE-04** Run an older build against a newer release → a banner above the main window reads "Aletheia X is available." with **What's New…**, **Remind me later** and **Download update**, without blocking the app; **What's New…** opens a prompt offering **View downloads**, **Skip this version**, **Remind me later** and **Download update**.
 - **UPDATE-05** Click **Remind me later** → the banner (and prompt) closes and the same version is offered at a later check.
-- **UPDATE-06** Click **Skip this version** → automatic checks don't offer it again.
+- **UPDATE-06** Click **Skip this version** → automatic checks don't offer it again, and **Check for updates** says it is available but skipped.
 - **UPDATE-07** Click **Download update** → the disk image downloads, is verified and opens, and Aletheia stays open.
 - **UPDATE-08** Click **Download update** for a release with a mismatched checksum → the file is deleted, nothing is opened, and the generic releases page opens instead.
 - **UPDATE-09** Switch away from and back to Aletheia repeatedly → at most one automatic check runs every 30 minutes.
 - **UPDATE-10** Click **Download update** for a release that lists no checksum → nothing is downloaded and the downloads page opens instead.
+- **UPDATE-11** A newer release needs a newer macOS than this Mac runs → it isn't offered, and **Check for updates** says which macOS it needs.
 
 ## 18. Notifications (NOTIFY)
 Before you start: allow Aletheia notifications in System Settings, and put Aletheia in the background.

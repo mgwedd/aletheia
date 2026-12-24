@@ -320,7 +320,7 @@ struct SettingsView: View {
                                 .font(Theme.Typography.caption)
                                 .foregroundStyle(Theme.muted.color)
                         } else {
-                            if let status = manualCheckStatusText {
+                            if let status = updateService.manualCheckResult?.statusText {
                                 Text(status)
                                     .font(Theme.Typography.caption)
                                     .foregroundStyle(Theme.muted.color)
@@ -1228,20 +1228,6 @@ struct SettingsView: View {
 
     private var appVersionString: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-    }
-
-    private var manualCheckStatusText: String? {
-        guard let result = updateService.manualCheckResult else { return nil }
-        switch result {
-        case .upToDate(let checkedAt):
-            let formatter = DateFormatter()
-            formatter.timeStyle = .short
-            return "You're up to date (checked at \(formatter.string(from: checkedAt)))"
-        case .couldNotCheck:
-            return "Couldn't check for updates"
-        case .updateAvailable(let version):
-            return "v\(version) available"
-        }
     }
 
     private func runHealthChecks(authoritative: Bool = true) async {
