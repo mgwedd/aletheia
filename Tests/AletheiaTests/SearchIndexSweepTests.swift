@@ -80,6 +80,29 @@ final class SearchIndexSweepTests: XCTestCase {
         XCTAssertNil(index.stamp(session: session.id.uuidString))
     }
 
+    /// The sweep waits while a session is recorded; that session wasn't there
+    /// when it listed the folder, and stays searchable when it finishes.
+    func testASessionRecordedWhileTheSweepWaitsStaysIndexed() async throws {
+        let patient = try makeSessions(2)
+        var recorded: SessionRecord?
+        await SearchIndexSweep.run(
+            store: store, index: index,
+            isBusy: {
+                guard recorded == nil else { return false }
+                recorded = try? self.store.createSession(for: patient, on: Date(timeIntervalSince1970: 1_800_000_000))
+                if let recorded { try? self.store.saveTranscript("[00:01] You: The orchard.", for: patient, session: recorded) }
+                return true
+            },
+            pollNanoseconds: 1_000_000,
+            shouldContinue: { true })
+        let session = try XCTUnwrap(recorded)
+        XCTAssertEqual(index.counts().docs, 3)
+        XCTAssertNotNil(index.stamp(session: session.id.uuidString))
+        let found = store.globalSearch(query: "orchard")
+        XCTAssertEqual(found.section(.transcript)?.hits.first?.session?.id, session.id)
+        XCTAssertEqual(found.coverage, .complete)
+    }
+
     func testANotesOnlySessionIsIndexedOnce() throws {
         let patient = try store.createPatient(name: "Jane Doe")
         let session = try store.createSession(for: patient)

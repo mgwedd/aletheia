@@ -902,7 +902,16 @@ final class Store {
             if !indexSearchTarget(target) { everyTargetRead = false }
             index.progress.indexed(session: target.session.id.uuidString)
         }
-        if plan.complete, everyTargetRead, shouldContinue() { index.drop(sessionsNotIn: plan.live) }
+        if plan.complete, everyTargetRead, shouldContinue() { dropDeletedSessionsFromIndex() }
+    }
+
+    /// Drops what the index holds of sessions no longer in the data folder. Lists
+    /// the folder again rather than trusting the sweep's first listing: a sweep
+    /// waits while a session is recorded, and that session must stay. Does
+    /// nothing unless every patient and session lists cleanly.
+    func dropDeletedSessionsFromIndex() {
+        guard let index = searchIndex, let now = searchIndexPlan(), now.complete else { return }
+        index.drop(sessionsNotIn: now.live)
     }
 
     /// A session's notes and comments as the index stores them: what the patient

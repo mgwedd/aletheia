@@ -1568,7 +1568,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndexSweep.swift` · `qa: SEARCH-09`
 - **SRC-040** When a transcript, note or comment is saved, its text is queued for the index shortly after (bursts of saves are combined), and results stay marked incomplete until it is in.
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndexSweep.swift, Sources/App/Services/Store.swift` · `qa: SEARCH-09`
-- **SRC-041** When a patient is deleted, its sessions are removed from the index at once and again after any queued saves finish, and sessions missing from a complete folder listing are dropped only after every session was read.
+- **SRC-041** When a patient is deleted, its sessions are removed from the index at once and again after any queued saves finish, and sessions missing from a complete folder listing, made again at that point, are dropped only after every session was read.
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/Search/SearchIndexSweep.swift` · `qa: SEARCH-09`
 - **SRC-042** When the index file is damaged, from another version, or found corrupt while in use, it is thrown away and rebuilt from the transcripts.
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndex.swift, Sources/App/Services/AppModel.swift` · `qa: SEARCH-10`

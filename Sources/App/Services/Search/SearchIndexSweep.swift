@@ -202,10 +202,10 @@ enum SearchIndexSweep {
             if !read { everyTargetRead = false }
             index.progress.indexed(session: target.session.id.uuidString)
         }
-        // Dropping deleted sessions trusts the listing, so only after a clean one.
+        // Dropping deleted sessions trusts the listing, so only after a clean one. On the
+        // index's queue, so a save made before it is in the listing and one made after it is indexed after it.
         if plan.complete, everyTargetRead, shouldContinue() {
-            let live = plan.live
-            await index.perform { index.drop(sessionsNotIn: live) }
+            await index.perform { store.dropDeletedSessionsFromIndex() }
         }
     }
 }
