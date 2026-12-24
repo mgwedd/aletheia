@@ -83,10 +83,18 @@ enum AudioResampler {
         }
     }
 
-    /// Reads the next piece of `file`; false at its end.
+    /// Reads the next piece of `file`; false at its end. A file can hold a
+    /// little less audio than the length it declares: the last piece then comes
+    /// back short, and the read after it may throw rather than return nothing.
     private static func readPiece(of file: AVAudioFile, into piece: AVAudioPCMBuffer) throws -> Bool {
         guard file.framePosition < file.length else { return false }
-        try file.read(into: piece)
+        let lastPieceWasShort = file.framePosition > 0 && piece.frameLength < piece.frameCapacity
+        do {
+            try file.read(into: piece)
+        } catch {
+            if lastPieceWasShort { return false }
+            throw error
+        }
         return piece.frameLength > 0
     }
 
