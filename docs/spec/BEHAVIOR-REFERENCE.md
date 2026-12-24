@@ -550,7 +550,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/RootView.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: ENCRYPT-06`
 - **ENC-032** When the user turns off encryption, a "Turn off encryption?" confirmation with "Turn Off and Decrypt" runs and files are decrypted before the key is removed.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
-- **ENC-033** When any item cannot be decrypted while turning encryption off, the message "Encryption is still on: N item(s) couldn't be decrypted, so nothing was removed. Try again." is shown and encryption stays on.
+- **ENC-033** When any item cannot be decrypted while turning encryption off, a message starting "Encryption is still on: N item(s) couldn't be decrypted, so nothing was removed. Try again." names up to three of them, encryption stays on, and nothing is left decrypted.
   `surface: ui` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: ENCRYPT-09`
 - **ENC-034** When encryption is on, the search index exists only while unlocked and is deleted on lock, on turning encryption off, and at launch while locked.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Search` · `qa: ENCRYPT-09`
@@ -586,6 +586,10 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/SecurityScopedBookmark.swift` · `qa: SETTINGS-02`
 - **ENC-050** When the user opens Settings, the Data folder caption reads "Everything lives here. Changing it moves nothing; point it at an existing Aletheia folder to switch.".
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-02`
+- **ENC-051** When the user turns off encryption while a recording or transcription is running, it is refused with "Wait for the recording or transcription to finish, then turn off encryption.".
+  `surface: ui` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/AletheiaApp.swift` · `qa: ENCRYPT-11`
+- **ENC-052** When turning encryption off fails or is cut short by a crash, what was already decrypted is encrypted again, at once or the next time the folder is unlocked.
+  `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
 
 ## App lock and privacy shield (LCK)
 

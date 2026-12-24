@@ -101,4 +101,31 @@ final class EncryptSpec: AcceptanceCase {
 
         then(reopened).addsTheAudioToTheSession()
     }
+
+    func test_ENCRYPT_11() async throws {
+        let session = try await given.aSession(withSecret: secret)
+        try given.encryptionOn()
+
+        let attempt = try await when.turnOffEncryptionDuringARecording(of: session)
+
+        then(attempt).isRefusedWhileRecording()
+        then(attempt).staysEncrypted()
+        then(attempt).goesThroughOnceTheRecordingEnded()
+    }
+}
+
+extension Then where Subject == TurnedOffDuringRecording {
+    func isRefusedWhileRecording() {
+        expect((subject.refusal ?? "").hasPrefix(Copy.waitForTheRecording),
+               "expected Turn Off to be refused during a recording, found \(String(describing: subject.refusal))")
+    }
+
+    func staysEncrypted() {
+        expect(!subject.secretReadableAfterRefusal, "expected nothing to be decrypted by a refused Turn Off")
+        expect(subject.keyKeptAfterRefusal, "expected the key to be kept")
+    }
+
+    func goesThroughOnceTheRecordingEnded() {
+        expect(subject.offAfterTheRecording, "expected Turn Off to work once the recording ended")
+    }
 }

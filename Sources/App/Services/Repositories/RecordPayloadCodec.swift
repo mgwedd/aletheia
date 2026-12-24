@@ -45,6 +45,12 @@ enum RecordPayloadCodec {
         return openedText(from: existing.payload, using: protector) != nil
     }
 
+    /// Whether `payload` is stored sealed, whatever key it needs.
+    static func isSealed(_ payload: Data) -> Bool {
+        guard let data = Data(base64Encoded: String(decoding: payload, as: UTF8.self)) else { return false }
+        return DataCipher.isEnvelope(data)
+    }
+
     static func hasUnreadableEnvelope(_ payload: Data, using protector: FileProtector) -> Bool {
         guard protector.isEncrypting else { return false } // locked folders are not damaged
         let stored = String(decoding: payload, as: UTF8.self)

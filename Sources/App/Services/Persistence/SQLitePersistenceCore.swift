@@ -281,6 +281,24 @@ final class SQLitePersistenceCore: PersistenceCore {
         return result
     }
 
+    /// Every record of every kind, or an error when SQLite stopped before the end.
+    /// The reads above return what they got; a pass that converts the database, or
+    /// decides whether its key can go, has to know it saw everything.
+    func readEveryRecord() throws -> [PersistedRecord] {
+        let sql = "SELECT kind, id, owner_id, item_id, payload, created_at, updated_at FROM records ORDER BY created_at ASC;"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw currentFailure(fallback: .unknown) }
+        defer { sqlite3_finalize(stmt) }
+        var result: [PersistedRecord] = []
+        var code = sqlite3_step(stmt)
+        while code == SQLITE_ROW {
+            result.append(row(stmt))
+            code = sqlite3_step(stmt)
+        }
+        guard code == SQLITE_DONE else { throw currentFailure(fallback: .unknown) }
+        return result
+    }
+
     @discardableResult
     func put(_ record: PersistedRecord) -> Bool {
         // INSERT OR REPLACE swaps the whole row by (kind, id), matching the

@@ -261,4 +261,33 @@ final class SQLitePersistenceCoreTests: XCTestCase {
             XCTAssertEqual(failure?.reason, "The data folder couldn't be created.")
         }
     }
+
+    // MARK: - Reads that stop early
+
+    func testReadEveryRecordReturnsAllKinds() throws {
+        core.put(record("a", kind: "comment", body: "one"))
+        core.put(record("b", kind: "note", body: "two"))
+        XCTAssertEqual(Set(try core.readEveryRecord().map(\.id)), ["a", "b"])
+    }
+
+    /// Overwrites a page in the middle of the file, so a full read hits it.
+    func testReadEveryRecordThrowsWhenThePagesCannotAllBeRead() throws {
+        for i in 0..<400 { core.put(record("r\(i)", kind: "comment", body: String(repeating: "x", count: 500))) }
+        core = nil
+        let handle = try FileHandle(forUpdating: dbURL)
+        let size = try handle.seekToEnd()
+        // Every page but the first few, which hold the schema.
+        var offset: UInt64 = 8 * 4096
+        XCTAssertGreaterThan(size, offset)
+        while offset < size {
+            try handle.seek(toOffset: offset)
+            try handle.write(contentsOf: Data(repeating: 0xFF, count: 4096))
+            offset += 4096
+        }
+        try handle.close()
+
+        let damaged = try SQLitePersistenceCore(opening: dbURL)
+        XCTAssertThrowsError(try damaged.readEveryRecord())
+        core = damaged
+    }
 }

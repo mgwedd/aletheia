@@ -22,9 +22,14 @@ import Foundation
 ///
 /// Text/JSON go through the one-shot cipher, audio through the streaming one,
 /// and the database through `CommentStore.reencrypt`. Errors are collected per
-/// item rather than aborting: a keyed protector reads plaintext and sealed
-/// files alike, so a partially-converted folder still works and the pass can be
-/// safely re-run.
+/// item rather than aborting, and a folder that can't be listed is one: a keyed
+/// protector reads plaintext and sealed files alike, so a partially-converted
+/// folder still works and the pass can be safely re-run.
+///
+/// Turning encryption off ends in removing the only key, so `EncryptionManager`
+/// surrounds that pass with two checks: `unreadableItems` before anything is
+/// converted, and `scanForSealedItems` before the key goes. `sealPlaintext`
+/// puts back what a pass that failed or was cut short had converted.
 enum DataMigrator {
     /// The `.caf` recordings, migrated with the streaming cipher.
     private static let audioNames = ["mic.caf", "call.caf"]
@@ -36,6 +41,7 @@ enum DataMigrator {
 
     struct Result {
         var converted = 0
+        /// What couldn't be converted, as paths inside the data folder.
         var failures: [String] = []
         var isComplete: Bool { failures.isEmpty }
     }
@@ -45,15 +51,13 @@ enum DataMigrator {
         let fm = FileManager.default
         var result = Result()
 
-        migratePatients(in: root, from: from, to: to, into: &result)
-
-        // The pre-migration JSON bundles (`.backups/migrations/files/<snapshot>/`)
-        // mirror the data folder's layout and hold copies of patient.json. A copy
-        // taken while encryption was off would otherwise stay plaintext after it
-        // is turned on, and a sealed copy would be unreadable once it is turned
-        // off and the key removed.
-        for bundle in MigrationBackup.fileBundles(inDataRoot: root) {
-            migratePatients(in: bundle, from: from, to: to, into: &result)
+        for item in items(root: root, failures: &result.failures) {
+            do {
+                try convert(item, from: from, to: to)
+                result.converted += 1
+            } catch {
+                result.failures.append(label(item.url, in: root))
+            }
         }
 
         // Database (field-level): decode with `from`, encode with `to`. Snapshot
@@ -126,61 +130,217 @@ enum DataMigrator {
         }.sorted()
     }
 
-    /// Converts every patient, chat-thread and session file under `root/Patients`.
-    private static func migratePatients(in root: URL, from: FileProtector, to: FileProtector, into result: inout Result) {
+    // MARK: - Checks around removing the key
+
+    /// The items that don't open with `protector`, as paths inside the data
+    /// folder. Reads everything the pass converts and changes nothing.
+    static func unreadableItems(root: URL, using protector: FileProtector) -> [String] {
+        var failures: [String] = []
+        for item in items(root: root, failures: &failures) {
+            do {
+                if item.isAudio {
+                    try protector.verifyLargeFile(at: item.url)
+                } else {
+                    _ = try protector.data(contentsOf: item.url)
+                }
+            } catch {
+                failures.append(label(item.url, in: root))
+            }
+        }
+        let dbURL = CommentStore.databaseURL(root: root)
+        if FileManager.default.fileExists(atPath: dbURL.path) {
+            let opens = CommentStore(root: root, protector: protector)?.everyRecordOpens ?? false
+            if !opens { failures.append(dbURL.lastPathComponent) }
+        }
+        return failures
+    }
+
+    /// Seals every item that is still plaintext and leaves sealed ones alone.
+    /// For a folder that is encrypted but was left partly readable by a pass
+    /// that failed or was cut short.
+    static func sealPlaintext(root: URL, using protector: FileProtector) -> Result {
+        var result = Result()
+        for item in items(root: root, includingUnfinishedWrites: true, failures: &result.failures) {
+            do {
+                guard try !isSealed(item.url) else { continue }
+                try convert(item, from: .passthrough, to: protector)
+                result.converted += 1
+            } catch {
+                result.failures.append(label(item.url, in: root))
+            }
+        }
+        let dbURL = CommentStore.databaseURL(root: root)
+        if FileManager.default.fileExists(atPath: dbURL.path) {
+            let sealed = CommentStore(root: root, protector: protector)?.sealPlaintextRecords() ?? false
+            if !sealed { result.failures.append(dbURL.lastPathComponent) }
+        }
+        return result
+    }
+
+    /// What a look through the whole data folder found.
+    struct SealedScan {
+        /// Files, and the database, that hold something sealed.
+        var sealed: [String] = []
+        /// Folders and files that couldn't be read, so may hold something sealed.
+        var unchecked: [String] = []
+
+        /// `unchecked`, without folders that aren't Aletheia's (the system's own
+        /// hidden ones, say, when the data folder is the top of a disk).
+        var uncheckedRecords: [String] {
+            let own: Set<String> = [
+                "Patients", BackupLayout.rootName,
+                BackupLayout.legacyMigrationsFolderName, BackupLayout.legacySnapshotsFolderName,
+            ]
+            return unchecked.filter { path in
+                let parts = path.split(separator: "/")
+                return parts.count <= 1 || own.contains(String(parts[0]))
+            }
+        }
+    }
+
+    /// Looks through every file under `root`, not only the ones the pass knows,
+    /// for anything sealed. Leaves out encrypted backup archives, which are
+    /// sealed on purpose, and the hidden files an interrupted write leaves
+    /// beside the original it never replaced.
+    static func scanForSealedItems(root: URL) -> SealedScan {
         let fm = FileManager.default
-        let patientsDir = root.appendingPathComponent("Patients", isDirectory: true)
-        let patientDirs = (try? fm.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
-
-        for patientDir in patientDirs {
-            guard (try? patientDir.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { continue }
-
-            for name in patientFileNames {
-                migrateFile(patientDir.appendingPathComponent(name), from: from, to: to, into: &result)
+        let base = root.standardizedFileURL.resolvingSymlinksInPath()
+        var scan = SealedScan()
+        guard fm.fileExists(atPath: base.path) else {
+            scan.unchecked.append(base.lastPathComponent)
+            return scan
+        }
+        var unlisted: [URL] = []
+        guard let walker = fm.enumerator(
+            at: base, includingPropertiesForKeys: [.isRegularFileKey], options: [],
+            errorHandler: { url, _ in
+                unlisted.append(url)
+                return true
             }
-
-            // Chat threads live one-per-file under ChatThreads/ with dynamic
-            // (UUID) names, so enumerate rather than use a fixed list.
-            let threadsDir = patientDir.appendingPathComponent("ChatThreads", isDirectory: true)
-            let threadFiles = (try? fm.contentsOfDirectory(at: threadsDir, includingPropertiesForKeys: nil)) ?? []
-            for file in threadFiles where file.pathExtension == "json" {
-                migrateFile(file, from: from, to: to, into: &result)
-            }
-
-            let sessionDirs = (try? fm.contentsOfDirectory(at: patientDir, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
-            for sessionDir in sessionDirs where isSessionFolder(sessionDir) {
-                for name in sessionFiles(in: sessionDir) {
-                    migrateFile(sessionDir.appendingPathComponent(name), from: from, to: to, into: &result)
-                }
-                for name in audioNames {
-                    migrateAudioFile(sessionDir.appendingPathComponent(name), from: from, to: to, into: &result)
-                }
+        ) else {
+            scan.unchecked.append(base.lastPathComponent)
+            return scan
+        }
+        for case let url as URL in walker {
+            if url.pathExtension == EncryptedBackupArchive.fileExtension || isUnfinishedWrite(url.lastPathComponent) { continue }
+            do {
+                guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
+                if try isSealed(url) { scan.sealed.append(label(url, in: base)) }
+            } catch {
+                scan.unchecked.append(label(url, in: base))
             }
         }
-    }
+        scan.unchecked += unlisted.map { label($0, in: base) }
 
-    private static func migrateFile(_ url: URL, from: FileProtector, to: FileProtector, into result: inout Result) {
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
-        do {
-            let data = try from.data(contentsOf: url)
-            try to.write(data, to: url)
-            result.converted += 1
-        } catch {
-            result.failures.append(url.lastPathComponent)
-        }
-    }
-
-    private static func migrateAudioFile(_ url: URL, from: FileProtector, to: FileProtector, into result: inout Result) {
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
-        do {
-            if to.isEncrypting {
-                try to.sealLargeFileInPlace(at: url) // plaintext → sealed (no-op if already sealed)
+        let dbURL = CommentStore.databaseURL(root: base)
+        if fm.fileExists(atPath: dbURL.path) {
+            if let records = try? SQLitePersistenceCore(url: dbURL)?.readEveryRecord() {
+                if records.contains(where: { RecordPayloadCodec.isSealed($0.payload) }) {
+                    scan.sealed.append(dbURL.lastPathComponent)
+                }
             } else {
-                try from.openLargeFileInPlace(at: url) // sealed → plaintext
+                scan.unchecked.append(dbURL.lastPathComponent)
             }
-            result.converted += 1
+        }
+        return scan
+    }
+
+    // MARK: - Items
+
+    /// A file to convert.
+    private struct Item {
+        let url: URL
+        var isAudio = false
+    }
+
+    /// Every patient, chat-thread and session file under the data folder, and
+    /// under the pre-migration JSON bundles (`.backups/migrations/files/<snapshot>/`),
+    /// which mirror its layout and hold copies of patient.json: a copy taken while
+    /// encryption was off would otherwise stay plaintext after it is turned on, and
+    /// a sealed one would be unreadable once it is turned off and the key removed.
+    ///
+    /// A folder that can't be listed is added to `failures`: what it holds would
+    /// otherwise be passed over in silence.
+    private static func items(
+        root: URL, includingUnfinishedWrites: Bool = false, failures: inout [String]
+    ) -> [Item] {
+        let fm = FileManager.default
+        let bundlesDir = BackupLayout.directory(.migrations, dataRoot: root)
+            .appendingPathComponent(MigrationBackup.filesFolderName, isDirectory: true)
+        _ = list(bundlesDir, in: root, failures: &failures)
+
+        var found: [Item] = []
+        for base in [root] + MigrationBackup.fileBundles(inDataRoot: root) {
+            let patientsDir = base.appendingPathComponent("Patients", isDirectory: true)
+            for patientDir in list(patientsDir, in: root, failures: &failures) where isDirectory(patientDir) {
+                found += patientFileNames.map { Item(url: patientDir.appendingPathComponent($0)) }
+
+                // Chat threads live one-per-file under ChatThreads/ with dynamic
+                // (UUID) names, so enumerate rather than use a fixed list.
+                let threadsDir = patientDir.appendingPathComponent("ChatThreads", isDirectory: true)
+                let threads = list(threadsDir, in: root, failures: &failures)
+                found += threads.filter { $0.pathExtension == "json" }.map { Item(url: $0) }
+
+                let entries = list(patientDir, in: root, failures: &failures)
+                var unfinished = (entries + threads).filter { isUnfinishedWrite($0.lastPathComponent) }
+                for sessionDir in entries where isSessionFolder(sessionDir) {
+                    unfinished += list(sessionDir, in: root, failures: &failures)
+                        .filter { isUnfinishedWrite($0.lastPathComponent) }
+                    found += sessionFiles(in: sessionDir).map { Item(url: sessionDir.appendingPathComponent($0)) }
+                    found += audioNames.map { Item(url: sessionDir.appendingPathComponent($0), isAudio: true) }
+                }
+                if includingUnfinishedWrites { found += unfinished.map { Item(url: $0, isAudio: true) } }
+            }
+        }
+        return found.filter { fm.fileExists(atPath: $0.url.path) }
+    }
+
+    /// The contents of `dir`: empty when there is no such folder, and noted in
+    /// `failures` when there is one that can't be read.
+    private static func list(_ dir: URL, in root: URL, failures: inout [String]) -> [URL] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: dir.path) else { return [] }
+        do {
+            return try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey])
         } catch {
-            result.failures.append(url.lastPathComponent)
+            failures.append(label(dir, in: root))
+            return []
+        }
+    }
+
+    private static func isDirectory(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+    }
+
+    /// The temporary names `SecureFS` and `FileProtector` write under before the
+    /// file takes its real name.
+    private static func isUnfinishedWrite(_ name: String) -> Bool {
+        name.hasPrefix(".") && name.hasSuffix(".tmp")
+    }
+
+    /// Whether the file starts like a sealed one. Throws when it can't be read,
+    /// which is not the same as not sealed.
+    private static func isSealed(_ url: URL) throws -> Bool {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let head = try handle.read(upToCount: DataCipher.magic.count) ?? Data()
+        return head == DataCipher.magic || head == ChunkedCipher.magic
+    }
+
+    /// `url` as a path inside `root`, or its name when it isn't under it.
+    private static func label(_ url: URL, in root: URL) -> String {
+        let base = root.standardizedFileURL.path + "/"
+        let path = url.standardizedFileURL.path
+        return path.hasPrefix(base) ? String(path.dropFirst(base.count)) : url.lastPathComponent
+    }
+
+    private static func convert(_ item: Item, from: FileProtector, to: FileProtector) throws {
+        if !item.isAudio {
+            try to.write(try from.data(contentsOf: item.url), to: item.url)
+        } else if to.requiresProtection {
+            try to.sealLargeFileInPlace(at: item.url) // plaintext → sealed (no-op if already sealed)
+        } else {
+            try from.openLargeFileInPlace(at: item.url) // sealed → plaintext
         }
     }
 }
