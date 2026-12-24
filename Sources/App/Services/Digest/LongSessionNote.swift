@@ -381,7 +381,7 @@ enum LongSessionNote {
         guard corrected.count * 10 >= draft.count * 6 else { return .incomplete }
         if copiesSource(corrected, draft: draft) { return .copiedSource }
         guard headingLines(draft, format).isSubset(of: headingLines(corrected, format)) else { return .incomplete }
-        let matcher = RiskPhraseMatcher(phrases)
+        let matcher = RiskPhraseMatcher(phrases, in: .note)
         let before = Set(sentences(draft, format, matcher: nil))
         let after = Set(sentences(corrected, format, matcher: nil))
         if sentences(draft, format, matcher: matcher).contains(where: { !after.contains($0) }) { return .alteredRisk }
@@ -545,7 +545,8 @@ enum LongSessionNote {
     /// The phrases a new install starts with: suicide, self-harm and violence,
     /// worded so they don't turn up in ordinary talk. The user can edit the list
     /// in Settings (add, remove, clear, reset to this). Matching is case-insensitive
-    /// and whole-word; ' and ’ are the same character.
+    /// and whole-word; ' and ’ are the same character. A phrase in the first person
+    /// also finds the same said to the client, or written about them (`RiskPhraseMatcher`).
     nonisolated static let defaultRiskPhrases: [String] = [
         // Suicide: statements
         "suicide", "suicidal", "kill myself", "killing myself", "end my life", "end my own life",
@@ -809,22 +810,55 @@ extension Prompts {
 /// Finds lines holding any of a list of plain phrases: case-insensitive, whole
 /// word, any run of spaces for a space, and ' ‘ ’ ʼ all the same character.
 /// Phrases are escaped, so no pattern syntax reaches the regex engine.
+///
+/// The phrases are in the client's own words ("hurt myself"). `source` says who
+/// else may be putting them: in a transcript the therapist asks about them
+/// ("hurting yourself"), and a note reports them ("wanted to hurt himself").
 struct RiskPhraseMatcher {
+    /// Where the text to be matched comes from.
+    enum Source {
+        /// Speech: a phrase as typed, or said to the client ("myself" as "yourself").
+        case transcript
+        /// The model's own writing: a phrase about anyone, in any tense.
+        case note
+    }
+
     private static let apostrophes: [Character] = ["'", "\u{2018}", "\u{2019}", "\u{02BC}"]
+
+    /// First-person words as the therapist says them to the client.
+    private static let asked: [String: [String]] = [
+        "i": ["you"], "i've": ["you've"], "me": ["you"], "my": ["your"], "myself": ["yourself"],
+    ]
+
+    /// Words of a phrase as a note writes them about someone.
+    private static let reported: [String: [String]] = [
+        "i": ["you", "he", "she", "they"], "i've": ["you've", "he's", "she's", "they've", "he has", "she has", "they have"],
+        "me": ["you", "him", "her", "them"], "my": ["your", "his", "her", "their"],
+        "myself": ["yourself", "himself", "herself", "themself", "themselves"],
+        "don't": ["doesn't", "didn't", "do not", "does not", "did not"], "can't": ["couldn't", "cannot", "could not"],
+        "want": ["wants", "wanted", "wanting"], "wish": ["wishes", "wished", "wishing"], "hope": ["hopes", "hoped", "hoping"],
+        "kill": ["kills", "killed", "killing"], "hurt": ["hurts", "hurting"], "harm": ["harms", "harmed", "harming"],
+        "cut": ["cuts", "cutting"], "burn": ["burns", "burned", "burning"], "hit": ["hits", "hitting"],
+        "hang": ["hangs", "hanged", "hanging"], "stab": ["stabs", "stabbed", "stabbing"],
+        "shoot": ["shoots", "shot", "shooting"], "murder": ["murders", "murdered", "murdering"],
+        "end": ["ends", "ended", "ending"], "take": ["takes", "took", "taking"],
+        "jump": ["jumps", "jumped", "jumping"], "walk": ["walks", "walked", "walking"],
+    ]
 
     private let regex: NSRegularExpression?
     /// Used only if the pattern ever fails to compile: case-insensitive
     /// substring matching on the phrases themselves, so a failure never means no matches.
     private let literals: [String]
 
-    init(_ phrases: [String], forceLiteralFallback: Bool = false) {
-        let apostrophe = #"['‘’ʼ]"#
+    init(_ phrases: [String], in source: Source = .transcript, forceLiteralFallback: Bool = false) {
+        let otherForms = source == .note ? Self.reported : Self.asked
         let parts = phrases.compactMap { raw -> String? in
-            let words = raw.split(whereSeparator: \.isWhitespace)
+            let words = raw.split(whereSeparator: \.isWhitespace).map(String.init)
             guard !words.isEmpty else { return nil }
-            return words.map { word in
-                word.map { Self.apostrophes.contains($0) ? apostrophe : NSRegularExpression.escapedPattern(for: String($0)) }
-                    .joined()
+            return words.map { word -> String in
+                let others = otherForms[Self.straight(word).lowercased()] ?? []
+                let forms = ([word] + others).map { Self.pattern(for: $0) }
+                return forms.count == 1 ? forms[0] : "(?:" + forms.joined(separator: "|") + ")"
             }.joined(separator: #"\s+"#)
         }
         literals = phrases.map { Self.straight($0.trimmingCharacters(in: .whitespacesAndNewlines)) }.filter { !$0.isEmpty }
@@ -837,6 +871,14 @@ struct RiskPhraseMatcher {
             options: [.caseInsensitive])
         if compiled == nil { assertionFailure("risk phrase pattern failed to compile") }
         regex = compiled
+    }
+
+    /// `words` escaped, any run of spaces for a space, any apostrophe for an apostrophe.
+    private static func pattern(for words: String) -> String {
+        words.split(whereSeparator: \.isWhitespace).map { word in
+            word.map { apostrophes.contains($0) ? #"['‘’ʼ]"# : NSRegularExpression.escapedPattern(for: String($0)) }
+                .joined()
+        }.joined(separator: #"\s+"#)
     }
 
     /// Where the first phrase sits in `text`, if any does.
