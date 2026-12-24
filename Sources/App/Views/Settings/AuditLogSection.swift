@@ -115,7 +115,7 @@ struct AuditLogSection: View {
                 Spacer()
             }
             if let verificationMessage {
-                SettingsCaption(verificationMessage)
+                SettingsCaption(verificationMessage).spoken(verificationMessage)
             }
         }
         .onAppear(perform: load)

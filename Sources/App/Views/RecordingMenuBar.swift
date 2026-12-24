@@ -240,7 +240,13 @@ struct RecordingMenuBar: View {
                 consentFields
             }
             Button {
-                if let patient = selectedPatient { Task { await start(for: patient) } }
+                if let patient = selectedPatient {
+                    Task {
+                        await start(for: patient)
+                        // Every refusal, the same one twice included.
+                        if let startProblem { SpokenNotice.post(startProblem) }
+                    }
+                }
             } label: {
                 Label(MenuBarPanel.Strings.startRecording, systemImage: "record.circle")
                     .frame(maxWidth: .infinity)

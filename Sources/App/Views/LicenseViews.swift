@@ -51,7 +51,7 @@ struct LicenseEntryView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let error {
-                Label(error.errorDescription ?? "The license key was not accepted.", systemImage: "exclamationmark.triangle.fill")
+                Label(Self.words(for: error), systemImage: "exclamationmark.triangle.fill")
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.recording.color)
                     .fixedSize(horizontal: false, vertical: true)
@@ -81,6 +81,10 @@ struct LicenseEntryView: View {
         }
     }
 
+    private static func words(for error: LicenseError) -> String {
+        error.errorDescription ?? "The license key was not accepted."
+    }
+
     private func submit() {
         switch license.install(text) {
         case .success(let token):
@@ -90,6 +94,8 @@ struct LicenseEntryView: View {
             onInstalled(token)
         case .failure(let failure):
             error = failure
+            // Here, not as the line appears: the same refusal twice is said twice.
+            SpokenNotice.post(Self.words(for: failure))
         }
     }
 }
