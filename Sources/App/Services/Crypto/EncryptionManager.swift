@@ -75,6 +75,9 @@ final class EncryptionManager: ObservableObject {
     /// whenever the key or on/off state changes.
     var onProtectionChanged: (() -> Void)?
 
+    /// Called just before a lock drops the key, the last moment the folder can be written.
+    var onWillLock: (() -> Void)?
+
     /// Set by `AppModel` to write key and key-storage changes to the activity
     /// log. Notes are fixed text; nothing about the key itself is passed.
     var recordAudit: (AuditAction, AuditDetail) -> Void = { _, _ in }
@@ -192,10 +195,13 @@ final class EncryptionManager: ObservableObject {
     /// Seals anything a conversion that failed or was cut short left readable.
     /// Runs before the stores are rebuilt with the key, so nothing else is writing.
     /// Looks through the folder only after such a conversion, and once for a folder
-    /// this Mac hasn't checked before.
+    /// this Mac hasn't checked before. A keystore without the marker file is a
+    /// conversion too: turning encryption off removes the marker first.
     private func sealLeftovers(at root: URL) {
-        let converting = (try? Data(contentsOf: markerURL(root))) == Self.convertingMark
-        guard dek != nil, converting || !defaults.bool(forKey: sealCheckedDefaultsKey(root)) else { return }
+        let marker = try? Data(contentsOf: markerURL(root))
+        let converting = marker == nil || marker == Self.convertingMark
+        guard dek != nil, converting || !defaults.bool(forKey: sealCheckedDefaultsKey(root)),
+              !DataSchema.isFromNewerApp(root: root) else { return }
         guard DataMigrator.sealPlaintext(root: root, using: protector).isComplete else { return }
         noteEverythingSealed(at: root)
     }
@@ -225,8 +231,10 @@ final class EncryptionManager: ObservableObject {
             return
         }
         if keyedRoot != root { dek = nil }
-        // Folders encrypted before the marker existed get one now.
-        if Keystore.exists(at: root), !markerPresent(at: root) { try? writeMarker(at: root) }
+        // Folders encrypted before the marker existed get one now. So does one whose
+        // conversion stopped between the marker and the keystore, so the next unlock
+        // looks through it.
+        if Keystore.exists(at: root), !markerPresent(at: root) { try? writeMarker(at: root, converting: true) }
         if dek != nil {
             state = .unlocked
         } else {
@@ -321,6 +329,7 @@ final class EncryptionManager: ObservableObject {
         guard !Keystore.exists(at: root) else { throw ManagerError.alreadyEnabled }
         // A new key here would orphan whatever the lost keystore sealed.
         guard !markerPresent(at: root) else { throw ManagerError.keystoreMissing }
+        guard !DataSchema.isFromNewerApp(root: root) else { throw FileProtector.ProtectorError.folderNeedsNewerApp }
         guard PassphraseStrength.meetsRequirement(passphrase) else { throw ManagerError.passphraseTooShort }
         let (keystore, dek) = try Keystore.create(
             passphrase: passphrase, recoveryKey: recoveryKey, iterations: iterations
@@ -357,6 +366,7 @@ final class EncryptionManager: ObservableObject {
         guard let root = dataRoot, Keystore.exists(at: root) else { throw ManagerError.notEnabled }
         guard let key = dek else { throw ManagerError.locked }
         guard !isWritingInBackground() else { throw ManagerError.busy }
+        guard !DataSchema.isFromNewerApp(root: root) else { throw FileProtector.ProtectorError.folderNeedsNewerApp }
         let unreadable = DataMigrator.unreadableItems(root: root, using: protector)
         guard unreadable.isEmpty else { throw ManagerError.decryptionIncomplete(unreadable) }
         let rememberedID = Keystore.load(from: root)?.id
@@ -516,6 +526,7 @@ final class EncryptionManager: ObservableObject {
     /// "Lock when hidden" is on.
     func lock() {
         guard dek != nil else { return }
+        onWillLock?()
         dek = nil
         state = .lockedNeedsPassphrase
         TranscriptCompactor.clearCache()

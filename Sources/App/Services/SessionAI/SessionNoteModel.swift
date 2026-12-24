@@ -52,8 +52,18 @@ final class SessionNoteModel: ObservableObject {
     var alert: (AIAlert) -> Void = { _ in }
     /// Called after the note on disk changed, so lists can refresh.
     var sessionUpdated: () -> Void = {}
+    /// Set when the session's screen goes away. A run outlives it, and then a
+    /// failure is announced in the main window, as nobody would see an alert.
+    var hasLeftScreen = false
 
     private var noteWaiter: Task<Void, Never>?
+    /// The queue's id for the last note started here.
+    private var ownJobID: UUID?
+    private var watchers = Set<AnyCancellable>()
+    /// The note text on screen when Sign note… was pressed.
+    private var reviewedText: String?
+    /// The saved note the open editor started from.
+    private var editingOriginal = ""
     /// The format of the note being edited; the chosen format can change under the editor.
     private var editingFormat: ProgressNoteFormat?
     private var bag = Set<AnyCancellable>()
@@ -80,9 +90,33 @@ final class SessionNoteModel: ObservableObject {
         self.patient = patient
         self.session = session
         self.material = material
+        hasLeftScreen = false
+        watchers = []
+        // Whether another run is writing this session's note shows on the buttons.
+        integrations.inferenceQueue.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &watchers)
+        // A note written by a run this screen didn't start (it was left and
+        // opened again, or the note is written after recording) shows when it lands.
+        integrations.noteReady.$notice.dropFirst().compactMap { $0 }
+            .sink { [weak self] notice in self?.noteLanded(notice) }.store(in: &watchers)
     }
 
     var isConfigured: Bool { appModel != nil }
+
+    private func noteLanded(_ notice: NoteReadyCenter.Notice) {
+        // A closed screen must not take the edits kept for the next one (`showSaved`).
+        guard !hasLeftScreen, notice.isReady, notice.sessionID == session.id, notice.format == shownFormat,
+              !isEditingNote, !runner.isStreaming, !runner.isQueued else { return }
+        showSaved(for: shownFormat)
+    }
+
+    /// This session's note is waiting or being written by a run this screen
+    /// didn't start, so the note shown is about to be replaced.
+    var isWrittenElsewhere: Bool {
+        guard isConfigured else { return false }
+        let job = integrations.inferenceQueue.id(ofJobLabelled: AutoNoteDrafter.label(for: session.id))
+        return job != nil && job != ownJobID
+    }
 
     // MARK: - Showing the saved note
 
@@ -141,12 +175,19 @@ final class SessionNoteModel: ObservableObject {
         return false
     }
 
+    /// Signs the text that was on screen when Sign note… was pressed. If the
+    /// saved note is any other, nothing is signed and the saved one is shown.
     func sign() {
         guard let store = appModel.store else { return }
+        let reviewed = reviewedText ?? summaryText
+        reviewedText = nil
         do {
-            try store.signNote(for: patient, session: session, format: shownFormat)
+            try store.signNote(for: patient, session: session, format: shownFormat, reviewed: reviewed)
             refreshNoteStatus()
             sessionUpdated()
+        } catch StoreError.noteChanged {
+            showSaved(for: shownFormat)
+            alert(.message(NoteWords.changedBeforeSigning))
         } catch {
             alert(.message(error.localizedDescription))
         }
@@ -167,7 +208,7 @@ final class SessionNoteModel: ObservableObject {
     /// The shown note was generated from an earlier version of the saved
     /// transcript. Hidden while a (re)generation is running.
     var noteIsOutdated: Bool {
-        !summaryText.isEmpty && !runner.isStreaming && !runner.isQueued
+        !summaryText.isEmpty && !runner.isStreaming && !runner.isQueued && !isWrittenElsewhere
             && NoteFreshness.isOutdated(recorded: noteFingerprint, transcript: material.transcriptText)
     }
 
@@ -184,11 +225,20 @@ final class SessionNoteModel: ObservableObject {
 
     func beginEditing() {
         noteDraft = summaryText
+        editingOriginal = summaryText
         editingFormat = shownFormat
         isEditingNote = true
     }
 
-    func cancelEditing() { isEditingNote = false }
+    /// Closes the editor on the note as saved now, which can be newer than the
+    /// one the edit started from.
+    func cancelEditing() {
+        guard isEditingNote else { return }
+        isEditingNote = false
+        if let saved = appModel.store?.note(for: patient, session: session, format: shownFormat), saved != summaryText {
+            showSaved(for: shownFormat)
+        }
+    }
 
     var canSaveEdit: Bool { NoteEditing.canSave(draft: noteDraft, original: summaryText) }
 
@@ -199,7 +249,7 @@ final class SessionNoteModel: ObservableObject {
     /// when the note goes off screen by a route that can't ask first.
     func keepUnsavedEdit() {
         guard isEditingNote, let editingFormat else { return }
-        UnsavedNoteDrafts.stash(noteDraft, saved: summaryText, for: session.id, format: editingFormat)
+        UnsavedNoteDrafts.stash(noteDraft, saved: editingOriginal, for: session.id, format: editingFormat)
     }
 
     /// Reopens the editor on text kept by `keepUnsavedEdit`. A note that can't
@@ -207,8 +257,9 @@ final class SessionNoteModel: ObservableObject {
     private func resumeUnsavedEdit(for format: ProgressNoteFormat) {
         guard !noteLocked, !summaryText.isEmpty,
               let draft = UnsavedNoteDrafts.take(for: session.id, format: format),
-              NoteEditing.canSave(draft: draft, original: summaryText) else { return }
-        noteDraft = draft
+              NoteEditing.canSave(draft: draft.text, original: summaryText) else { return }
+        noteDraft = draft.text
+        editingOriginal = draft.original
         editingFormat = format
         isEditingNote = true
     }
@@ -219,6 +270,7 @@ final class SessionNoteModel: ObservableObject {
         if transcriptHasUnsavedEdits {
             confirmingTranscriptBeforeSigning = true
         } else {
+            reviewedText = summaryText
             confirmingSign = true
         }
     }
@@ -232,11 +284,15 @@ final class SessionNoteModel: ObservableObject {
         }
         guard canSaveEdit else { return false }
         do {
-            try store.saveEditedNote(noteDraft, for: patient, session: session, format: shownFormat)
+            try store.saveEditedNote(
+                noteDraft, for: patient, session: session, format: shownFormat, original: editingOriginal)
             summaryText = noteDraft
             isEditingNote = false
             sessionUpdated()
             return true
+        } catch StoreError.noteChanged {
+            alert(.message(NoteWords.changedWhileEditing))
+            return false
         } catch {
             alert(.message(error.localizedDescription))
             return false
@@ -246,22 +302,24 @@ final class SessionNoteModel: ObservableObject {
     func restorePrevious() {
         guard let store = appModel.store else { return }
         do {
-            if let restored = try store.restorePreviousNote(for: patient, session: session, format: shownFormat) {
-                summaryText = restored
+            if try store.restorePreviousNote(for: patient, session: session, format: shownFormat) != nil {
                 sessionUpdated()
             }
         } catch {
             alert(.message(error.localizedDescription))
         }
+        // Also after a failure, which can come once the text is swapped.
+        showSaved(for: shownFormat)
     }
 
     // MARK: - Generating
 
     /// Regenerate asks first when it would replace the user's edits; an
     /// untouched generated note is replaced straight away. (The Store keeps the
-    /// edited text as the previous version either way.)
+    /// edited text as the previous version either way.) Does nothing while the
+    /// note is being edited.
     func requestGenerate() {
-        guard let store = appModel.store, !noteLocked else { return }
+        guard let store = appModel.store, !noteLocked, !isEditingNote else { return }
         let state = store.noteEditState(for: patient, session: session, format: shownFormat)
         if state == .unreadable {
             alert(.message(StoreError.noteUnreadable.localizedDescription))
@@ -282,6 +340,20 @@ final class SessionNoteModel: ObservableObject {
     func cancelWaiter() {
         noteWaiter?.cancel()
         noteWaiter = nil
+    }
+
+    /// The "note ready" notice in the main window, and the notification.
+    private static func announceReady(
+        _ patient: Patient, _ session: SessionRecord, _ format: ProgressNoteFormat,
+        integrations: Integrations, settings: AppSettings
+    ) {
+        integrations.noteReady.announce(patient: patient, session: session, format: format)
+        let notifier = integrations.makeNotifier()
+        let policy = PatientLabel.Policy.current(showFullName: settings.notificationsShowPatientNames)
+        Task {
+            await notifier.post(
+                SessionNotifications.summaryReady(patientName: patient.name, date: session.date, policy: policy))
+        }
     }
 
     func generate() {
@@ -321,9 +393,14 @@ final class SessionNoteModel: ObservableObject {
         integrations.digests.cancel(session.id)
         let format = shownFormat
         generatingFormat = format
+        // What a note finished after the folder locked needs to be saved later.
+        let folder = appModel.lastDataRootPath
+        let replacing = store.noteTextFingerprint(for: patient, session: session, format: format)
         noteHighWater = ProgressHighWater()
         let depth = settings.noteDepth
         let instructions = settings.noteInstructions[format.rawValue]
+        // The profile as saved now: it can be edited while this session is open.
+        let patient = appModel.current(self.patient)
         // Snapshot the inputs now; the request itself is only made when the
         // queue starts this job (it may be waiting behind a chat answer).
         let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
@@ -338,7 +415,6 @@ final class SessionNoteModel: ObservableObject {
         let riskPhrases = settings.riskPhrases
         let model = service.model
         let produced = CoverageBox()
-        let patient = patient!
         let session = session!
         let runner = runner
         runner.start(
@@ -385,7 +461,9 @@ final class SessionNoteModel: ObservableObject {
                 if shownFormat == format { summaryText = SpeakerCodes.scrub(text, clientName: patient.name) }
             },
             onError: { [self] error in
-                if let incident = AIEngineIncident.from(error: error) {
+                if hasLeftScreen {
+                    announceFailure(patient: patient, session: session, format: format)
+                } else if let incident = AIEngineIncident.from(error: error) {
                     alert(.engine(incident, kind: .note, retry: { [weak self] in self?.generate() }))
                 } else {
                     alert(.message(error.localizedDescription))
@@ -425,7 +503,23 @@ final class SessionNoteModel: ObservableObject {
                 do {
                     try store.saveGeneratedNote(final, for: patient, session: session, format: format, generatedFromTranscript: transcript, coverage: produced.text)
                 } catch {
-                    alert(.message(error.localizedDescription))
+                    if store.isLocked, let folder, !discardsStoppedNote {
+                        // The encrypted folder locked while this was written: the
+                        // text waits, in memory, for the folder to be unlocked. (A
+                        // background draft is written again instead, NOT-085.)
+                        integrations.lockedNotes.hold(FinishedNote(
+                            text: final, sessionID: session.id, format: format, folder: folder,
+                            transcriptFingerprint: NoteFreshness.fingerprint(of: transcript),
+                            coverage: produced.text, replacing: replacing
+                        ), appModel: appModel) { [weak integrations = self.integrations, weak settings = self.settings] in
+                            guard let integrations, let settings else { return }
+                            SessionNoteModel.announceReady($0, $1, format, integrations: integrations, settings: settings)
+                        }
+                    } else if hasLeftScreen {
+                        announceFailure(patient: patient, session: session, format: format)
+                    } else {
+                        alert(.message(error.localizedDescription))
+                    }
                     if shownFormat == format {
                         summaryText = savedNote(for: format)
                         noteCoverage = savedCoverage(for: format)
@@ -441,14 +535,23 @@ final class SessionNoteModel: ObservableObject {
                     noteCoverage = savedCoverage(for: format)
                 }
                 sessionUpdated()
-                integrations.noteReady.announce(patient: patient, session: session, format: format)
-                let notifier = integrations.makeNotifier()
-                let policy = PatientLabel.Policy.current(showFullName: settings.notificationsShowPatientNames)
-                Task {
-                    await notifier.post(
-                        SessionNotifications.summaryReady(patientName: patient.name, date: session.date, policy: policy))
-                }
+                Self.announceReady(patient, session, format, integrations: integrations, settings: settings)
             }
         )
+        ownJobID = integrations.inferenceQueue.id(ofJobLabelled: jobLabel)
+    }
+
+    /// Says in the main window, and in a notification, that a note failed once
+    /// its session was closed. Not for a note the person stopped, or a patient
+    /// deleted since.
+    private func announceFailure(patient: Patient, session: SessionRecord, format: ProgressNoteFormat) {
+        guard !noteStopping, appModel.store?.wasDeleted(patient) != true else { return }
+        integrations.noteReady.announce(patient: patient, session: session, format: format, ready: false)
+        let notifier = integrations.makeNotifier()
+        let policy = PatientLabel.Policy.current(showFullName: settings.notificationsShowPatientNames)
+        Task {
+            await notifier.post(
+                SessionNotifications.summaryProblem(patientName: patient.name, date: session.date, policy: policy))
+        }
     }
 }

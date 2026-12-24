@@ -313,6 +313,35 @@ final class AuditLogTests: XCTestCase {
         XCTAssertEqual(copy.verifyIntegrity(), .verified(count: 3))
     }
 
+    /// The way a log on a Mac that has had the app for a while came to be: a database
+    /// from before the log existed, the old text log imported, a safety copy put back
+    /// and more entries after it. None of that may read as missing entries.
+    func testAnUpgradedImportedAndRestoredLogVerifies() throws {
+        let folder = root.appendingPathComponent("upgraded", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let database = folder.appendingPathComponent("Aletheia.sqlite")
+        let baseline = Array(SchemaMigrator.migrations.prefix(1))
+        XCTAssertEqual(try SQLitePersistenceCore(opening: database, migrations: baseline).schemaVersion, 1)
+        let line = #"{"action":"appUnlocked","appVersion":"1.0","at":"2026-01-01T00:00:00Z","detail":"old"}"# + "\n"
+        try Data((line + line).utf8).write(to: folder.appendingPathComponent(AuditLog.legacyFileName))
+
+        func open() -> AuditLog { AuditLog(root: folder, keyProvider: { [weak self] in self?.testKey }) }
+        var upgraded: AuditLog? = open()
+        XCTAssertEqual(upgraded?.verifyIntegrity(), .verified(count: 2))
+        let copy = folder.appendingPathComponent("copy.sqlite")
+        XCTAssertEqual(upgraded?.core?.snapshot(to: copy), true)
+        _ = try upgraded?.record(.appUnlocked)
+        XCTAssertEqual(upgraded?.verifyIntegrity(), .verified(count: 3))
+
+        upgraded = nil
+        try FileManager.default.removeItem(at: database)
+        try FileManager.default.moveItem(at: copy, to: database)
+        let restored = open()
+        XCTAssertEqual(restored.verifyIntegrity(), .verified(count: 2))
+        try restored.record(.appUnlocked)
+        XCTAssertEqual(restored.verifyIntegrity(), .verified(count: 3))
+    }
+
     func testALogThatCannotBeReadIsUnverifiableNotVerified() throws {
         try log.record(.appUnlocked)
         try log.core?.executeRaw("ALTER TABLE audit_events RENAME TO audit_events_gone;")

@@ -433,9 +433,9 @@ struct SettingsView: View {
     /// at-rest encryption is on — kept audio must be ciphertext, never plaintext.
     private var audioRetentionCaption: String {
         if encryption.isEnabled {
-            return "By default, recordings are deleted the moment a session is transcribed — the transcript is kept as the document of record. (If no speech is detected, or none is found in call audio that has sound, the recording is kept so nothing is lost.) Turn this on to keep the original audio too; it stays encrypted at rest with your other data."
+            return "By default, recordings are deleted the moment a session is transcribed — the transcript is kept as the document of record. (If no speech is detected, the recording is kept so nothing is lost.) Turn this on to keep the original audio too; it stays encrypted at rest with your other data."
         } else {
-            return "By default, recordings are deleted the moment a session is transcribed — only the transcript is kept. (If no speech is detected, or none is found in call audio that has sound, the recording is kept so nothing is lost, and it isn't encrypted while Extra Encryption is off.) Keeping the original audio requires turning on encryption (Encryption pane), so any retained recording stays encrypted at rest rather than sitting on disk in the clear."
+            return "By default, recordings are deleted the moment a session is transcribed — only the transcript is kept. (If no speech is detected, the recording is kept so nothing is lost, and it isn't encrypted while Extra Encryption is off.) Keeping the original audio requires turning on encryption (Encryption pane), so any retained recording stays encrypted at rest rather than sitting on disk in the clear."
         }
     }
 
@@ -1010,7 +1010,7 @@ struct SettingsView: View {
     private var exportAllSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Export all records").eyebrowStyle()
-            SettingsCaption("Copies every patient's notes, transcripts and kept recordings (private comments and psychotherapy notes are not included) into a folder of ordinary files that open without Aletheia. This never needs a license key. The copy isn't encrypted by Aletheia, so save it to this Mac with FileVault on or to an encrypted external drive.")
+            SettingsCaption("Copies every patient's notes, transcripts and kept recordings (clinical history, medications, AI conversations, private comments and psychotherapy notes are not included) into a folder of ordinary files that open without Aletheia. This never needs a license key. The copy isn't encrypted by Aletheia, so save it to this Mac with FileVault on or to an encrypted external drive.")
             HStack(spacing: 8) {
                 Button("Export All Records…") { requireAuth(.exportAllRecords) { chooseExportAllFolder() } }
                     .buttonStyle(.themed)

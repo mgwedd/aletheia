@@ -9,7 +9,6 @@ extension Copy {
     static let onlyYourMicrophone = "Only your microphone was recorded"
     static let everyLineIsYou = "every line is labeled You"
     static let noSpeechInCallAudio = "No speech was found in the call audio"
-    static let theRecordingWasKept = "The recording was kept"
     static let onlyMicrophoneTranscribed = "Only your microphone was transcribed"
     static let partNotSaved = "Part of this recording hasn't been saved to the session yet"
     static let encryptionIsOffNotice = "the kept recording is not encrypted"

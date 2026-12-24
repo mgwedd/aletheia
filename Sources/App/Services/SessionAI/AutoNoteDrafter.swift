@@ -30,6 +30,10 @@ final class AutoNoteDrafter {
 
     static func label(for sessionID: UUID) -> String { "progress note \(sessionID.uuidString)" }
 
+    /// Whether sessions can be read and notes saved now: false while an encrypted
+    /// folder is locked, when `wants` can't tell.
+    var canReadSessions: Bool { appModel.store.map { !$0.isLocked } ?? false }
+
     /// Whether the session still wants a note: it has a transcript, nothing is
     /// saved for the chosen format and nothing in it is signed.
     func wants(patient: Patient, session: SessionRecord) -> Bool {
@@ -45,6 +49,8 @@ final class AutoNoteDrafter {
     /// for it is already being written, from its screen or here).
     func start(patient: Patient, session: SessionRecord) -> Bool {
         let label = Self.label(for: session.id)
+        // As they are now: the name may have changed while the note waited.
+        let current = appModel.patients.first { $0.id == patient.id } ?? patient
         guard !integrations.inferenceQueue.hasJob(labelled: label), let store = appModel.store else { return false }
         let material = SessionInputs()
         material.transcriptText = (try? store.readTranscript(for: patient, session: session)) ?? ""
@@ -53,7 +59,7 @@ final class AutoNoteDrafter {
         let model = SessionNoteModel()
         model.configure(
             appModel: appModel, integrations: integrations, settings: settings,
-            patient: patient, session: session, material: material)
+            patient: current, session: session, material: material)
         model.discardsStoppedNote = true
         model.sessionUpdated = { [weak appModel] in appModel?.refreshPatients() }
         model.refreshHasPreviousNote()

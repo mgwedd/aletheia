@@ -47,12 +47,13 @@ enum SessionNotifications {
     }
 
     /// The transcript was saved, but only the microphone held speech, so it may
-    /// be missing the other person. Sent instead of "Transcript ready".
+    /// be missing the other person. Sent instead of "Transcript ready", and worded so
+    /// that someone who sees clients in person can tell nothing is wrong.
     static func onlyMicrophoneTranscribed(patientName: String, date: Date, policy: PatientLabel.Policy) -> AppNotificationContent {
         AppNotificationContent(
             identifier: "transcription-one-sided-\(date.timeIntervalSince1970)",
             title: "Only your microphone was transcribed",
-            body: "\(sessionPhrase(patientName, date: date, policy)) has a transcript, but with no speech from the call. Open the session to see why."
+            body: "\(sessionPhrase(patientName, date: date, policy)) has a transcript. If this was a call, the other person's words may be missing or under You."
         )
     }
 
@@ -74,11 +75,30 @@ enum SessionNotifications {
         )
     }
 
+    /// A note that failed after its session was closed, so nobody saw the alert.
+    static func summaryProblem(patientName: String, date: Date, policy: PatientLabel.Policy) -> AppNotificationContent {
+        AppNotificationContent(
+            identifier: "summary-problem-\(date.timeIntervalSince1970)",
+            title: "Summary needs attention",
+            body: "The AI summary for \(label(patientName, policy).full ? sessionPhrase(patientName, date: date, policy) : "your session") wasn't written. Open the session to try again."
+        )
+    }
+
     static func longRecordingReminder(patientName: String, policy: PatientLabel.Policy) -> AppNotificationContent {
         AppNotificationContent(
             identifier: "long-recording",
             title: "Still recording",
             body: "\(label(patientName, policy).full ? "\(label(patientName, policy).text)'s session" : "Your session") has been recording for over 90 minutes. Did you forget to end it?"
+        )
+    }
+
+    /// The summary "Write the summary after recording" promised couldn't be
+    /// written, after several tries.
+    static func summaryNotWritten(patientName: String, date: Date, policy: PatientLabel.Policy) -> AppNotificationContent {
+        AppNotificationContent(
+            identifier: "summary-not-written-\(date.timeIntervalSince1970)",
+            title: "Summary not written",
+            body: "\(sessionPhrase(patientName, date: date, policy)) has a transcript, but its AI summary couldn't be written. Open the session's Notes tab to try again."
         )
     }
 

@@ -74,10 +74,14 @@ final class InferenceQueue: ObservableObject {
         return info
     }
 
-    /// Whether a job with this label is running or waiting.
-    func hasJob(labelled label: String) -> Bool {
-        running?.label == label || waiting.contains { $0.label == label }
+    /// The job with this label that is running or waiting, if any.
+    func id(ofJobLabelled label: String) -> UUID? {
+        if let running, running.label == label { return running.id }
+        return waiting.first { $0.label == label }?.id
     }
+
+    /// Whether a job with this label is running or waiting.
+    func hasJob(labelled label: String) -> Bool { id(ofJobLabelled: label) != nil }
 
     /// Cancels a job. A waiting job is dropped and never runs. The running job
     /// has its task cancelled; the next job starts once its body returns.

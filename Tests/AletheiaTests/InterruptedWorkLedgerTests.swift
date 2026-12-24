@@ -83,6 +83,44 @@ final class InterruptedWorkLedgerTests: XCTestCase {
         XCTAssertTrue(contents.contains(second))
     }
 
+    /// The list as app versions from before notes were listed read it.
+    private struct EarlierEntry: Codable, Equatable {
+        enum Kind: String, Codable { case transcription, digest }
+        let kind: Kind
+        let patientID: UUID
+        let sessionFolder: String
+    }
+
+    func testAnEarlierVersionStillReadsAListWithANoteInIt() throws {
+        let transcription = item("a")
+        let note = InterruptedWork(kind: .note, patientID: UUID(), sessionFolder: "b", tries: 2)
+        ledger.save([transcription, note])
+
+        let seen = try JSONDecoder().decode([EarlierEntry].self, from: Data(contentsOf: ledger.url))
+        XCTAssertEqual(seen, [
+            EarlierEntry(kind: .transcription, patientID: transcription.patientID, sessionFolder: "a"),
+            EarlierEntry(kind: .digest, patientID: note.patientID, sessionFolder: "b"),
+        ])
+        XCTAssertEqual(ledger.load(), [transcription, note], "this version knows the note, and its tries")
+    }
+
+    func testAListFromAnEarlierVersionStillReads() throws {
+        let old = [EarlierEntry(kind: .digest, patientID: UUID(), sessionFolder: "s")]
+        try JSONEncoder().encode(old).write(to: ledger.url)
+        XCTAssertEqual(ledger.load(), [InterruptedWork(kind: .digest, patientID: old[0].patientID, sessionFolder: "s")])
+    }
+
+    func testANoteListedAgainIsNotListedTwice() {
+        let patient = UUID()
+        func note(_ tries: Int) -> InterruptedWork {
+            InterruptedWork(kind: .note, patientID: patient, sessionFolder: "s", tries: tries)
+        }
+        let digest = InterruptedWork(kind: .digest, patientID: patient, sessionFolder: "s")
+        ledger.record([note(0), digest])
+        ledger.record([note(1)])
+        XCTAssertEqual(ledger.load(), [note(1), digest])
+    }
+
     func testAReadableListIsNotSetAside() {
         let a = item("a"), b = item("b")
         ledger.record([a])

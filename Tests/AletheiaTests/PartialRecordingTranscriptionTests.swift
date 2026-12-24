@@ -125,6 +125,19 @@ final class PartialRecordingTranscriptionTests: XCTestCase {
         XCTAssertFalse(exists(desk.call))
     }
 
+    func testAudioPutInPlaceIsNotLeftToAnEarlierFailedDiscard() throws {
+        let desk = try makeDesk()
+        try write("call", to: desk.stagedCall)
+        OrphanAudioSweep.markDiscardPending(for: desk.session.id, stagingRoot: desk.stagingRoot)
+
+        XCTAssertTrue(OrphanAudioSweep.placeStagedAudio(
+            for: desk.patient, session: desk.session, store: desk.store, protector: .passthrough,
+            stagingRoot: desk.stagingRoot))
+
+        XCTAssertTrue(exists(desk.call))
+        XCTAssertFalse(OrphanAudioSweep.isDiscardPending(for: desk.session.id, stagingRoot: desk.stagingRoot))
+    }
+
     func testNothingIsTranscribedOrDeletedWhileATrackCannotBeSaved() async throws {
         let desk = try makeDesk()
         try write("mic", to: desk.mic)
@@ -171,34 +184,32 @@ final class PartialRecordingTranscriptionTests: XCTestCase {
 
     // MARK: Only the microphone held speech
 
-    func testAMicrophoneOnlyTranscriptIsNotAPlainSuccess() async throws {
-        for call in [TrackResult.missing, .silent] {
+    func testAMicrophoneOnlyTranscriptSaysSoAndFollowsTheUsualDeletionRule() async throws {
+        let expected: [(TrackResult, String)] = [
+            (.missing, "Only your microphone was recorded"),
+            (.silent, "Only your microphone was recorded"),
+            (.noSpeech, "No speech was found in the call audio"),
+        ]
+        for (call, reason) in expected {
             let desk = try makeDesk(SessionTranscription(text: "[00:01] You: Hello.", mic: .speech, call: call))
             try write("mic", to: desk.mic)
+            if call != .missing { try write("call", to: desk.call) }
 
             let outcome = try await transcribe(desk)
 
             guard case .completedOneSided(let notice) = outcome else { return XCTFail("got \(outcome)") }
-            XCTAssertTrue(notice.contains("Only your microphone was recorded"), notice)
-            XCTAssertFalse(exists(desk.mic), "the usual deletion rule still applies")
+            XCTAssertTrue(notice.contains(reason), notice)
+            XCTAssertTrue(notice.contains("every line is labeled You"), notice)
+            XCTAssertFalse(exists(desk.mic), "\(call)")
+            XCTAssertFalse(exists(desk.call), "\(call)")
             XCTAssertEqual(desk.notifier.titles, ["Only your microphone was transcribed"])
         }
     }
 
-    func testCallSoundWithoutSpeechKeepsTheRecording() async throws {
-        let desk = try makeDesk(SessionTranscription(text: "[00:01] You: Hello.", mic: .speech, call: .noSpeech))
-        try write("mic", to: desk.mic)
-        try write("call", to: desk.call)
-        OrphanAudioSweep.markDiscardPending(for: desk.session.id, stagingRoot: desk.stagingRoot)
-
-        let outcome = try await transcribe(desk)
-
-        guard case .completedOneSided(let notice) = outcome else { return XCTFail("got \(outcome)") }
-        XCTAssertTrue(notice.contains("The recording was kept"), notice)
-        XCTAssertTrue(exists(desk.mic))
-        XCTAssertTrue(exists(desk.call))
-        XCTAssertFalse(OrphanAudioSweep.isDiscardPending(for: desk.session.id, stagingRoot: desk.stagingRoot),
-                       "a recording said to be kept isn't deleted at the next launch")
+    func testOnlyAMicrophoneThatSpokeAloneHasANotice() {
+        XCTAssertNil(SessionTranscription(text: "words", mic: .speech, call: .speech).oneSidedNotice)
+        XCTAssertNil(SessionTranscription(text: "words", mic: .silent, call: .speech).oneSidedNotice)
+        XCTAssertNil(SessionTranscription(text: "", mic: .noSpeech, call: .noSpeech).oneSidedNotice)
     }
 
     func testAFullTranscriptIsStillAPlainSuccess() async throws {

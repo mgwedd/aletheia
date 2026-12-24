@@ -76,8 +76,18 @@ final class UnsavedTranscriptGuardTests: XCTestCase {
         UnsavedNoteDrafts.stash("S: edited", saved: "S: calm", for: id, format: .soap)
         XCTAssertNil(UnsavedNoteDrafts.take(for: id, format: .dap))
         XCTAssertNil(UnsavedNoteDrafts.take(for: UUID(), format: .soap))
-        XCTAssertEqual(UnsavedNoteDrafts.take(for: id, format: .soap), "S: edited")
+        XCTAssertEqual(UnsavedNoteDrafts.take(for: id, format: .soap),
+                       UnsavedNoteDrafts.Draft(text: "S: edited", original: "S: calm"))
         XCTAssertNil(UnsavedNoteDrafts.take(for: id, format: .soap), "taken once")
+    }
+
+    func testAnEditKeptInAnotherFormatIsFound() {
+        let id = UUID()
+        UnsavedNoteDrafts.stash("S: edited", saved: "S: calm", for: id, format: .soap)
+        XCTAssertEqual(UnsavedNoteDrafts.otherFormat(than: .dap, for: id), .soap)
+        XCTAssertNil(UnsavedNoteDrafts.otherFormat(than: .soap, for: id), "the shown format has its own")
+        XCTAssertNil(UnsavedNoteDrafts.otherFormat(than: .dap, for: UUID()))
+        _ = UnsavedNoteDrafts.take(for: id, format: .soap)
     }
 
     func testANoteDraftWithNothingToSaveIsForgotten() {

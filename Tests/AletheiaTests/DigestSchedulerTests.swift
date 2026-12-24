@@ -139,6 +139,11 @@ final class DigestSchedulePolicyTests: XCTestCase {
         XCTAssertNotEqual(key, DigestSchedulePolicy.sectionKey(text: "a", anchor: "[10:00–19:00]", model: "m", promptVersion: 3))
         XCTAssertNotEqual(key, DigestSchedulePolicy.sectionKey(text: "a", anchor: "[0:00–9:00]", model: "n", promptVersion: 3))
         XCTAssertNotEqual(key, DigestSchedulePolicy.sectionKey(text: "a", anchor: "[0:00–9:00]", model: "m", promptVersion: 4))
+        func named(_ name: String) -> String {
+            DigestSchedulePolicy.sectionKey(text: "a", anchor: "[0:00–9:00]", model: "m", promptVersion: 3, clientName: name)
+        }
+        XCTAssertNotEqual(named("Dana Cole"), named("Robin Cole"))
+        XCTAssertEqual(named("Dana Cole"), named("Dana Marsh"), "prompts use the first name only")
     }
 }
 
@@ -185,6 +190,26 @@ final class DigestResumeTests: XCTestCase {
         let other = AssistantService(assistant: stub, model: "other")
         _ = try await builder.build(transcript: text, service: other, inline: true, cache: SectionDigestCache(entries: saved) { _ in })
         XCTAssertEqual(stub.sectionCalls, 3)
+    }
+
+    /// A client's new first name asks for every section again, and the digest says which name it uses.
+    func testAChangedFirstNameReusesNoSections() async throws {
+        let text = transcript(minutes: 30)   // 3 sections
+        let stub = SectionCountingAssistant()
+        var service = AssistantService(assistant: stub, model: "m")
+        service.clientName = "Dana Cole"
+        let builder = DigestBuilder(queue: InferenceQueue())
+        var saved: [String: String] = [:]
+        let first = try await builder.build(
+            transcript: text, service: service, inline: true, cache: SectionDigestCache(entries: [:]) { saved = $0 })
+        XCTAssertEqual(first.clientName, "Dana")
+
+        stub.sectionCalls = 0
+        service.clientName = "Robin Cole"
+        let second = try await builder.build(
+            transcript: text, service: service, inline: true, cache: SectionDigestCache(entries: saved) { saved = $0 })
+        XCTAssertEqual(stub.sectionCalls, 3)
+        XCTAssertEqual(second.clientName, "Robin")
     }
 
     // MARK: Inline builds (a note or a chat answer building its own digest)

@@ -109,9 +109,9 @@ final class DraftReviewTests: XCTestCase {
     func testSessionMarkdownStampsAnUnsignedSummaryOnly() throws {
         try store.saveGeneratedNote("S: calm", for: patient, session: session, format: .soap)
         try store.saveSummary("S: calm", for: patient, session: session)
-        XCTAssertTrue(store.exportSessionMarkdown(patient: patient, session: session).contains(NoteLifecycle.exportDraftStamp))
+        XCTAssertTrue(try store.exportSessionMarkdown(patient: patient, session: session).contains(NoteLifecycle.exportDraftStamp))
         _ = try store.signNote(for: patient, session: session, format: .soap, signer: "mw:501")
-        XCTAssertFalse(store.exportSessionMarkdown(patient: patient, session: session).contains(NoteLifecycle.exportDraftStamp))
+        XCTAssertFalse(try store.exportSessionMarkdown(patient: patient, session: session).contains(NoteLifecycle.exportDraftStamp))
     }
 
     func testArchiveStampsUnsignedNotesAndLeavesSignedOnesClean() throws {

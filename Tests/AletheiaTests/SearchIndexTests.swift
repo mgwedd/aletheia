@@ -102,6 +102,21 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertEqual(store.globalSearch(query: "lake").section(.transcript)?.total, 1)
     }
 
+    func testADeleteCutShortBeforeTheIndexLeavesNoWordsOnceItIsFinished() throws {
+        let (store, patient, session) = try indexTwoPatients()
+        let dataRoot = root.appendingPathComponent("data")
+        let comments = try XCTUnwrap(CommentStore(root: dataRoot))
+        XCTAssertTrue(comments.purgePatientRecords(patientID: patient.id, sessionIDs: [session.id]))
+        let folder = store.patientDir(for: patient)
+        try FileManager.default.moveItem(
+            at: folder, to: folder.deletingLastPathComponent().appendingPathComponent(".deleting-\(patient.id.uuidString)"))
+
+        store.finishInterruptedDeletions(stagingRoot: root.appendingPathComponent("staging"))
+        index.flush()
+        index.close()
+        XCTAssertFalse(try fileContains("braquokk"))
+    }
+
     func testWordsLeftByAnEarlierDeleteLeaveTheFileAtTheNextSweep() async throws {
         let (store, patient, session) = try indexTwoPatients()
         // Rows removed and nothing more, as before the file was rewritten after a delete.

@@ -146,7 +146,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/OrphanAudioSweep.swift:34, Sources/App/Services/Shutdown/AppLifecycle.swift:97` · `qa: BUILD-11`
 - **REC-053** When a session is recovered by the launch sweep, has no transcript and "Transcribe automatically when a recording ends" is on, it is transcribed after the launch, unless part of its recording still couldn't be added to the session.
   `surface: background` · `evidence: Sources/App/Services/OrphanAudioSweep.swift:88, Sources/App/Services/Shutdown/AppLifecycle.swift:107` · `qa: RECORD-10`
-- **REC-054** When a call-audio stream fails during a recording and can't be picked up again (see REC-097), the pane shows "Only your microphone is being recorded." with the reason and the recording continues.
+- **REC-054** When a call-audio stream fails during a recording and can't be picked up again (see REC-098), the pane shows "Only your microphone is being recorded." with the reason and the recording continues.
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift:294, Sources/App/Views/SessionDetailView.swift:558` · `qa: RECORD-05`
 - **REC-055** When the microphone input device changes during a recording, the recording continues into the same file; if restarting the input fails, a strip in the main window and the menu bar panel say "The microphone changed during the recording and Aletheia couldn't restart it, so the microphone is no longer being recorded." with what to do, and a "Microphone stopped" notification appears.
   `surface: background` · `evidence: Sources/App/Services/MicRecorder.swift:94, Sources/App/Services/MicFileWriter.swift:36` · `qa: RECORD-02`
@@ -222,7 +222,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/AppModel.swift, Sources/App/Services/License/LicenseState.swift, Sources/App/AletheiaApp.swift` · `qa: RECORD-24`
 - **REC-091** The first Record Session on this Mac shows the "Use headphones" alert (Start Recording, Cancel) before anything is recorded; showing it is remembered in settings, so it never appears again, Cancel included. Until then, the menu bar panel shows the same tip above its start controls, and a recording started from there marks it shown.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/RecordingMenuBar.swift, Sources/App/Services/HeadphonesTip.swift` · `qa: RECORD-25`
-- **REC-092** When 90 seconds of unpaused recording pass with nothing heard on the call track, or nothing heard from the microphone, a strip in the main window and the menu bar panel say so, and a system notification appears ("No call audio heard" or "No sound from your microphone"), once per recording. All but the notification go away as soon as that track carries sound. Sound counts only when it reaches the recording's file, not when it only moves a level bar.
+- **REC-092** When 90 seconds of unpaused recording pass with nothing heard on the call track, or nothing heard from the microphone, a strip in the main window and the menu bar panel say so, and a system notification appears ("No call audio heard" or "No sound from your microphone"), once per recording. All but the notification go away as soon as that track carries sound. Sound counts only when it reaches the recording's file, not when it only moves a level bar. The "No call audio heard" notification follows REC-097.
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/Services/Notifications/SessionNotifications.swift, Sources/App/Views/RecordingMenuBar.swift` · `qa: NOTIFY-09`
 - **REC-093** When call audio doesn't start, or stops part-way and isn't back within about five seconds, a strip in the main window and the menu bar panel say only the microphone is being recorded, and a system notification appears ("Call audio isn't being recorded" or "Call audio stopped"). On a Mac where call audio has never worked, a recording that starts without it shows the strip and the menu bar line but no notification.
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/Services/CallAudioGrantStore.swift` · `qa: NOTIFY-09`
@@ -232,11 +232,13 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift` · `qa: NOTIFY-09`
 - **REC-096** Warnings about a recording never name the patient. Closing a strip leaves the line in the menu bar panel, and starting the next recording removes any that are left. The menu bar panel hides them while paused.
   `surface: ui` · `evidence: Sources/App/Services/SecurityAlerts.swift, Sources/App/Views/RecordingMenuBar.swift` · `qa: NOTIFY-09`
-- **REC-097** When call audio stops by itself during a recording (a display unplugged, the Mac slept), the app picks it up again, trying up to five times over about two minutes, and it carries on in the same call file. Nothing is said if it is back within about five seconds; if it comes back later, the warnings go away. It is not picked up again when the user ended it (Stop Sharing in the macOS menu bar, or access refused or taken away), nor once the recording is stopped.
+- **REC-097** After five recordings in a row in which call audio didn't start or nothing was heard on it for the first 90 seconds, the "Call audio isn't being recorded" and "No call audio heard" notifications are no longer sent; the strip and the menu bar line still show. A recording that hears call audio in its first 90 seconds starts the count again. Shorter recordings with no call audio heard don't count. Only the count is stored, in the app's settings.
+  `surface: background` · `evidence: Sources/App/Services/CallAudioAbsence.swift, Sources/App/Services/SessionRecorder.swift` · `qa: NOTIFY-10`
+- **REC-098** When call audio stops by itself during a recording (a display unplugged, the Mac slept), the app picks it up again, trying up to five times over about two minutes, and it carries on in the same call file. Nothing is said if it is back within about five seconds; if it comes back later, the warnings go away. It is not picked up again when the user ended it (Stop Sharing in the macOS menu bar, or access refused or taken away), nor once the recording is stopped.
   `surface: background` · `evidence: Sources/App/Services/CallAudioRestartPolicy.swift, Sources/App/Services/SessionRecorder.swift, Sources/App/Services/SystemAudioCapture.swift` · `qa: RECORD-26`
-- **REC-098** When one track starts later than the other, or misses a stretch (call audio cut off, a microphone being switched), silence is written in its file for that time, so both files keep the same time and lines are in the order they were spoken. Paused time is left out of both.
+- **REC-099** When one track starts later than the other, or misses a stretch (call audio cut off, a microphone being switched), silence is written in its file for that time, so both files keep the same time and lines are in the order they were spoken. Paused time is left out of both.
   `surface: background` · `evidence: Sources/App/Services/CaptureTimeline.swift, Sources/App/Services/MicFileWriter.swift, Sources/App/Services/CallTrackFile.swift` · `qa: RECORD-09`
-- **REC-099** When call audio is slow to start (the system is asking for permission, or doesn't answer), the microphone is already being recorded and the recording can be paused and stopped. Stop waits no longer than two seconds for call audio to close.
+- **REC-100** When call audio is slow to start (the system is asking for permission, or doesn't answer), the microphone is already being recorded and the recording can be paused and stopped. Stop waits no longer than two seconds for call audio to close.
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/Services/BoundedWait.swift` · `qa: RECORD-09`
 
 ## Set-aside recordings (SAR)
@@ -349,7 +351,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift:1588, Sources/App/Services/TranscriptionCoordinator.swift:92-106` · `qa: TRANSCRIBE-13`
 - **TRN-019** When a transcription finishes successfully, the transcript is saved only if it is complete, never as a partial file.
   `surface: invariant` · `evidence: Sources/App/Services/TranscriptionCoordinator.swift` · `qa: TRANSCRIBE-08`
-- **TRN-020** When a transcription finishes with speech detected, the recording is deleted by default and only the transcript is kept, unless the call recording had sound but no speech was found in it (TRN-096).
+- **TRN-020** When a transcription finishes with speech detected, the recording is deleted by default and only the transcript is kept.
   `surface: background` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift, Sources/App/Services/TranscriptionCoordinator.swift, README.md` · `qa: TRANSCRIBE-08`
 - **TRN-021** When Settings > Keep raw audio after transcription is on and encryption is on, the recording is kept after a successful transcription.
   `surface: background` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift, Sources/App/Views/SettingsView.swift:187` · `qa: TRANSCRIBE-12`
@@ -500,9 +502,9 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 - **TRN-094** On speakers the call re-enters the microphone. Before cleaning, a microphone segment that repeats what the call was saying during it is dropped, and in a segment that mixes both, any run of four or more words matching the call's words at about the same time (one differing word allowed) is cut, keeping the rest. A short shared phrase stays, and so do the same words said by one person after the other has finished, whoever spoke first.
   `surface: background` · `evidence: Sources/App/Services/SpeakerLeakageFilter.swift, Sources/App/Services/WhisperTranscriber.swift` · `qa: TRANSCRIBE-21`
 - **TRN-095** When a transcription finds speech on the microphone and the call recording is missing or silent throughout, the transcript is saved, the usual retention rule applies to the recording, the Transcript tab shows a dismissible notice: "Only your microphone was recorded, so every line is labeled You. If this was a call, the other person's words may be missing or under You.", and an "Only your microphone was transcribed" notification replaces "Transcript ready".
-  `surface: ui` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift, Sources/App/Services/TranscriptionCoordinator.swift, Sources/App/Services/Notifications/SessionNotifications.swift` · `qa: TRANSCRIBE-22`
-- **TRN-096** When the call recording has audible sound but no speech is found in it, the recordings are kept regardless of the retention setting, and the notice reads "No speech was found in the call audio, so every line is labeled You. The recording was kept. Tap Transcribe to try again, or delete the recording files (mic.caf / call.caf in this session's folder) if you don't need them.", followed by " At-rest encryption is off, so the kept recording is not encrypted." when encryption is off.
-  `surface: ui` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift, Sources/App/Services/WhisperTranscriber.swift` · `qa: TRANSCRIBE-23`
+  `surface: ui` · `evidence: Sources/App/Services/Integrations/Transcribing.swift, Sources/App/Services/TranscriptionCoordinator.swift, Sources/App/Services/Notifications/SessionNotifications.swift` · `qa: TRANSCRIBE-22`
+- **TRN-096** When a transcription finds speech on the microphone and the call recording has audible sound but no speech, everything is as in TRN-095, the usual retention rule included, except that the notice begins "No speech was found in the call audio, so every line is labeled You."
+  `surface: ui` · `evidence: Sources/App/Services/Integrations/Transcribing.swift, Sources/App/Services/WhisperTranscriber.swift` · `qa: TRANSCRIBE-23`
 - **TRN-097** When a transcription starts and part of the session's recording is still in the private staging folder, that part is put into the session first. If it can't be, or the session already has a recording of the same track, the transcription fails with "Part of this recording hasn't been saved to the session yet, so it wasn't transcribed.", what to check, and nothing is deleted. Deleting the recording after a transcription never touches the staging folder.
   `surface: ui` · `evidence: Sources/App/Services/OrphanAudioSweep.swift, Sources/App/Services/TranscriptionCoordinator.swift, Sources/App/Services/Store.swift` · `qa: TRANSCRIBE-24`
 - **TRN-100** While a session is being transcribed or is waiting to be, its transcript cannot be edited.
@@ -576,7 +578,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/RootView.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: ENCRYPT-06`
 - **ENC-032** When the user turns off encryption, a "Turn off encryption?" confirmation with "Turn Off and Decrypt" runs and files are decrypted before the key is removed.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
-- **ENC-033** When any item cannot be decrypted while turning encryption off, a message starting "Encryption is still on: N item(s) couldn't be decrypted, so nothing was removed. Try again." names up to three of them, encryption stays on, and nothing is left decrypted.
+- **ENC-033** When any item cannot be decrypted while turning encryption off, a message starting "Encryption is still on: N item(s) couldn't be decrypted, so nothing was removed. Try again." names up to three of them, encryption stays on, and anything already decrypted is encrypted again.
   `surface: ui` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: ENCRYPT-09`
 - **ENC-034** When encryption is on, the search index exists only while unlocked and is deleted on lock, on turning encryption off, and at launch while locked.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Search` · `qa: ENCRYPT-09`
@@ -719,7 +721,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 
 - **DAT-001** When the data folder was written by an older version, opening it upgrades it in place and records the new version.
   `surface: background` · `evidence: Sources/App/Services/DataSchema.swift, Sources/App/Services/Persistence/SchemaMigrator.swift, Sources/App/Services/Store.swift` · `qa: BACKUP-05`
-- **DAT-002** When the data folder or database was written by a newer version, this version does not change it and an "Update Aletheia" alert tells the user to update before adding or changing anything.
+- **DAT-002** When the data folder or database was written by a newer version, this version does not change it and an "Update Aletheia" alert tells the user to update before adding or changing anything. The records can be read; saving, adding and deleting them, and turning encryption on or off, are refused, and adding a patient or a session shows the alert again. The activity log is still written.
   `surface: ui` · `evidence: Sources/App/Services/Store.swift, Sources/App/Views/RootView.swift, Sources/App/Services/DataSchema.swift` · `qa: BACKUP-06`
 - **DAT-003** When an upgrade changes patient folder names, patients and sessions keep their identity and a copy of the original patient and session information files is retained.
   `surface: background` · `evidence: Sources/App/Services/PatientFolderMigration.swift, Sources/App/Services/BackupLayout.swift` · `qa: BACKUP-05`
@@ -741,6 +743,12 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/PatientFolderMigration.swift` · `qa: BACKUP-05`
 - **DAT-012** When a patient is about to be deleted, a snapshot of the database is saved and only the newest 5 snapshots are kept.
   `surface: background` · `evidence: Sources/App/Services/Crypto/DatabaseSnapshotManager.swift, Sources/App/Services/Store.swift` · `qa: BACKUP-04`
+- **DAT-013** When a database that couldn't be opened opens after "Try again", an open session shows its private note, comments and Ask conversation again, and what was typed or asked meanwhile is saved after them. An open patient chat window with nothing on screen lists its chats.
+  `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/SessionAI/SessionInputs.swift, Sources/App/Services/SessionAI/SessionChatModel.swift` · `qa: BACKUP-10`
+- **DAT-014** When the stored private note or Ask conversation isn't the one a screen last read (the read failed, or it was changed in another window), saving from that screen never replaces it: the stored text is brought in and both are kept. A note or conversation that can't be read is never written over.
+  `surface: invariant` · `evidence: Sources/App/Services/Repositories/AnnotationRepository.swift, Sources/App/Services/Repositories/ChatRepository.swift` · `qa: BACKUP-10`
+- **DAT-015** When chats from the first versions are still in files, each is moved into the database once and its file removed. A chat the database already has is never replaced by its old file, and a file that can't be read is reported and left in place.
+  `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: BACKUP-05`
 
 ## Doctor and security posture (DOC)
 
@@ -817,7 +825,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Models/ProgressNoteFormat.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-01`
 - **NOT-002** Each format has its own note: switching formats shows that format's saved note or its empty state, and a note for one format is never overwritten by generating another.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Models/ProgressNoteFormat.swift` · `qa: NOTE-05`
-- **NOT-003** When a format has no note yet, the pane shows "No <format> note yet" (for example "No SOAP note yet"), the text "Draft one from the transcript and your notes. You can edit it before it goes in the record.", and a "Generate <format> note" button that ⌘G also triggers.
+- **NOT-003** When a format has no note yet, the pane shows "No <format> note yet" (for example "No SOAP note yet"), the text "Draft one from the transcript and your comments. The AI never reads My Notes. You can edit it before it goes in the record.", and a "Generate <format> note" button that ⌘G also triggers.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/ShortcutCatalog.swift` · `qa: NOTE-02`
 - **NOT-004** When the session has no transcript, the empty-state card says "Transcribe the session first, then draft the note from it." and its Generate button is disabled.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-02`
@@ -833,7 +841,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Models/AnswerDepth.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-06`
 - **NOT-012** The menu button reads "Depth: <depth> · <effort>" (for example "Depth: Natural · Normal"), a click anywhere on it opens the menu, and the menu also offers an "AI effort" choice of Fast, Normal and Focus.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Models/AnswerEffort.swift` · `qa: NOTE-06`
-- **NOT-013** Each format's instructions can be edited from the menu ("Edit <format> Prompt…", marked "(customized)" once changed) in a sheet titled "<format> prompt" whose caption says the transcript, your notes and comments, and the depth setting are added automatically after the instructions.
+- **NOT-013** Each format's instructions can be edited from the menu ("Edit <format> Prompt…", marked "(customized)" once changed) in a sheet titled "<format> prompt" whose caption says the transcript, your comments and the depth setting are added automatically after the instructions, and that the AI never reads My Notes.
   `surface: ui` · `evidence: Sources/App/Views/NoteInstructionsSheet.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-07`
 - **NOT-014** In the instructions sheet, "Reset to Default" puts the built-in text in the field (disabled when it already matches), Cancel discards, and Save keeps the text; saving blank text or text identical to the default clears the customization.
   `surface: ui` · `evidence: Sources/App/Views/NoteInstructionsSheet.swift, Sources/App/Services/AppSettings.swift` · `qa: NOTE-07`
@@ -857,7 +865,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/Notifications/SessionNotifications.swift` · `qa: NOTIFY-04`
 - **NOT-024** When Regenerate is pressed and the current note was edited by hand, the app first asks "Replace your edited note?" with Regenerate and Cancel; an unedited generated note is replaced without asking.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-10`
-- **NOT-025** Edit opens a formatted editor for the note with a banner "Editing the <format> note. Regenerating asks before replacing your edits.", the format picker is locked and Regenerate is disabled while editing.
+- **NOT-025** Edit opens a formatted editor for the note with a banner "Editing the <format> note. Regenerating asks before replacing your edits.", the format picker is locked (except on My Notes, when a search result opens it over the editor) and Regenerate is disabled while editing.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/RichNoteEditor.swift` · `qa: NOTE-10`
 - **NOT-026** In the note editor, the Save button (⌘S) is enabled only when the edited text is non-blank and differs from what is saved (ignoring line-ending and surrounding whitespace differences); Cancel leaves the saved note untouched.
   `surface: ui` · `evidence: Sources/App/Services/NoteEditing.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-10`
@@ -871,13 +879,13 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/NoteFreshness.swift` · `qa: NOTE-12`
 - **NOT-031** If the transcript changes after a note was generated, the note shows the banner "Outdated: the transcript has changed since this note was generated." with a Regenerate button.
   `surface: ui` · `evidence: Sources/App/Views/OutdatedNoteBanner.swift, Sources/App/Services/NoteFreshness.swift` · `qa: NOTE-12`
-- **NOT-032** The outdated banner is not shown for a note that has no recorded transcript marker or no text, while the note is generating or queued, or on the "My Notes" tab; its Regenerate is disabled when there is no transcript.
+- **NOT-032** The outdated banner is not shown for a note that has no recorded transcript marker or no text, while the note is generating or queued, or on the "My Notes" tab; its Regenerate asks before replacing an edited note like the one in the toolbar, and is disabled when there is no transcript or the note is being edited.
   `surface: ui` · `evidence: Sources/App/Services/NoteFreshness.swift, Sources/App/Views/OutdatedNoteBanner.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-12`
 - **NOT-033** Editing a note by hand does not make it "outdated"; only a change to the transcript does.
   `surface: ui` · `evidence: Sources/App/Services/NoteFreshness.swift` · `qa: NOTE-12`
 - **NOT-034** "My Notes" is the therapist's own free-text area (placeholder "Your private process notes for this session…"), saved automatically as they type, never marked outdated, and never regenerated by the AI.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/RichNoteEditor.swift` · `qa: NOTE-13`
-- **NOT-035** When a note is drafted, the therapist's own notes are always included, comments are included only when "Include comments in drafts" is on, and resolved comments are always left out.
+- **NOT-035** When a note is drafted, the therapist's own notes (My Notes) are never given to the AI, comments are included only when "Include comments in drafts" is on, and resolved comments are always left out.
   `surface: ui` · `evidence: Sources/App/Services/Integrations/AssistantService.swift, Sources/App/Services/AppSettings.swift` · `qa: NOTE-04`
 - **NOT-036** Settings has "Include comments in drafts" and "Include patient background", both on by default; when one is off, that material is not given to the AI.
   `surface: ui` · `evidence: Sources/App/Services/AppSettings.swift, Sources/App/Views/SettingsView.swift` · `qa: NOTE-04`
@@ -943,7 +951,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/InferenceQueue.swift` · `qa: NOTE-05`
 - **NOT-068** The "Summary ready" notification says "The AI summary for <patient>'s <date> session is ready to review." only when the setting to show patient names in notifications is on (off by default); otherwise it says "An AI summary is ready to review in Aletheia."
   `surface: background` · `evidence: Sources/App/Services/Notifications/SessionNotifications.swift, Sources/App/Services/AppSettings.swift` · `qa: NOTIFY-04`
-- **NOT-069** A Restore Previous button appears only when an earlier version of the note exists, and not while editing or queued.
+- **NOT-069** A Restore Previous button appears only when an earlier version of the note exists, and not while editing or queued. It swaps the note with that version, and with it the coverage line and the transcript each was written from, so the Outdated message is right for the one shown; if it fails, both versions are kept.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-10`
 - **NOT-070** When the risk phrase list is empty, Settings warns "No phrases. No lines will be prioritised for risk in long sessions."
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-09`
@@ -959,12 +967,16 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift` · `qa: NOTE-20`
 - **NOT-082** While a note streams, its reader keeps the newest text in view; scrolling more than about two lines up from the end stops this until the reader is back within that distance, and each new note starts following again. When the note finishes, the open reader scrolls to its end.
   `surface: ui` · `evidence: Sources/App/Views/NoteFollow.swift, Sources/App/Views/NoteReaderView.swift` · `qa: NOTE-21`
-- **NOT-083** When a note finishes, the main window shows a "<format> note ready" notice in its lower-right corner with the patient and session date, **Dismiss** and **Open Note**, which selects the patient, opens the session's Notes tab on that format and clears a search that is showing. The notice stays until dismissed, opened or replaced by the next note; VoiceOver hears its title only. The "Summary ready" notification is still posted as before.
+- **NOT-083** When a note finishes, an open Notes pane showing that session and format shows it, unless the note is being edited, and the main window shows a "<format> note ready" notice in its lower-right corner with the patient and session date, **Dismiss** and **Open Note**, which selects the patient, opens the session's Notes tab on that format and clears a search that is showing. The notice stays until dismissed, opened or replaced by the next note; VoiceOver hears its title only. The "Summary ready" notification is still posted as before.
   `surface: ui` · `evidence: Sources/App/Services/SessionAI/NoteReadyCenter.swift, Sources/App/Views/NoteReadyToast.swift, Sources/App/Views/RootView.swift` · `qa: NOTE-22`
 - **NOT-084** With "Write the summary after recording" on, once a recording's transcript is saved the session's note is written in the chosen format at the note effort, after the session's summary if it needs one and before other sessions' summaries, saved as an unsigned AI draft, and "Summary ready" is posted through `PatientLabel` (no name or initials unless names are opted in and the app is unlocked). A session that already has a note in that format, or a signed note, is skipped.
   `surface: background` · `evidence: Sources/App/Services/SessionAI/AutoNoteDrafter.swift, Sources/App/Services/Digest/DigestScheduler.swift, Sources/App/Services/TranscriptionCoordinator.swift` · `qa: NOTE-23`
 - **NOT-085** The note "Write the summary after recording" asks for waits by the summaries' rules (`DigestSchedulePolicy.pauseReason`): it does not start while recording, transcribing, locked, paused, in Low Power Mode, on battery (unless summaries may run on battery), hot or while other AI work runs. If a recording, transcription, the lock, the pause, power or heat arrives while it is being written, it stops, keeps nothing and is written again later. With the setting off nothing is written.
   `surface: background` · `evidence: Sources/App/Services/Digest/DigestScheduler.swift, Sources/App/Services/SessionAI/SessionNoteModel.swift` · `qa: NOTE-24`
+- **NOT-103** A note "Write the summary after recording" asked for and not yet written stays owed: a try that fails is made again ten minutes later (a session whose own summary failed no longer holds its note back), and quitting lists it, with its tries, in the interrupted-work list, so the next launch takes it up again. Giving way (NOT-085), and ending while the encrypted folder is locked, are not failed tries. After three failed tries, counted across launches, it is dropped and a "Summary not written" notification is posted through `PatientLabel`. In the list a note is stored as a summary with an extra field, so an earlier app version still reads the list.
+  `surface: background` · `evidence: Sources/App/Services/Digest/DigestScheduler.swift, Sources/App/Services/Shutdown/ShutdownCoordinator.swift, Sources/App/Services/Shutdown/AppLifecycle.swift` · `qa: NOTE-43`
+- **NOT-104** A note that finishes after its encrypted folder locked is saved when that folder is unlocked, or at once if it was unlocked again meanwhile, and announced then (NOT-083). Until then its text is held in memory only and the folder key is not kept for it; quitting loses it. It is never saved into another data folder, nor over a note that was edited, replaced or signed since the writing began: then the note stays as it is and an alert says the new one wasn't saved.
+  `surface: background` · `evidence: Sources/App/Services/SessionAI/LockedNoteKeeper.swift, Sources/App/Services/SessionAI/SessionNoteModel.swift, Sources/App/Services/Store.swift` · `qa: NOTE-22`
 - **NOT-086** The Focus check's correction is taken only if it holds no material tag or time-stamped transcript line the draft didn't, Otherwise the draft is kept and the coverage line ends "The check returned the session material instead of a note, so this is the unchecked draft." The check prompt ends, after the draft, by asking for the corrected note alone.
   `surface: background` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift` · `qa: NOTE-25`
 - **NOT-087** A Summary prompt ends, after the session and the therapist's material, by asking for a summary of the whole session in the model's own words, not a copy of the material, with the depth's length target (`AnswerDepth.target`): about 80–150, 150–300 or 300–600 words. Sectioned notes don't add it; their headings anchor them and a tight budget keeps the room for risk lines. A small model given the target only before a long session wrote about the same length at every depth.
@@ -977,6 +989,16 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/SessionAI/SessionNoteModel.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-32`
 - **NOT-097** A note the engine reports it stopped at the reply limit (`ContextBudget.replyHeadroomTokens`), rather than finished, is saved with its coverage line ending "The note reached its length limit and is cut off at the end. Regenerate it at a shorter Depth, or finish it by hand." A Focus check's correction cut off the same way is not taken, and the draft is kept as for any incomplete result.
   `surface: ui` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift, Sources/App/Services/Integrations/AssistantService.swift` · `qa: NOTE-38`
+- **NOT-098** While a note for the open session is waiting or being written by a run its screen didn't start (the session was closed and opened again, or the note is written after recording), the pane says "A note for this session is being written.", Edit, Sign note… and Comment are disabled and Restore Previous is hidden.
+  `surface: ui` · `evidence: Sources/App/Services/SessionAI/SessionNoteModel.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-33`
+- **NOT-099** Signing signs the text that was on screen when Sign note… was pressed. If the saved note is any other, nothing is signed or logged, the saved note is shown and an alert says "This note changed after you opened it, so it wasn't signed. The current note is shown now. Read it, then sign it."
+  `surface: ui` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/SessionAI/SessionNoteModel.swift` · `qa: NOTE-33`
+- **NOT-100** An edited note is saved only over the text the edit started from. If the saved note has changed since, nothing is saved, the edits stay in the editor and an alert says so; Cancel then shows the saved note.
+  `surface: ui` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/SessionAI/SessionNoteModel.swift` · `qa: NOTE-33`
+- **NOT-101** A note that fails after its session was closed is announced in the main window's corner as "<format> note didn't finish" with the patient, the session date, **Dismiss** and **Open Session**, and by a "Summary needs attention" notification named through `PatientLabel`. Nothing is announced for a note the therapist stopped, one written on its own after recording, or a patient deleted since.
+  `surface: ui` · `evidence: Sources/App/Services/SessionAI/SessionNoteModel.swift, Sources/App/Services/SessionAI/NoteReadyCenter.swift, Sources/App/Views/NoteReadyToast.swift, Sources/App/Services/Notifications/SessionNotifications.swift` · `qa: NOTE-34`
+- **NOT-102** A note, a session answer and a patient answer use the client's name and profile as saved when it is asked for, not as they were when the session or chat was opened.
+  `surface: background` · `evidence: Sources/App/Services/AppModel.swift, Sources/App/Services/SessionAI/SessionNoteModel.swift, Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift` · `qa: NOTE-04`
 
 ## Digests (DIG)
 
@@ -994,7 +1016,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/Digest/DigestBuilder.swift` · `qa: DIGEST-02`
 - **DIG-007** A failed build shows "Couldn't build the digest: …" with a Retry button on the Transcript tab; Retry clears the failure and queues the session first.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/Digest/DigestScheduler.swift` · `qa: DIGEST-05`
-- **DIG-008** A stored summary counts as current only if its file version, instruction version, model and the transcript's fingerprint all match; any change means it is rebuilt.
+- **DIG-008** A stored summary counts as current only if its file version, instruction version, model and the transcript's fingerprint all match and it calls the client by their present first name (one saved before the name was kept is taken as it is); any change means it is rebuilt. Saved section summaries are not reused under a new first name either.
   `surface: invariant` · `evidence: Sources/App/Services/Digest/SessionDigest.swift, Sources/App/Services/Digest/DigestBuilder.swift` · `qa: DIGEST-04`
 - **DIG-009** Editing a transcript makes its summary stale and the app prepares a new one; unchanged sections are reused from saved section summaries.
   `surface: background` · `evidence: Sources/App/Services/Digest/DigestBuilder.swift, Sources/App/Services/Digest/DigestScheduler.swift` · `qa: DIGEST-04`
@@ -1241,6 +1263,10 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Services/Prompts.swift, Sources/App/Services/Integrations/AssistantService.swift` · `qa: CHAT-39`
 - **CHT-106** An answer the engine stopped at the reply limit, or that failed after some text, is kept and saved, and the notices above the question box say "The answer stopped before it was finished. Ask again, or choose a shorter Depth." while it is the last message. An answer the user stopped has no such line.
   `surface: ui` · `evidence: Sources/App/Views/ChatStreamRunner.swift, Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift` · `qa: CHAT-48`
+- **CHT-107** When a session is left, or the patient chat window closed, while a question is waiting or being answered, the run goes on; opening it again shows the same conversation with the answer still coming (its Depth as chosen), and both are saved when it ends. A question whose answer failed meanwhile is saved without one. The chat is kept in memory only while it has a question under way.
+  `surface: ui` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift` · `qa: CHAT-49`
+- **CHT-108** When an encrypted data folder locks, or another data folder is opened, while a question is waiting or being answered, the run ends and the question is saved without an answer; the part of the answer already written is not kept.
+  `surface: invariant` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/AppModel.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: CHAT-49`
 
 ## AI engine & models (AIE)
 
@@ -1292,7 +1318,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/InferenceQueue.swift` · `qa: NOTE-08`
 - **AIE-024** When the AI model file is missing, the alert "The AI model isn't downloaded" explains the one-time download and offers "Download Model", "Copy Details" and "Cancel", and after a successful download the request is retried automatically. When the chosen model is missing or damaged and can no longer be downloaded, the alert is "This AI model is no longer available" and offers "Open Settings", which opens AI and models.
   `surface: ui` · `evidence: Sources/App/Services/AIEngineProblem.swift, Sources/App/Views/AIEngineProblemAlert.swift` · `qa: NOTE-09`
-- **AIE-025** When the model file is damaged or the wrong size, the alert "The AI model couldn't be loaded" offers "Re-download Model"; for out-of-memory, a model file of the right size that doesn't load (the message says memory is the likely cause and names Re-download in Settings as the other way out), generation failures or an unavailable engine "The AI engine hit a problem" offers "Try Again"; and any other error is an ordinary "Something went wrong" alert.
+- **AIE-025** When the model file is damaged or the wrong size, the alert "The AI model couldn't be loaded" offers "Re-download Model"; for out-of-memory, a model file of the right size that doesn't load (the message says memory is the likely cause and names Re-download or another model in Settings as the other way out), generation failures or an unavailable engine "The AI engine hit a problem" offers "Try Again"; and any other error is an ordinary "Something went wrong" alert.
   `surface: ui` · `evidence: Sources/App/Services/AIEngineProblem.swift, Sources/App/Views/AIEngineProblemAlert.swift` · `qa: NOTE-09`
 - **AIE-026** When a fix is pending, at most one request per kind (note or chat) waits to be retried, Cancel or a failed fix discards it, and a failed fix shows "Couldn't fix the AI engine".
   `surface: ui` · `evidence: Sources/App/Views/AIEngineProblemAlert.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-09`
@@ -1402,16 +1428,18 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/PatientProfileEditor.swift` · `qa: PATIENT-08`
 - **PAT-022** When a patient is deleted, their folder with every session, transcript, audio recording and note is removed from disk (copies can remain in the .backups rolling snapshots and pre-migration copies, and in any Time Machine or other backups and exports), their chat threads, comments and notes are purged from the database, audio of theirs still staged or set aside is removed, and the patient and their sessions are removed from the search index, which is then rewritten so their words are no longer in the file. An answer still being written for them is not saved.
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Views/PatientProfileEditor.swift` · `qa: PATIENT-08`
-- **PAT-023** When a patient is deleted and the database is open, a "pre-delete-patient" safety snapshot of the database is taken first, and if deletion fails an "Unable to delete patient" alert shows the reason and the patient is kept, with all of their files, notes, comments and chats.
+- **PAT-023** When a patient is deleted and the database is open, a "pre-delete-patient" safety snapshot of the database is taken first (if it can't be made the delete goes ahead and the user is told), and if deletion fails an "Unable to delete patient" alert shows the reason and the patient is kept, with all of their files, notes, comments and chats.
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Views/PatientProfileEditor.swift` · `qa: PATIENT-08`
 - **PAT-050** When one of the patient's sessions is being recorded, or its recording is still being saved, or it is being transcribed or waiting to be, deleting the patient is refused with "This patient is being recorded. Stop the recording, then delete the patient." or "One of this patient's sessions is being transcribed. Wait for it to finish or cancel it, then delete the patient."
   `surface: ui` · `evidence: Sources/App/Services/PatientDeletion.swift, Sources/App/Services/AppModel.swift` · `qa: PATIENT-15`
-- **PAT-051** When the database isn't open, the safety snapshot can't be written, a session's session.json can't be read, or something in the patient's folder is locked or can't be changed, deleting the patient is refused with the reason and nothing is deleted.
+- **PAT-051** When the database isn't open or doesn't take the change, or something in the patient's folder is locked or can't be changed, deleting the patient is refused with the reason and nothing is deleted. A session whose session.json can't be read doesn't stop it: the patient is deleted, and a notice says that any private notes, comments or chats from damaged sessions couldn't be matched and may remain in the database.
   `surface: ui` · `evidence: Sources/App/Services/PatientDeletion.swift, Sources/App/Services/Store.swift` · `qa: PATIENT-08`
-- **PAT-052** When Aletheia quits in the middle of deleting a patient, the next launch puts the patient back if their notes, comments and chats were still in the database, and otherwise removes the files that were left. Files that couldn't be removed at the time are announced and tried again the same way.
+- **PAT-052** When Aletheia quits in the middle of deleting a patient, the next launch puts the patient back if their notes, comments and chats were still in the database, and otherwise removes the files that were left. Files that couldn't be removed at the time are announced and tried again the same way; the patient's own record goes last.
   `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: PATIENT-08`
 - **PAT-053** When a recording stops and its session's folder is gone (for example deleted in Finder), no new folder is made: the audio stays in private staging, the user is told, and the next launch adds it to the session if it is back or sets it aside.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/Services/OrphanAudioSweep.swift` · `qa: RECORD-11`
+- **PAT-054** When the profile editor's changes can't be saved, an "Unable to save changes" alert gives the reason and the editor stays open with what was typed.
+  `surface: ui` · `evidence: Sources/App/Views/PatientProfileEditor.swift, Sources/App/Services/AppModel.swift` · `qa: PATIENT-16`
 - **PAT-024** When a patient is stored on disk, their folder is named by the patient's UUID rather than the patient's name, with the details in patient.json inside it (sealed when encryption is on).
   `surface: invariant` · `evidence: Sources/App/Services/Store.swift, README.md, docs/DATA-SAFETY.md` · `qa: BACKUP-05`
 - **PAT-025** When an older install has patient folders named after the patient, they are migrated to UUID names after a JSON-only pre-image backup is kept; folders with an unreadable patient.json are skipped, a failed migration is rolled back, and a migration that cannot yet read sealed files waits and retries on the next open.
@@ -1436,7 +1464,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Services/Store.swift, Sources/App/Models/Patient.swift` · `qa: PATIENT-03`
 - **PAT-035** When a patient has no profile details, the profile card reads "Nothing recorded yet. Edit to add clinical history or notes; both are available to the AI." with an Edit button.
   `surface: ui` · `evidence: Sources/App/Views/PatientProfileCard.swift` · `qa: PATIENT-06`
-- **PAT-036** When the records export is built, clinical history and medications are not included; only the patient notes are.
+- **PAT-036** When the records export is built, clinical history and medications are not included; only the patient notes are. The Read me, the button's help and the caption in Settings say so.
   `surface: background` · `evidence: Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-06`
 - **PAT-037** When a patient is deleted, an audit entry of kind "recordDeleted" (detail "patient") is written, and the patient list and Spotlight index are refreshed.
   `surface: background` · `evidence: Sources/App/Services/AppModel.swift` · `qa: SECURITY-04`
@@ -1734,11 +1762,11 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 
 - **EXP-001** When the user chooses Export All Records and picks a destination, a folder named "Aletheia records YYYY-MM-DD" (with " (2)" and so on added if that name is already taken, ignoring letter case) appears there, holding one "<Patient> records" folder per patient.
   `surface: ui` · `evidence: Sources/App/Services/AllRecordsExport.swift, Sources/App/Views/SettingsView.swift` · `qa: EXPORT-01`
-- **EXP-002** When an all-records export is in progress, the folder is built under a hidden temporary name beside its final location and only takes its final name when every file is written, so the user never sees a half-finished "Aletheia records" folder.
+- **EXP-002** When an all-records export is in progress, the folder is built beside its final location under a visible name that says it is not done ("Aletheia records YYYY-MM-DD (incomplete) <id>"), and only takes its final name when every file is written.
   `surface: invariant` · `evidence: Sources/App/Services/AllRecordsExport.swift` · `qa: EXPORT-01`
-- **EXP-003** When the user cancels an all-records export, or it fails partway, the hidden temporary folder is removed and nothing is left behind in the chosen destination.
+- **EXP-003** When the user cancels an all-records export, or it fails partway, the "(incomplete)" folder is removed and nothing is left behind in the chosen destination.
   `surface: ui` · `evidence: Sources/App/Services/AllRecordsExport.swift, Sources/App/Services/ExportJobCenter.swift` · `qa: EXPORT-02`
-- **EXP-004** When an all-records export finishes, the top of the export folder holds a "Read me.txt" with the date, "Patients: N", "Sessions: N" and "Recordings: N", a line for unreadable patient records and a line for unreadable session records (each only when there are any), and a statement that the files are not encrypted by Aletheia.
+- **EXP-004** When an all-records export finishes, the top of the export folder holds a "Read me.txt" with the date, "Patients: N", "Sessions: N" and "Recordings: N", a line for unreadable patient records and a line for unreadable session records (each only when there are any), a line counting notes that couldn't be read, a line saying what is never included (clinical history, medications, AI conversations, private comments and psychotherapy notes), and a statement that the files are not encrypted by Aletheia.
   `surface: invariant` · `evidence: Sources/App/Services/AllRecordsExport.swift, PRIVACY.md` · `qa: EXPORT-06`
 - **EXP-005** When a patient has background information, their export folder contains "Patient notes.txt"; when the background is empty or only whitespace, that file is absent.
   `surface: invariant` · `evidence: Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-06`
@@ -1778,9 +1806,9 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/ExportResultAlert.swift, Sources/App/Services/FileSaver.swift` · `qa: EXPORT-10`
 - **EXP-023** When the store is locked, an all-records export refuses to start and the failure reads "This data is encrypted. Unlock it with your recovery passphrase to open it." instead of writing unreadable files.
   `surface: ui` · `evidence: Sources/App/Services/AllRecordsExport.swift, Sources/App/Services/ExportJobCenter.swift` · `qa: EXPORT-01`
-- **EXP-024** When the user quits during an export, the export is cancelled ("Cancelling") and the app waits up to 2.5 seconds for it to stop, leaving no destination file or folder; if it hasn't stopped by then, quit proceeds and a hidden ".partial-" staging folder may remain.
+- **EXP-024** When the user quits during an export, the export is cancelled ("Cancelling") and the app waits up to 2.5 seconds for it to stop, leaving no destination file or folder; if it hasn't stopped by then, quit proceeds and the "(incomplete)" folder may remain.
   `surface: background` · `evidence: Sources/App/Services/ExportJobCenter.swift` · `qa: EXPORT-02`
-- **EXP-025** Settings → Backups offers an "Export All Records…" button with a caption saying it copies every patient's notes, transcripts, kept recordings into ordinary files (private comments and psychotherapy notes are not included) that open without Aletheia and never need a license key.
+- **EXP-025** Settings → Backups offers an "Export All Records…" button with a caption saying it copies every patient's notes, transcripts, kept recordings into ordinary files (clinical history, medications, AI conversations, private comments and psychotherapy notes are not included) that open without Aletheia and never need a license key.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift, PRIVACY.md, SECURITY.md, README.md` · `qa: BACKUP-03`
 - **EXP-026** When a session has saved notes, its exported folder contains one "Note - <format name>.txt" per note, as plain text with Markdown formatting removed.
   `surface: invariant` · `evidence: Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-07`
@@ -1804,7 +1832,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Services/ZipArchive.swift, Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-09`
 - **EXP-036** When the one-patient zip is written, it is saved atomically, so cancelling leaves no zip file at the chosen location.
   `surface: invariant` · `evidence: Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-09`
-- **EXP-037** When a session's transcript exists but cannot be read, the export fails rather than silently leaving that transcript out.
+- **EXP-037** When a session's transcript exists but cannot be read, the export fails rather than silently leaving that transcript out. A single session's export also fails when its note can't be read.
   `surface: invariant` · `evidence: Sources/App/Services/PatientArchive.swift` · `qa: EXPORT-09`
 - **EXP-038** When a single-file export cannot be saved, an "Export failed" alert shows "<file> couldn't be saved." with the reason and an OK button, and when the file cannot be built it reads "The <format> file couldn't be made."
   `surface: ui` · `evidence: Sources/App/Views/ExportResultAlert.swift, Sources/App/Services/FileSaver.swift, Sources/App/Services/ExportFormat.swift` · `qa: EXPORT-11`
@@ -1828,8 +1856,12 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: EXPORT-10`
 - **EXP-048** When an all-records export starts while another is running, the second request is ignored and the first continues.
   `surface: invariant` · `evidence: Sources/App/Services/ExportJobCenter.swift` · `qa: EXPORT-02`
-- **EXP-049** When the user clicks "Export psychotherapy notes…" and none of the patient's sessions has a psychotherapy note or private comment, an alert titled "No psychotherapy notes to export" says so before the authorization confirmation or save panel, and nothing is written or logged as a failed export. If the export fails for this reason anyway, the toast explains it in plain words.
+- **EXP-049** When the user clicks "Export psychotherapy notes…" and none of the patient's sessions has a psychotherapy note or private comment, an alert titled "No psychotherapy notes to export" says so before the authorization confirmation or save panel, and nothing is written or logged as a failed export. When the database isn't open or can't be read, it says that instead. If the export fails for this reason anyway, the toast explains it in plain words.
   `surface: ui` · `evidence: Sources/App/Views/PatientDetailView.swift, Sources/App/Services/PsychotherapyExport.swift` · `qa: EXPORT-13`
+- **EXP-050** When a saved note, or a psychotherapy note or private comment in its own export, can't be read, the rest is exported, the "Read me.txt" lists it under "Couldn't be read, so not included:" with its session, and the toast adds "N items couldn't be read and aren't included. See Read me.txt." One patient's zip also counts session records that couldn't be read.
+  `surface: ui` · `evidence: Sources/App/Services/PatientArchive.swift, Sources/App/Services/PsychotherapyExport.swift, Sources/App/Views/ExportStatusToast.swift` · `qa: EXPORT-14`
+- **EXP-051** When an all-records export starts, it removes from the chosen folder what an interrupted one left there: only folders with the app's own "Aletheia records YYYY-MM-DD (incomplete) <id>" name, or the hidden ".partial-<id>" name earlier versions used.
+  `surface: background` · `evidence: Sources/App/Services/AllRecordsExport.swift` · `qa: EXPORT-02`
 
 ## Network, privacy invariants & helper (NET)
 

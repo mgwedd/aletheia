@@ -140,6 +140,7 @@ struct AletheiaApp: App {
         let integrations = Integrations(settings: settings)
         #endif
         _integrations = StateObject(wrappedValue: integrations)
+        appModel.folderWillClose = { [weak integrations] in integrations?.chats.closeAll() }
         let license = LicenseState(settings: settings)
         _license = StateObject(wrappedValue: license)
         revocations = RevocationRefresher(settings: settings, license: license)
@@ -170,6 +171,7 @@ struct AletheiaApp: App {
             transcription?.startAfterRecording($0)
         }
         recorder.onNotice = { [weak appModel] in appModel?.noteRecordingProblem($0) }
+        recorder.callAudioAbsence = CallAudioAbsence(defaults: UserDefaults.standard)
         recorder.onNoticeCleared = { [weak appModel] in appModel?.dismissSecurityAlert($0) }
         recorder.onUrgentNotice = { [weak integrations] alert in
             guard let content = SessionNotifications.recordingProblem(alert) else { return }

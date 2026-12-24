@@ -5,6 +5,9 @@ extension Copy {
     static let wholeSessionSummary = "every part of the session, summarized"
     static let wholeTranscript = "the whole transcript, word for word"
     static let noteReadyTitle = "SOAP note ready"
+    static let noteFailedTitle = "SOAP note didn't finish"
+    static let summaryProblemTitle = "Summary needs attention"
+    static let noteChanged = "This note changed after you opened it, so it wasn't signed."
     static let followUpLookup = "follow-up lookup"
     static let depthChoices = ["Concise", "Natural", "Detailed"]
     static let effortChoices = ["Fast", "Normal", "Focus"]
@@ -38,4 +41,5 @@ extension Copy {
 
 extension Copy {
     static let summaryReadyTitle = "Summary ready"
+    static let summaryNotWrittenTitle = "Summary not written"
 }

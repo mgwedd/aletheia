@@ -24,19 +24,24 @@ struct PatientContext {
     /// The background or question is over `TherapistInput.characterLimit`:
     /// the answer fails with this, and nothing was gathered.
     let inputError: TherapistInput.TooLong?
+    /// The tag of every session that had one when this was gathered, by date,
+    /// cited in `text` or not. Lookups made for the same answer keep them.
+    let sessionTags: [Date: String]
 
     init(
         text: String,
         sources: [CitationSource],
         unreadableSessions: Int = 0,
         coverage: TranscriptCoverage = TranscriptCoverage(),
-        inputError: TherapistInput.TooLong? = nil
+        inputError: TherapistInput.TooLong? = nil,
+        sessionTags: [Date: String] = [:]
     ) {
         self.text = text
         self.sources = sources
         self.unreadableSessions = unreadableSessions
         self.coverage = coverage
         self.inputError = inputError
+        self.sessionTags = sessionTags
     }
 }
 

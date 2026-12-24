@@ -24,7 +24,8 @@ enum ProfileField: Equatable {
 
 /// Sheet for editing a patient's name, clinical history, medications and notes.
 /// Nothing is written until Save; Cancel with unsaved changes asks first. The
-/// whole profile is saved in one `updatePatient` call.
+/// whole profile is saved in one `savePatient` call, and a save that fails leaves
+/// the sheet open with what was typed.
 struct PatientProfileEditor: View {
     private let patientID: UUID
     private let original: Patient
@@ -38,6 +39,7 @@ struct PatientProfileEditor: View {
     @State private var confirmDiscard = false
     @State private var showDeleteConfirmation = false
     @State private var deleteErrorMessage: String?
+    @State private var saveErrorMessage: String?
 
     /// `draft` carries unsaved edits kept when the app locked closed this sheet;
     /// `onLockDraft` receives the edits if it closes that way again, and nil once
@@ -108,6 +110,14 @@ struct PatientProfileEditor: View {
             }
 
             footer
+                .alert(
+                    "Unable to save changes",
+                    isPresented: Binding(get: { saveErrorMessage != nil }, set: { if !$0 { saveErrorMessage = nil } })
+                ) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(saveErrorMessage ?? "")
+                }
         }
         .frame(width: 560, height: 640)
         .background(Theme.panel.color)
@@ -203,8 +213,12 @@ struct PatientProfileEditor: View {
     private func save() {
         guard draft.cleanedName != nil else { return }
         let draft = draft
-        appModel.updatePatient(id: patientID) { draft.apply(to: &$0) }
-        dismiss()
+        do {
+            try appModel.savePatient(id: patientID) { draft.apply(to: &$0) }
+            dismiss()
+        } catch {
+            saveErrorMessage = "\(error.localizedDescription)\n\nYour changes are still here."
+        }
     }
 
     @ViewBuilder

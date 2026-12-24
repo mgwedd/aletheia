@@ -104,9 +104,11 @@ struct SessionDetailView: View {
     /// `nil` where there is nothing to close back to.
     var onClose: (() -> Void)? = nil
 
+    /// `chats` hands back this session's chat if it is still being answered.
     init(
         patient: Patient,
         session: SessionRecord,
+        chats: RunningChats,
         onSessionUpdated: @escaping () -> Void = {},
         editGuard: UnsavedTranscriptGuard? = nil,
         initialTab: SessionTab = .transcript,
@@ -128,6 +130,7 @@ struct SessionDetailView: View {
         self.initialShowingMyNotes = initialShowingMyNotes
         self.navigationToken = navigationToken
         self.onClose = onClose
+        self._chat = StateObject(wrappedValue: chats.chat(session: session.id))
         self._selectedTab = State(initialValue: initialTab)
         self._showingMyNotes = State(initialValue: initialShowingMyNotes)
         self._focusedCommentID = State(initialValue: initialFocusedCommentID)
@@ -147,17 +150,14 @@ struct SessionDetailView: View {
     /// comments: what notes and answers are written from.
     @StateObject private var material = SessionInputs()
     @StateObject private var note = SessionNoteModel()
-    @StateObject private var chat = SessionChatModel()
+    @StateObject private var chat: SessionChatModel
     /// The transcript as saved on disk. Generated notes, chat and staleness all
     /// key off this, never off the draft.
     private var transcriptText: String {
         get { material.transcriptText }
         nonmutating set { material.transcriptText = newValue }
     }
-    private var sessionNote: String {
-        get { material.myNotes }
-        nonmutating set { material.myNotes = newValue }
-    }
+    private var sessionNote: String { material.myNotes }
     /// Every comment on the session: the transcript's, and those on each
     /// format's note.
     private var allComments: [SessionComment] {
@@ -207,10 +207,6 @@ struct SessionDetailView: View {
     /// Marks this view as the one attached to `editGuard`.
     @State private var guardOwner = UUID()
     @State private var editingInstructions = false
-    /// The note text as last read from / written to the store. `load()` assigns
-    /// `sessionNote` programmatically, which fires `onChange`; comparing against
-    /// this keeps that echo (and any no-op change) from being saved back.
-    @State private var persistedSessionNote: String = ""
     /// The passage currently selected in the transcript view (empty = just a
     /// caret), driving the floating comment button.
     @State private var transcriptSelection = ""
@@ -272,8 +268,8 @@ struct SessionDetailView: View {
     /// the next `noteFocusToken`, like a focused note comment.
     @State private var noteSearchFocus: SearchMatchFocus?
     /// Set when the last transcription came back blank, kept the recording, or
-    /// has only the microphone's side (see `AudioRetentionPolicy`); shown inline,
-    /// not as an alert.
+    /// has only the microphone's side (see `SessionTranscription.oneSidedNotice`);
+    /// shown inline, not as an alert.
     @State private var noSpeechNotice: String?
     @State private var errorMessage: String?
     @State private var showHeadphonesTip = false
@@ -325,6 +321,9 @@ struct SessionDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+                .onChange(of: appModel.databaseState) { _, state in
+                    if state == .available { reloadFromDatabase() }
+                }
             actionBar
             UnderlineTabBar(tabs: Self.tabs, selection: $selectedTab)
                 .padding(.horizontal, 20)
@@ -398,6 +397,7 @@ struct SessionDetailView: View {
             editGuard?.detach(owner: guardOwner)
             // A note must not start after the user has left.
             note.cancelWaiter()
+            note.hasLeftScreen = true
         }
         .onChange(of: transcriptText) { old, new in
             if !new.isEmpty { hasTranscript = true; transcriptReadError = nil }
@@ -860,7 +860,14 @@ struct SessionDetailView: View {
 
     private func saveSession(as format: ExportFormat) {
         guard let store = appModel.store else { return }
-        let document = ExportDocument(markdown: store.exportSessionMarkdown(patient: patient, session: session))
+        let document: ExportDocument
+        do {
+            document = ExportDocument(markdown: try store.exportSessionMarkdown(patient: patient, session: session))
+        } catch {
+            appModel.recordAudit(.exportFailed, subjectID: session.id.uuidString, detail: .exportedSession(format))
+            exportResult = .failed("This session's transcript or note couldn't be read, so nothing was exported.")
+            return
+        }
         let base = FileSaver.exportFileName(forPatientNamed: patient.name, String(session.folderName.prefix(10)))
         let outcome = ExportRenderer.save(document, as: format, baseName: base)
         if case .saved = outcome {
@@ -1377,11 +1384,7 @@ struct SessionDetailView: View {
                 label: NoteKind.psychotherapy.title
             )
             .padding([.horizontal, .bottom], 20)
-            .onChange(of: sessionNote) { _, newValue in
-                guard newValue != persistedSessionNote else { return }
-                persistedSessionNote = newValue
-                appModel.saveNote(sessionID: session.id, text: newValue)
-            }
+            .onChange(of: sessionNote) { _, _ in material.saveNotes(sessionID: session.id, in: appModel) }
         }
     }
 
@@ -1445,6 +1448,13 @@ struct SessionDetailView: View {
         )
     }
 
+    /// The shown note is about to be replaced by one waiting or being written.
+    private var noteIsWaiting: Bool { noteRunner.isQueued || note.isWrittenElsewhere }
+
+    private var noteWaitingStatus: String? {
+        noteRunner.queuedStatus ?? (note.isWrittenElsewhere ? NoteWords.writtenElsewhere : nil)
+    }
+
     private var generatedNoteView: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
@@ -1477,7 +1487,7 @@ struct SessionDetailView: View {
                         noteDepthMenu
                     }
                     if !summaryText.isEmpty && !noteRunner.isStreaming {
-                        if hasPreviousNote && !isEditingNote && !noteRunner.isQueued && !note.noteLocked {
+                        if hasPreviousNote && !isEditingNote && !noteIsWaiting && !note.noteLocked {
                             Button { note.restorePrevious() } label: {
                                 Label("Restore Previous", systemImage: "arrow.uturn.backward")
                             }
@@ -1494,7 +1504,7 @@ struct SessionDetailView: View {
                             } label: {
                                 Label("Comment", systemImage: "text.bubble")
                             }
-                            .disabled(noteSelection.isEmpty || noteRunner.isQueued)
+                            .disabled(noteSelection.isEmpty || noteIsWaiting)
                             .help(noteSelection.isEmpty
                                   ? "Select a passage in the note to comment on it"
                                   : "Add a comment on the selected passage in this note")
@@ -1503,12 +1513,12 @@ struct SessionDetailView: View {
                             } label: {
                                 Label("Edit", systemImage: "pencil")
                             }
-                            .disabled(noteRunner.isQueued)
+                            .disabled(noteIsWaiting)
                             .help("Edit this note before it goes in the record")
                             Button { note.requestSign(transcriptHasUnsavedEdits: transcriptIsDirty) } label: {
                                 Label(NoteLifecycle.signButton, systemImage: "signature")
                             }
-                            .disabled(noteRunner.isQueued)
+                            .disabled(noteIsWaiting)
                             .help("Confirm you have reviewed this note. A signed note is read-only.")
                         }
                         Button {
@@ -1520,7 +1530,7 @@ struct SessionDetailView: View {
                         ExportButton(title: "Export progress note…", help: "Save this progress note as a PDF, Word or Markdown file. Your psychotherapy note is never included.") { exportNote(as: $0) }
                     }
                 }
-                if let status = noteRunner.queuedStatus {
+                if let status = noteWaitingStatus {
                     Label(status, systemImage: "clock")
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.muted.color)
@@ -1534,7 +1544,9 @@ struct SessionDetailView: View {
             }
 
             if note.noteIsOutdated {
-                OutdatedNoteBanner(canRegenerate: !transcriptText.isEmpty, onRegenerate: { note.generate() })
+                OutdatedNoteBanner(
+                    canRegenerate: !transcriptText.isEmpty && !isEditingNote,
+                    onRegenerate: { note.requestGenerate() })
             }
 
             if summaryText.isEmpty && !noteRunner.isStreaming && !noteRunner.isQueued {
@@ -1548,7 +1560,7 @@ struct SessionDetailView: View {
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.muted.color)
                     Spacer()
-                    Button("Cancel") { isEditingNote = false }
+                    Button("Cancel") { note.cancelEditing() }
                         .buttonStyle(.themed)
                     Button("Save") { note.saveEdited() }
                         .buttonStyle(.themePrimary)
@@ -1809,7 +1821,7 @@ struct SessionDetailView: View {
                 .foregroundStyle(Theme.text.color)
             Text(transcriptText.isEmpty
                  ? "Transcribe the session first, then draft the note from it."
-                 : "Draft one from the transcript and your notes. You can edit it before it goes in the record.")
+                 : "Draft one from the transcript and your comments. The AI never reads My Notes. You can edit it before it goes in the record.")
                 .font(Theme.Typography.body)
                 .foregroundStyle(Theme.muted.color)
                 .multilineTextAlignment(.center)
@@ -2136,14 +2148,20 @@ struct SessionDetailView: View {
             appModel: appModel, integrations: integrations, settings: settings,
             patient: patient, session: session, material: material)
         chat.alert = showAlert
+        // Edits kept from an earlier visit come back even when they were to a note in another format.
+        if note.openedFormat == nil {
+            note.openedFormat = UnsavedNoteDrafts.otherFormat(than: shownFormat, for: session.id)
+        }
         note.showSaved(for: shownFormat)
         chat.load()
-        if let commentStore = appModel.commentStore {
-            let storedNote = commentStore.note(sessionID: session.id)
-            persistedSessionNote = storedNote
-            sessionNote = storedNote
-            allComments = commentStore.comments(sessionID: session.id)
-        }
+        material.loadAnnotations(sessionID: session.id, from: appModel)
+    }
+
+    /// The database couldn't be opened when this screen loaded, and now it is open:
+    /// brings in the private note, the comments and the Ask conversation it holds.
+    private func reloadFromDatabase() {
+        material.loadAnnotations(sessionID: session.id, from: appModel)
+        chat.reload()
     }
 }
 

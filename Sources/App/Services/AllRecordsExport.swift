@@ -78,8 +78,10 @@ struct StoreAllRecordsSource: AllRecordsSource {
 
 /// Every patient's records as a folder of ordinary files, for keeping or for
 /// leaving Aletheia. It needs no license key. The folder is written beside its
-/// final name and renamed when complete, so a cancelled or failed export leaves
-/// nothing behind.
+/// final name, under one that says it is incomplete, and renamed when complete,
+/// so a cancelled or failed export leaves nothing behind. One that was cut short
+/// (a crash, a power cut) stays under that name, and the next export into the
+/// same place removes it.
 ///
 ///     Aletheia records 2026-10-23/
 ///       Read me.txt
@@ -95,6 +97,34 @@ enum AllRecordsExport {
     static func folderName(exportedOn: Date, existing: Set<String>) -> String {
         var taken = Set(existing.map { $0.lowercased() })
         return PatientArchive.uniqueName("Aletheia records \(dayFormatter.string(from: exportedOn))", taken: &taken)
+    }
+
+    /// "Aletheia records 2026-10-23 (incomplete) <id>", where the export is written
+    /// until it is done.
+    static func partialFolder(for destination: URL) -> URL {
+        destination.deletingLastPathComponent().appendingPathComponent(
+            "\(destination.lastPathComponent) (incomplete) \(UUID().uuidString)", isDirectory: true)
+    }
+
+    /// Whether `name` is a folder this export was writing: the dated name above with
+    /// its "(incomplete)" mark and random id, or the hidden form earlier versions used
+    /// (".Aletheia records 2026-10-23.partial-<id>"). Nothing else is ever cleaned up.
+    static func isPartialFolderName(_ name: String) -> Bool {
+        let id = "[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}"
+        let dated = #"Aletheia records \d{4}-\d{2}-\d{2}( \(\d+\))?"#
+        let pattern = "^(\(dated) \\(incomplete\\) \(id)|\\.\(dated)\\.partial-\(id))$"
+        return name.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    /// Removes what an interrupted export left in `folder`. One export runs at a time.
+    private static func removeInterruptedExports(in folder: URL) {
+        let fm = FileManager.default
+        let items = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+        for item in items where isPartialFolderName(item.lastPathComponent) {
+            // Not a link: `isDirectoryKey` is about the item itself.
+            guard (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { continue }
+            try? fm.removeItem(at: item)
+        }
     }
 
     /// Each patient's top folder, unique even when two patients share a name.
@@ -129,8 +159,8 @@ enum AllRecordsExport {
     ) throws -> PatientArchiveWriter.Outcome {
         if isSyncedFolder(destination.deletingLastPathComponent()) { throw SyncedFolderRefusal() }
         let fm = FileManager.default
-        let staging = destination.deletingLastPathComponent()
-            .appendingPathComponent(".\(destination.lastPathComponent).partial-\(UUID().uuidString)", isDirectory: true)
+        removeInterruptedExports(in: destination.deletingLastPathComponent())
+        let staging = partialFolder(for: destination)
         try fm.createDirectory(at: staging, withIntermediateDirectories: false)
         do {
             let outcome = try fill(staging, from: source, exportedOn: exportedOn, progress: progress, isCancelled: isCancelled)
@@ -156,6 +186,7 @@ enum AllRecordsExport {
         var fileCount = 0
         var recordingCount = 0
         var byteCount = 0
+        var unreadableNoteCount = 0
 
         for (p, patient) in patients.enumerated() {
             var sessions: [ArchiveSession] = []
@@ -188,17 +219,19 @@ enum AllRecordsExport {
                 }
             }
             sessionCount += sessions.count
+            unreadableNoteCount += sessions.reduce(0) { $0 + $1.unreadable.count }
         }
 
         let readMe = Data(readMeText(
             exportedOn: exportedOn, patientCount: patients.count, sessionCount: sessionCount,
             recordingCount: recordingCount, unreadablePatientCount: source.unreadablePatientCount,
-            unreadableSessionCount: source.unreadableSessionCount
+            unreadableSessionCount: source.unreadableSessionCount, unreadableNoteCount: unreadableNoteCount
         ).utf8)
         try write(readMe, to: folder.appendingPathComponent("Read me.txt"))
         return PatientArchiveWriter.Outcome(
             sessionCount: sessionCount, fileCount: fileCount + recordingCount + 1,
-            byteCount: byteCount + readMe.count, patientCount: patients.count
+            byteCount: byteCount + readMe.count, patientCount: patients.count,
+            unreadableCount: source.unreadablePatientCount + source.unreadableSessionCount + unreadableNoteCount
         )
     }
 
@@ -226,13 +259,15 @@ enum AllRecordsExport {
 
     static func readMeText(
         exportedOn: Date, patientCount: Int, sessionCount: Int, recordingCount: Int,
-        unreadablePatientCount: Int, unreadableSessionCount: Int
+        unreadablePatientCount: Int, unreadableSessionCount: Int, unreadableNoteCount: Int = 0
     ) -> String {
         var lines = [
             "Aletheia records",
             "Exported on \(longFormatter.string(from: exportedOn)).",
             "",
             "There is one folder per patient. Each holds a Sessions folder with one folder per session, oldest first: the transcript and notes as plain text files that open in any text editor, and any kept recordings as audio files that open in QuickTime Player.",
+            "",
+            PatientArchive.notIncluded,
             "",
             "These files are not encrypted by Aletheia. Keep them on an encrypted disk, and delete them when your record-keeping rules allow.",
             "",
@@ -245,6 +280,9 @@ enum AllRecordsExport {
         }
         if unreadableSessionCount > 0 {
             lines.append("Session records that couldn't be read and are not included: \(unreadableSessionCount)")
+        }
+        if unreadableNoteCount > 0 {
+            lines.append("Notes that couldn't be read and are not included (see each patient's Read me.txt): \(unreadableNoteCount)")
         }
         return lines.joined(separator: "\n") + "\n"
     }

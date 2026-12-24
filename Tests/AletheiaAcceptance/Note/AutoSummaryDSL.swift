@@ -41,6 +41,7 @@ final class AutoSummaryDesk {
     let desk: AssistantDesk
     let patient: Patient
     private let coordinator: TranscriptionCoordinator
+    private let launcher = InterruptedWorkLauncher()
     private static let rawAudio = Data("RAW-AUDIO-MARKER".utf8)
 
     fileprivate init(desk: AssistantDesk, patient: Patient) {
@@ -83,7 +84,42 @@ final class AutoSummaryDesk {
     /// Presses Resume on the summaries.
     func resumeSummaries() { scheduler.perform(.resume, patientID: patient.id) }
 
+    /// The AI's model file goes missing, so every request to it fails.
+    func theModelGoesMissing() { desk.model.failsAsNotDownloaded() }
+
     // MARK: Actions
+
+    /// Quits the app the way it quits, and opens it again over the same data,
+    /// with the AI answering.
+    func quitAndReopen() async throws -> AutoSummaryDesk {
+        let app = desk.app
+        let root = app.root
+        let quitting = ShutdownCoordinator(ledger: { InterruptedWorkLedger(dataRoot: root) })
+        quitting.register(scheduler)
+        quitting.register(desk.integrations.inferenceQueue)
+        await quitting.shutDown()
+        app.relaunch(tier: app.tier)
+        let reopened = AutoSummaryDesk(
+            desk: Given(app: app).assistantDesk(transcriber: ShortSessionTranscriber()), patient: patient)
+        reopened.pickUpInterruptedWork()
+        return reopened
+    }
+
+    /// What the app does at launch with the work the last quit interrupted.
+    private func pickUpInterruptedWork() {
+        let root = desk.app.root
+        let scheduler = scheduler
+        let staging = PrivateStaging.root.appendingPathComponent("launch-staging", isDirectory: true)
+        launcher.start(
+            appModel: desk.app.appModel,
+            ledger: { InterruptedWorkLedger(dataRoot: root) },
+            stagingRoot: staging, scratchRoot: staging, temporaryDirectory: staging,
+            transcribe: { _ in },
+            summarize: { scheduler.sessionOpened(patient: $0.patient, session: $0.session) },
+            writeNote: { target, tries in
+                scheduler.noteWanted(patient: target.patient, session: target.session, tries: tries)
+            })
+    }
 
     /// Records a session and lets it transcribe to the end.
     func recordAndTranscribe() async throws -> StoredSession {
@@ -109,6 +145,22 @@ final class AutoSummaryDesk {
                 + "model asked \(self.desk.model.startedCount)"
         }) {
             self.savedNote(of: stored) != nil && self.desk.notifier.titles.contains(Copy.summaryReadyTitle)
+        }
+    }
+
+    /// Waits until the AI has failed at the summary once.
+    func waitUntilATryHasFailed() async throws {
+        try await desk.waitFor("a try to fail") { self.desk.model.finishedCount > 0 }
+    }
+
+    /// Lets the pauses between tries go by until no summary is waiting any more.
+    func waitUntilTheSummaryIsGivenUp() async throws {
+        try await desk.waitFor("the summary to be given up", within: 30, describe: {
+            "notes wanted \(self.scheduler.notesWanted), model asked \(self.desk.model.startedCount)"
+        }) {
+            self.desk.app.clock.advance(by: 60)
+            self.scheduler.evaluate()
+            return self.scheduler.notesWanted == 0 && self.desk.notifier.titles.contains(Copy.summaryNotWrittenTitle)
         }
     }
 
@@ -185,6 +237,16 @@ extension Then where Subject == AutoSummaryResult {
             }
             expect(!shown.contains(initials.joined()) && !shown.contains(initials.joined(separator: ".") + "."),
                    "the notification should not show the patient's initials: \(shown)")
+        }
+    }
+
+    /// Nothing was saved, and one notification says so without naming the patient.
+    func saysTheSummaryWasNotWrittenWithoutTheName(_ name: String) {
+        expect(subject.note == nil, "no summary should be saved, found: \(subject.note ?? "")")
+        let told = subject.notifications.filter { $0.hasPrefix(Copy.summaryNotWrittenTitle + ":") }
+        expectEqual(told.count, 1, "\"\(Copy.summaryNotWrittenTitle)\" notifications, of \(subject.notifications)")
+        for part in name.split(separator: " ") {
+            expect(!told.contains { $0.contains(part) }, "the notification should not name the patient: \(told)")
         }
     }
 

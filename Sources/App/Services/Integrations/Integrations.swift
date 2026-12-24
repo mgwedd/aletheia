@@ -20,8 +20,12 @@ final class Integrations: ObservableObject {
     let digests: DigestBuilder
     /// Decides which sessions get a summary, and when (`DigestScheduler`).
     let digestScheduler: DigestScheduler
+    /// Notes that finished after their encrypted folder locked, until it is unlocked.
+    let lockedNotes = LockedNoteKeeper()
     /// The "note ready" notice the main window shows when a note finishes.
     let noteReady = NoteReadyCenter()
+    /// The chats still being answered, kept while their screen is closed.
+    let chats = RunningChats()
 
     /// Stand-ins for the real engines, set only by tests. Production passes
     /// none, so the real transcriber, built-in model and notifier are used.

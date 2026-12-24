@@ -59,6 +59,10 @@ final class AppModel: ObservableObject {
     /// The folder the stores were last built over. A page showing records from
     /// one folder is rebuilt when this changes.
     private(set) var lastDataRootPath: String?
+    /// Called while the open data folder can still be written, just before it
+    /// locks or another one opens in its place. The app ends chats still being
+    /// answered there.
+    var folderWillClose: (() -> Void)?
     /// The persistent search index (`<dataRoot>/search.sqlite`), reused while the data folder is unchanged.
     private var searchIndex: SearchIndex?
     private var searchSync: Task<Void, Never>?
@@ -94,13 +98,22 @@ final class AppModel: ObservableObject {
         // Rebuild the stores with a fresh protector whenever encryption is
         // enabled, unlocked, or locked, so reads/writes pick up the key change.
         encryption.onProtectionChanged = { [weak self] in self?.rebuildStore() }
+        encryption.onWillLock = { [weak self] in self?.folderWillClose?() }
         encryption.onPassphraseChanged = { [weak self] in self?.recordAudit(.encryptionPassphraseChanged) }
     }
 
     /// The protector the stores are currently using — for callers that seal or
     /// open PHI outside the stores (the recorder's audio; transcription's
     /// decrypt-to-temp).
-    var currentProtector: FileProtector { encryption.protector }
+    var currentProtector: FileProtector {
+        isFolderFromNewerApp ? encryption.protector.readOnly : encryption.protector
+    }
+
+    /// The data folder was written by a newer Aletheia: this one only reads it.
+    private var isFolderFromNewerApp: Bool {
+        if case .needsNewerApp? = store?.schemaCompatibility { return true }
+        return false
+    }
 
     /// Whether at-rest encryption is set up (a keystore exists on disk),
     /// regardless of whether it's currently unlocked. Audio retention is gated on
@@ -114,6 +127,8 @@ final class AppModel: ObservableObject {
     var isEncryptionUnlocked: Bool { encryption.isUnlocked }
 
     func rebuildStore() {
+        // `store` is still the one for the folder being left.
+        if store != nil, settings.dataRootURL?.standardizedFileURL.path != lastDataRootPath { folderWillClose?() }
         searchSync?.cancel()
         searchSync = nil
         if let root = settings.dataRootURL, DataFolderPolicy.verdict(for: root) != .ok {
@@ -191,19 +206,25 @@ final class AppModel: ObservableObject {
         newStore.finishInterruptedDeletions()
         store = newStore
         startSearchSync()
-        if case let .needsNewerApp(dataVersion, appVersion) = newStore.schemaCompatibility {
-            schemaWarning = """
-            This folder's data was created by a newer version of Aletheia \
-            (data format v\(dataVersion); this copy understands v\(appVersion)). \
-            Please update Aletheia before adding or changing anything here, \
-            so none of your notes are lost.
-            """
+        if let warning = newerFolderWarning {
+            schemaWarning = warning
         } else if case .migrationFailed = newStore.schemaCompatibility {
             schemaWarning = "The patient folder upgrade could not finish. The original records and migration backup were kept. Resolve the folder issue and reopen Aletheia before editing records."
         } else {
             schemaWarning = nil
         }
         refreshPatients()
+    }
+
+    /// What the "Update Aletheia" alert says; nil unless a newer version wrote the folder.
+    private var newerFolderWarning: String? {
+        guard case let .needsNewerApp(dataVersion, appVersion)? = store?.schemaCompatibility else { return nil }
+        return """
+        This folder's data was created by a newer version of Aletheia \
+        (data format v\(dataVersion); this copy understands v\(appVersion)). \
+        Please update Aletheia before adding or changing anything here, \
+        so none of your notes are lost.
+        """
     }
 
     /// Brings the index up to date in the background (launch, unlock, folder change, the index starting
@@ -256,10 +277,15 @@ final class AppModel: ObservableObject {
     }
 
     /// Saves a session's freeform note, surfacing a failure (see `attemptSave`).
-    func saveNote(sessionID: UUID, text: String) {
+    /// `previous` is the text the caller last read or saved: a stored note that
+    /// differs from it is kept, and the save fails.
+    @discardableResult
+    func saveNote(sessionID: UUID, text: String, replacing previous: String? = nil) -> Bool {
         attemptSave("note") {
             guard let commentStore else { throw DatabaseWriteError.databaseUnavailable }
-            guard commentStore.saveNote(sessionID: sessionID, text: text) else { throw DatabaseWriteError.writeFailed }
+            guard commentStore.saveNote(sessionID: sessionID, text: text, replacing: previous) else {
+                throw DatabaseWriteError.writeFailed
+            }
         }
     }
 
@@ -548,9 +574,15 @@ final class AppModel: ObservableObject {
     }
 
     /// The gate for creating a patient, starting a session or starting a
-    /// recording. False (with `fileVaultNotice` set) only when the disk is known
-    /// to be unencrypted; an unknown state proceeds, warning once per launch.
+    /// recording. False only when the disk is known to be unencrypted (with
+    /// `fileVaultNotice` set) or a newer version wrote the folder (the "Update
+    /// Aletheia" alert is shown again); an unknown disk state proceeds, warning
+    /// once per launch.
     func authorizeNewPHI() -> Bool {
+        if let warning = newerFolderWarning {
+            schemaWarning = warning
+            return false
+        }
         refreshDiskEncryption()
         if !PHIEntryGate.allowsNewPHI(diskEncrypted: diskEncrypted) {
             fileVaultNotice = .blocked
@@ -622,6 +654,16 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Like `updatePatient(id:_:)`, for a screen that shows the error itself and
+    /// keeps what was typed: throws when the change wasn't saved.
+    func savePatient(id: UUID, _ mutate: (inout Patient) -> Void) throws {
+        guard let store else { throw StoreError.noDataRoot }
+        guard var current = patients.first(where: { $0.id == id }) else { throw StoreError.patientNotFound }
+        mutate(&current)
+        try store.save(current)
+        refreshPatients()
+    }
+
     /// Applies a field-level change to the *current* stored copy of a patient
     /// (looked up by id) and saves it. Views hold a snapshot of the patient that
     /// can be older than what's on disk; saving that snapshot whole would roll
@@ -657,8 +699,9 @@ final class AppModel: ObservableObject {
 
     // MARK: - Recording consent
 
-    /// The latest stored copy of `patient`, or `patient` itself.
-    private func current(_ patient: Patient) -> Patient {
+    /// The latest stored copy of `patient`, or `patient` itself. Screens hold a
+    /// copy from when they opened, so AI work asks here before it uses the profile.
+    func current(_ patient: Patient) -> Patient {
         patients.first { $0.id == patient.id } ?? patient
     }
 
@@ -731,14 +774,15 @@ final class AppModel: ObservableObject {
     /// while one of their sessions is being recorded or transcribed.
     func deletePatient(_ patient: Patient) throws {
         guard let store else { throw StoreError.noDataRoot }
-        let sessionIDs = try store.listSessions(for: patient).map(\.id)
+        // A folder that can't be listed is refused below, with the reason.
+        let sessionIDs = ((try? store.listSessions(for: patient)) ?? []).map(\.id)
         if let reason = patientDeletionRefusal?(patient, sessionIDs) { throw PatientDeletionError.inUse(reason) }
         // Also after a failure, so the list always shows what is there.
         defer {
             refreshPatients()
             reindexSpotlight()
         }
-        if try !store.deletePatient(patient) { errorMessage = PatientDeletionPolicy.filesLeft }
+        if let notice = try store.deletePatient(patient).notice { errorMessage = notice }
     }
 
     /// Supplies the key that signs the activity log's entries. Defaults to the

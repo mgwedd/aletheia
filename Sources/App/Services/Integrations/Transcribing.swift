@@ -21,6 +21,18 @@ struct SessionTranscription: Equatable {
 
     /// Whether every line came from the microphone.
     var hasOnlyTheMicrophone: Bool { mic == .speech && call != .speech }
+
+    /// The dismissible notice for a transcript made from the microphone alone,
+    /// or nil when the call was transcribed too (or was the only side heard).
+    /// Not an alert: a session held in person has no call side by design.
+    var oneSidedNotice: String? {
+        guard hasOnlyTheMicrophone else { return nil }
+        let reason = call == .noSpeech
+            ? "No speech was found in the call audio"
+            : "Only your microphone was recorded"
+        return reason + ", so every line is labeled You. "
+            + "If this was a call, the other person's words may be missing or under You."
+    }
 }
 
 /// The speech-to-text integration.

@@ -156,4 +156,63 @@ final class StoreChatThreadTests: XCTestCase {
         XCTAssertEqual(reopened.loadChatThreads(for: patient).first?.messages.first?.text,
                        "processing loss")
     }
+
+    /// One legacy file that can't be read keeps only itself, not the others.
+    func testADamagedLegacyThreadDoesNotBringOldCopiesBack() throws {
+        let store = Store(root: tempRoot)
+        let patient = try store.createPatient(name: "Casey")
+        let dir = store.chatThreadsDir(for: patient)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let old = ChatThread(title: "Sleep", messages: [ChatMessage(role: .user, text: "first")])
+        let deleted = ChatThread(title: "Work", messages: [ChatMessage(role: .user, text: "gone")])
+        for thread in [old, deleted] {
+            try JSONEncoder.aletheia.encode(thread).write(to: dir.appendingPathComponent("\(thread.id.uuidString).json"))
+        }
+        let damaged = dir.appendingPathComponent("damaged.json")
+        try Data("{ broken".utf8).write(to: damaged)
+
+        var thread = try XCTUnwrap(store.loadChatThreads(for: patient).first { $0.id == old.id })
+        thread.messages.append(ChatMessage(role: .user, text: "second"))
+        try store.saveChatThread(thread, for: patient)
+        try store.deleteChatThread(id: deleted.id, for: patient)
+
+        let reloaded = store.loadChatThreads(for: patient)
+        XCTAssertEqual(reloaded.map(\.id), [old.id], "the deleted thread stays deleted")
+        XCTAssertEqual(reloaded.first?.messages.map(\.text), ["first", "second"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: damaged.path), "the damaged file is left in place")
+        XCTAssertEqual(store.unreadableEntries.map(\.kind), [.storedRecord], "and reported")
+    }
+
+    /// A folder that an earlier version left with both the file and the newer row.
+    func testALegacyThreadNeverReplacesTheStoredOne() throws {
+        let store = Store(root: tempRoot)
+        let patient = try store.createPatient(name: "Casey")
+        let old = ChatThread(title: "Sleep", messages: [ChatMessage(role: .user, text: "first")])
+        var newer = old
+        newer.messages.append(ChatMessage(role: .user, text: "second"))
+        try store.saveChatThread(newer, for: patient)
+        let dir = store.chatThreadsDir(for: patient)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONEncoder.aletheia.encode(old).write(to: dir.appendingPathComponent("\(old.id.uuidString).json"))
+
+        XCTAssertEqual(store.loadChatThreads(for: patient).first?.messages.map(\.text), ["first", "second"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+    }
+
+    func testALegacySessionChatNeverReplacesTheStoredOne() throws {
+        let store = Store(root: tempRoot)
+        let patient = try store.createPatient(name: "Casey")
+        let session = try store.createSession(for: patient)
+        let file = store.sessionDir(for: patient, session: session).appendingPathComponent("chat.json")
+        let old = [ChatMessage(role: .user, text: "first")]
+        try store.saveSessionChat(old + [ChatMessage(role: .user, text: "second")], for: patient, session: session)
+
+        try JSONEncoder.aletheia.encode(old).write(to: file)
+        XCTAssertEqual(store.loadSessionChat(for: patient, session: session).map(\.text), ["first", "second"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "all of it is in the database")
+
+        try JSONEncoder.aletheia.encode([ChatMessage(role: .user, text: "elsewhere")]).write(to: file)
+        XCTAssertEqual(store.loadSessionChat(for: patient, session: session).map(\.text), ["first", "second"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "a conversation the database doesn't have is kept")
+    }
 }

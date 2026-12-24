@@ -45,7 +45,11 @@ struct DatabaseSnapshotManager {
         let destination = directory.appendingPathComponent(name)
         // VACUUM INTO refuses to overwrite; clear any same-second collision.
         try? fileManager.removeItem(at: destination)
-        guard store.snapshot(to: destination) else { return nil }
+        guard store.snapshot(to: destination) else {
+            // A copy cut short (a full disk) must not be listed as a snapshot.
+            try? fileManager.removeItem(at: destination)
+            return nil
+        }
         prune()
         return destination
     }

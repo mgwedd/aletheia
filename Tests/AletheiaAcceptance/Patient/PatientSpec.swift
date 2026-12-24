@@ -200,4 +200,19 @@ final class PatientSpec: AcceptanceCase {
         then(try when.deletePatientAnyway(john)).wentThrough()
         then(johnsFolder).isGone()
     }
+
+    func test_PATIENT_16() async throws {
+        let jane = try await given.patient(named: "Jane Doe")
+        try given.folder(of: jane, isWritable: false)
+        let editor = try when.editProfile(of: jane)
+        editor.setNotes("Prefers morning sessions")
+
+        editor.save()
+        then(editor).staysOpen(withNotes: "Prefers morning sessions")
+
+        try given.folder(of: jane, isWritable: true)
+        editor.save()
+        then(editor).closed()
+        then(try when.openPage(of: jane)).profileShowsOnly(["Notes"])
+    }
 }

@@ -105,6 +105,10 @@ final class WhisperEngineTests: XCTestCase {
         for early in [56.69, 20.75, 20.74, 20.5] {
             XCTAssertEqual(aligned(from: early, to: 82.15), [80.66, 82.15], "started at \(early)")
         }
+        // A one-word answer: little of it lies past the silence.
+        for early in [20.74, 20.7] {
+            XCTAssertEqual(aligned(from: early, to: 80.9), [80.66, 80.9], "a short answer started at \(early)")
+        }
     }
 
     func testALineBeforeASilenceEndsWhereItIsSpoken() {

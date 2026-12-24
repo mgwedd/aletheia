@@ -34,6 +34,54 @@ struct OpenedFolder {
     var stampVersion: Int? { FolderImage.stampVersion(in: app.root) }
 }
 
+/// A session whose private note and Ask conversation are on file.
+struct SessionWithPrivateNote {
+    fileprivate let patient: Patient
+    fileprivate let session: SessionRecord
+}
+
+/// An open session's My Notes and Ask tabs, on the real models.
+@MainActor
+final class NotesAndAskOnScreen {
+    fileprivate let app: InProcessDriver
+    fileprivate let session: SessionRecord
+    fileprivate let inputs = SessionInputs()
+    fileprivate let chat = SessionChatModel()
+
+    fileprivate init(app: InProcessDriver, stored: SessionWithPrivateNote) {
+        self.app = app
+        session = stored.session
+        chat.configure(
+            appModel: app.appModel, integrations: Integrations(settings: app.settings), settings: app.settings,
+            patient: stored.patient, session: stored.session, material: inputs)
+        load()
+    }
+
+    /// What the screen reads when it opens.
+    fileprivate func load() {
+        chat.load()
+        inputs.loadAnnotations(sessionID: session.id, from: app.appModel)
+    }
+
+    /// What it does once a database that couldn't be opened is open.
+    fileprivate func reload() {
+        inputs.loadAnnotations(sessionID: session.id, from: app.appModel)
+        chat.reload()
+    }
+
+    fileprivate func write(_ text: String) {
+        inputs.myNotes += (inputs.myNotes.isEmpty ? "" : "\n\n") + text
+        inputs.saveNotes(sessionID: session.id, in: app.appModel)
+    }
+
+    var privateNote: String { inputs.myNotes }
+    var questions: [String] { chat.messages.filter { $0.role == .user }.map(\.text) }
+    var privateNoteOnFile: String { app.appModel.commentStore?.note(sessionID: session.id) ?? "" }
+    var questionsOnFile: [String] {
+        (app.appModel.commentStore?.sessionChat(sessionID: session.id) ?? []).filter { $0.role == .user }.map(\.text)
+    }
+}
+
 /// Bytes of the stamp and every file under Patients/, keyed by relative path.
 struct FolderImage: Equatable {
     let files: [String: Data]
@@ -119,6 +167,26 @@ extension Given {
         return DamagedRecord(file: file, bytes: try Data(contentsOf: file))
     }
 
+    /// One session with a private note and an answered question.
+    func session(for patient: Patient, privateNote: String, asked question: String) throws -> SessionWithPrivateNote {
+        let store = try XCTUnwrap(app.appModel.store)
+        let session = try store.createSession(for: patient, on: app.clock.now)
+        app.appModel.saveNote(sessionID: session.id, text: privateNote)
+        try store.saveSessionChat(
+            [ChatMessage(role: .user, text: question), ChatMessage(role: .assistant, text: "Better than last month.")],
+            for: patient, session: session)
+        return SessionWithPrivateNote(patient: patient, session: session)
+    }
+
+    /// The app is reopened while something is in the way of its database file.
+    func databaseCannotBeOpened() throws {
+        let database = CommentStore.databaseURL(root: app.root)
+        try FileManager.default.moveItem(at: database, to: database.appendingPathExtension("aside"))
+        try FileManager.default.createDirectory(at: database, withIntermediateDirectories: false)
+        app.relaunch(tier: app.tier)
+        XCTAssertNotNil(app.appModel.databaseState.failure, "could not set up a database that doesn't open")
+    }
+
     /// One session with a transcript and, optionally, a note and a comment.
     func sessionOnFile(for patient: Patient, transcript: String, note: String? = nil, comment: String? = nil) throws {
         let store = try XCTUnwrap(app.appModel.store)
@@ -154,6 +222,30 @@ extension When {
             sizes[n] = (try? FileManager.default.attributesOfItem(atPath: dir.appendingPathComponent(n).path)[.size] as? Int) ?? 0
         }
         return SnapshotsFolder(names: names, sizes: sizes)
+    }
+
+    func open(_ stored: SessionWithPrivateNote) -> NotesAndAskOnScreen { NotesAndAskOnScreen(app: app, stored: stored) }
+
+    func write(_ text: String, inMyNotesOn screen: NotesAndAskOnScreen) { screen.write(text) }
+
+    func ask(_ question: String, on screen: NotesAndAskOnScreen) { screen.chat.send(question) }
+
+    /// Removes what was in the way and clicks Try again on the banner.
+    func freeTheDatabaseAndTryAgain(on screen: NotesAndAskOnScreen) throws {
+        let database = CommentStore.databaseURL(root: app.root)
+        try FileManager.default.removeItem(at: database)
+        try FileManager.default.moveItem(at: database.appendingPathExtension("aside"), to: database)
+        app.appModel.reopenDatabase()
+        XCTAssertEqual(app.appModel.databaseState, .available, "the database still doesn't open")
+        screen.reload()
+    }
+
+    /// Closes the "Update Aletheia" alert, then adds a patient and a session.
+    func closeTheAlertAndAddRecords(to opened: OpenedFolder, sessionFor patient: Patient) -> OpenedFolder {
+        app.appModel.schemaWarning = nil
+        _ = app.appModel.addPatient(name: "Sam Lee")
+        _ = app.appModel.startNewSession(for: patient)
+        return OpenedFolder(app: app, before: opened.before)
     }
 
     /// Opens the data folder in a fresh launch.
@@ -295,6 +387,24 @@ extension Then where Subject == OpenedFolder {
         let changed = subject.before.files.filter { after.files[$0.key] != nil && after.files[$0.key] != $0.value }.keys.sorted()
         expectEqual(missing, [], "files that disappeared")
         expectEqual(changed, [], "files that changed")
+    }
+
+    func addedNoFiles() {
+        let after = FolderImage.capture(subject.app.root)
+        expectEqual(after.files.keys.filter { subject.before.files[$0] == nil }.sorted(), [], "files that were added")
+    }
+}
+
+@MainActor
+extension Then where Subject == NotesAndAskOnScreen {
+    func privateNoteReads(_ paragraphs: [String]) {
+        let expected = paragraphs.joined(separator: "\n\n")
+        expectEqual(subject.privateNote, expected, "My Notes on screen")
+        expectEqual(subject.privateNoteOnFile, expected, "My Notes on file")
+    }
+    func conversationHolds(_ questions: [String]) {
+        expectEqual(subject.questions, questions, "the questions on screen")
+        expectEqual(subject.questionsOnFile, questions, "the questions on file")
     }
 }
 

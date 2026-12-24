@@ -219,9 +219,11 @@ extension WhisperEngine {
             var start = segment.start
             var end = segment.end
             for gap in gaps {
-                let inGap = start > gap.from && start < gap.to
-                let runsOnPast = start >= gap.from - boundarySlack && start < gap.to && end > gap.to + boundarySlack
-                if inGap || runsOnPast {
+                let inGap = start >= gap.from && start < gap.to
+                // Begins just before the silence, but more of it lies after.
+                let isMostlyAfter = start >= gap.from - boundarySlack && start < gap.from
+                    && end - gap.to > gap.from - start
+                if inGap || isMostlyAfter {
                     start = gap.to
                 } else if start <= gap.from, end > gap.from, end <= gap.to + boundarySlack {
                     end = gap.from

@@ -182,7 +182,8 @@ final class DigestBuilder: ObservableObject {
             live(nil) { $0.steps = AIRunSteps(done: index, total: totalSteps) }
             let anchor = section.anchor(index: index, count: sections.count)
             let sectionKey = DigestSchedulePolicy.sectionKey(
-                text: section.text, anchor: anchor, model: service.model, promptVersion: Prompts.digestVersion)
+                text: section.text, anchor: anchor, model: service.model, promptVersion: Prompts.digestVersion,
+                clientName: service.clientName)
             let text: String
             if let cached = cache?.lookup(sectionKey) {
                 // Written by an earlier build that was stopped or failed.
@@ -201,6 +202,7 @@ final class DigestBuilder: ObservableObject {
         let merged = try await merge(
             anchored, callsDone: sections.count, service: service, live: live, inline: inline)
         if !merged.finished { incomplete = true }
+        let clientName = Prompts.clientFirstName(service.clientName)
         return SessionDigest(
             model: service.model,
             promptVersion: Prompts.digestVersion,
@@ -208,7 +210,8 @@ final class DigestBuilder: ObservableObject {
             sections: parts,
             sessionDigest: merged.text,
             createdAt: Date(),
-            incomplete: incomplete ? true : nil
+            incomplete: incomplete ? true : nil,
+            clientName: clientName.isEmpty ? nil : clientName
         )
     }
 

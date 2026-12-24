@@ -38,7 +38,7 @@ enum LocalLLMEngineError: LocalizedError, Equatable {
         case .outOfMemory:
             return "There isn't enough free memory to run the AI model right now. Close other apps and try again, or choose MedGemma 1.5 4B, which needs less memory, in Settings › AI and models."
         case .modelDidNotLoad:
-            return "The AI model couldn't be loaded, most likely because this Mac is low on free memory. Close other apps and try again. If it keeps happening, use Re-download in Settings › AI and models."
+            return "The AI model couldn't be loaded, most likely because this Mac is low on free memory. Close other apps and try again. If it keeps happening, use Re-download or choose another model in Settings › AI and models."
         case .unavailable(let reason),
              .loadFailed(let reason),
              .generationFailed(let reason):

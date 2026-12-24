@@ -521,6 +521,40 @@ final class DataMigratorTests: XCTestCase {
         XCTAssertFalse(ChunkedCipher.isEnvelope(fileAt: files[1]), "nothing recorded a conversion, so nothing is walked")
     }
 
+    /// Turning encryption off removes the marker before the keystore. Cut short
+    /// between the two, everything is readable while the folder still counts as encrypted.
+    func testUnlockSealsAFolderWhoseDisableStoppedBeforeTheKeystoreWent() throws {
+        let (patient, session, _) = try seedPlaintextFolder()
+        let defaults = isolatedDefaults()
+        let manager = try encryptedFolder(defaults: defaults)
+        let files = try leaveHalfConverted(patient, session, key: manager.protector)
+        let marker = root.appendingPathComponent(EncryptionManager.markerFileName)
+        try FileManager.default.removeItem(at: marker)
+
+        let relaunched = EncryptionManager(dataRootProvider: { [root] in root }, defaults: defaults)
+        try relaunched.unlock(passphrase: "test-passphrase-1")
+        try assertStillSealed(files)
+        XCTAssertEqual(try Data(contentsOf: marker), Data("1\n".utf8))
+    }
+
+    /// The wrong keystore put back in the folder opens with its own passphrase.
+    /// Sealing with it would leave files that the folder's real key can't open.
+    func testNothingIsSealedWithAKeyThatIsNotTheFolders() throws {
+        let (patient, session, _) = try seedPlaintextFolder()
+        let manager = try encryptedFolder()
+        let files = try leaveHalfConverted(patient, session, key: manager.protector)
+        let before = try files.map { try Data(contentsOf: $0) }
+
+        let wrong = DataMigrator.sealPlaintext(root: root, using: keyed)
+        XCTAssertFalse(wrong.isComplete)
+        XCTAssertEqual(wrong.converted, 0)
+        XCTAssertEqual(try files.map { try Data(contentsOf: $0) }, before)
+        XCTAssertEqual(try XCTUnwrap(CommentStore(root: root)).note(sessionID: session.id), "private note")
+
+        XCTAssertTrue(DataMigrator.sealPlaintext(root: root, using: manager.protector).isComplete)
+        try assertStillSealed(files)
+    }
+
     func testSealPlaintextLeavesSealedFilesAsTheyAre() throws {
         let (patient, session, _) = try seedPlaintextFolder()
         XCTAssertTrue(DataMigrator.migrate(root: root, from: .passthrough, to: keyed).isComplete)

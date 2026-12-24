@@ -369,6 +369,16 @@ final class NoteUITests: AcceptanceCase {
         then(session).writesNoSummary()
     }
 
+    func test_NOTE_43_aSummaryNotWrittenBeforeAQuitIsWrittenAfterTheNextLaunch() {
+        given.aSessionToRecord(summarizeAfterRecording: true)
+        given.theModelIsMissing()
+        _ = when.importARecordingAndLetItTranscribe()
+
+        let session = when.quitAndReopenWithTheModelBack()
+
+        then(session).writesTheSummaryAndAnnouncesItWithoutNaming("Jane Doe")
+    }
+
     func test_NOTE_31_unsavedNoteEditsAreAskedAboutBeforeAnotherSession() {
         given.aSession(transcript: SessionContent.shortTranscript, replies: [Copy.soapReply])
         let tab = when.openNotesTab()
@@ -378,7 +388,7 @@ final class NoteUITests: AcceptanceCase {
         tab.editor.click()
         tab.editor.typeText(" My own edit.")
 
-        tab.driver.tap(Copy.newSession)
+        tab.driver.tap(Copy.newSessionButton)
 
         then(tab).asksToSaveTheNoteBeforeSwitching()
     }
@@ -395,5 +405,32 @@ final class NoteUITests: AcceptanceCase {
         when.openNotesTab().driver.tap(Copy.signNote)
 
         then(tab).asksAboutTheTranscriptBeforeSigning()
+    }
+
+    func test_NOTE_33_aNoteWrittenWhileTheSessionWasClosedShowsWhenItIsDone() {
+        given.aSession(transcript: SessionContent.shortTranscript, stageMs: 80,
+                       replies: [Copy.soapReply, Self.longNote], streamsWords: true, holdsOpen: false)
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+        _ = when.generateNote(on: tab, until: "Follow up next week.")
+        tab.driver.tap(Copy.regenerate)
+        when.closeTheSessionWhileTheNoteIsWritten()
+
+        let reopened = when.reopenTheSessionsNotes()
+
+        then(reopened).keepsEditAndSignOffWhileTheNoteIsWritten()
+        then(reopened).showsText("Line 120 of the plan.")
+        then(reopened).offersEditAndSign()
+    }
+
+    func test_NOTE_34_aNoteThatFailsAfterTheSessionWasClosedSaysSo() {
+        given.aSession(transcript: SessionContent.shortTranscript, stageMs: 80, streamsWords: true, holdsOpen: false,
+                       answers: [.init(whenPromptContains: Copy.soapRequest, reply: Self.longNote, breaksOff: true)])
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+        tab.generateSoapButton.click()
+        when.closeTheSessionWhileTheNoteIsWritten()
+
+        then(tab).announcesTheNoteFailed(withoutNaming: "Jane Doe")
     }
 }

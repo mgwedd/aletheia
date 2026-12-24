@@ -81,24 +81,6 @@ final class PatientDeletionTests: XCTestCase {
         try assertRefused(.databaseUnavailable, by: Store(root: root, commentStore: nil, openDatabaseIfMissing: false))
     }
 
-    func testASessionWhoseIdentityCannotBeReadRefusesTheDelete() throws {
-        let other = try store.createSession(for: patient, on: Date(timeIntervalSince1970: 0))
-        try Data("not json".utf8).write(
-            to: store.sessionDir(for: patient, session: other).appendingPathComponent("session.json"))
-        try assertRefused(.sessionUnreadable)
-    }
-
-    func testAPatientRecordThatCannotBeReadRefusesTheDelete() throws {
-        let file = store.patientDir(for: patient).appendingPathComponent("patient.json")
-        let original = try Data(contentsOf: file)
-        try Data("not json".utf8).write(to: file)
-        XCTAssertThrowsError(try store.deletePatient(patient, stagingRoot: staging)) {
-            XCTAssertEqual($0 as? PatientDeletionError, .recordUnreadable)
-        }
-        try original.write(to: file)
-        try assertEverythingIsThere()
-    }
-
     func testALockedFolderRefusesTheDelete() throws {
         let locked = Store(root: root, protector: .locked, commentStore: comments)
         XCTAssertThrowsError(try locked.deletePatient(patient, stagingRoot: staging)) {
@@ -107,15 +89,67 @@ final class PatientDeletionTests: XCTestCase {
         try assertEverythingIsThere()
     }
 
-    // MARK: Failed part-way, and put back
+    func testAPatientsFolderThatCannotBeRenamedRefusesTheDelete() throws {
+        let patients = root.appendingPathComponent("Patients", isDirectory: true)
+        try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: patients.path)
+        XCTAssertThrowsError(try store.deletePatient(patient, stagingRoot: staging)) {
+            XCTAssertEqual($0 as? PatientDeletionError, .filesLocked)
+        }
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: patients.path)
+        try assertEverythingIsThere()
+    }
 
-    func testNoSafetySnapshotPutsThePatientBack() throws {
+    // MARK: Damage doesn't stop it
+
+    private func assertGone(file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertTrue(try store.listPatients().isEmpty, file: file, line: line)
+        let left = try fm.contentsOfDirectory(atPath: root.appendingPathComponent("Patients").path)
+        XCTAssertEqual(left, [], file: file, line: line)
+        XCTAssertEqual(comments.note(sessionID: session.id), "", file: file, line: line)
+        XCTAssertTrue(comments.chatThreads(patientID: patient.id).isEmpty, file: file, line: line)
+        XCTAssertEqual(comments.isPurged(patientID: patient.id), false, file: file, line: line)
+    }
+
+    func testADamagedSessionIsDeletedWithTheRestAndTheUserIsTold() throws {
+        let damaged = try store.createSession(for: patient, on: Date(timeIntervalSince1970: 0))
+        XCTAssertTrue(comments.saveNote(sessionID: damaged.id, text: "unmatched"))
+        try Data("not json".utf8).write(
+            to: store.sessionDir(for: patient, session: damaged).appendingPathComponent("session.json"))
+
+        let outcome = try store.deletePatient(patient, stagingRoot: staging)
+
+        XCTAssertEqual(outcome, PatientDeletionOutcome(sessionsUnmatched: true))
+        XCTAssertEqual(outcome.notice, "The patient was deleted. " + PatientDeletionOutcome.sessionsUnmatchedText)
+        try assertGone()
+        XCTAssertEqual(comments.note(sessionID: damaged.id), "unmatched", "what the notice says may remain")
+    }
+
+    func testTheAppShowsTheNoticeAboutADamagedSession() throws {
+        try Data("not json".utf8).write(
+            to: store.sessionDir(for: patient, session: session).appendingPathComponent("session.json"))
+        let appModel = try makeAppModel()
+        try appModel.deletePatient(patient)
+        XCTAssertTrue(appModel.patients.isEmpty)
+        XCTAssertEqual(appModel.errorMessage?.contains(PatientDeletionOutcome.sessionsUnmatchedText), true)
+    }
+
+    func testAPatientRecordDamagedSinceItWasListedDoesNotStopTheDelete() throws {
+        try Data("not json".utf8).write(to: store.patientDir(for: patient).appendingPathComponent("patient.json"))
+        XCTAssertNil(try store.deletePatient(patient, stagingRoot: staging).notice)
+        try assertGone()
+    }
+
+    func testWithoutASafetySnapshotTheDeleteGoesAheadAndSaysSo() throws {
         // A file where the backups folder goes, so the snapshot can't be written.
         let backups = BackupLayout.root(dataRoot: root)
         try? fm.removeItem(at: backups)
         try Data().write(to: backups)
-        try assertRefused(.snapshotFailed)
+        XCTAssertEqual(
+            try store.deletePatient(patient, stagingRoot: staging), PatientDeletionOutcome(snapshotMissing: true))
+        try assertGone()
     }
+
+    // MARK: Failed part-way, and put back
 
     func testAPurgeTheDatabaseRejectsPutsThePatientBackWithEveryRow() throws {
         // Fails the last write of the purge, after the rows have been deleted in the same transaction.
@@ -153,6 +187,58 @@ final class PatientDeletionTests: XCTestCase {
         XCTAssertEqual(comments.isPurged(patientID: patient.id), false, "nothing about the patient is kept once it is done")
     }
 
+    func testALeftoverThatCannotAllBeRemovedKeepsItsRecordUntilItCan() throws {
+        XCTAssertTrue(comments.purgePatientRecords(patientID: patient.id, sessionIDs: [session.id]))
+        try fm.moveItem(at: store.patientDir(for: patient), to: hiddenFolder)
+        let locked = hiddenFolder.appendingPathComponent(session.folderName, isDirectory: true)
+        try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: locked.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path) }
+
+        store.finishInterruptedDeletions(stagingRoot: staging)
+        XCTAssertTrue(fm.fileExists(atPath: hiddenFolder.appendingPathComponent("patient.json").path))
+        XCTAssertEqual(comments.isPurged(patientID: patient.id), true)
+        XCTAssertTrue(try store.listPatients().isEmpty)
+
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path)
+        store.finishInterruptedDeletions(stagingRoot: staging)
+        try assertGone()
+    }
+
+    /// The patient's folder came back from a backup while a hidden one was still there.
+    private func leaveAnEarlierCopyHidden() throws {
+        try fm.copyItem(at: store.patientDir(for: patient), to: hiddenFolder)
+    }
+
+    func testDeletingARestoredPatientAlsoRemovesFilesLeftByAnEarlierDelete() throws {
+        try leaveAnEarlierCopyHidden()
+        XCTAssertTrue(comments.purgePatientRecords(patientID: patient.id, sessionIDs: [session.id]))
+        XCTAssertNil(try store.deletePatient(patient, stagingRoot: staging).notice)
+        try assertGone()
+    }
+
+    func testFinishingAnEarlierDeleteLeavesARestoredPatientAlone() throws {
+        try leaveAnEarlierCopyHidden()
+        XCTAssertTrue(comments.purgePatientRecords(patientID: patient.id, sessionIDs: []))
+        let staged = try stageTake(for: session.id)
+
+        store.finishInterruptedDeletions(stagingRoot: staging)
+
+        XCTAssertFalse(fm.fileExists(atPath: hiddenFolder.path))
+        XCTAssertTrue(fm.fileExists(atPath: transcriptURL.path))
+        XCTAssertTrue(fm.fileExists(atPath: staged.path), "a recording under way isn't the deleted patient's")
+        XCTAssertEqual(try store.listPatients().map(\.id), [patient.id])
+    }
+
+    func testDeletingARestoredPatientAlsoRemovesTheCopyFromADeleteThatDidNotGoThrough() throws {
+        try leaveAnEarlierCopyHidden()
+        store.finishInterruptedDeletions(stagingRoot: staging)
+        XCTAssertTrue(fm.fileExists(atPath: hiddenFolder.path), "neither copy replaces the other")
+        XCTAssertEqual(try store.listPatients().map(\.id), [patient.id])
+
+        XCTAssertNil(try store.deletePatient(patient, stagingRoot: staging).notice)
+        try assertGone()
+    }
+
     func testWithoutTheDatabaseALeftoverIsLeftAlone() throws {
         try fm.moveItem(at: store.patientDir(for: patient), to: hiddenFolder)
         let next = Store(root: root, commentStore: nil, openDatabaseIfMissing: false)
@@ -184,7 +270,7 @@ final class PatientDeletionTests: XCTestCase {
         let mine = [try stageTake(for: session.id), try stageTake(for: session.id, setAside: true)]
         let others = [try stageTake(for: UUID()), try stageTake(for: UUID(), setAside: true)]
 
-        XCTAssertTrue(try store.deletePatient(patient, stagingRoot: staging))
+        XCTAssertEqual(try store.deletePatient(patient, stagingRoot: staging), PatientDeletionOutcome())
 
         for folder in mine { XCTAssertFalse(fm.fileExists(atPath: folder.path)) }
         for folder in others { XCTAssertTrue(fm.fileExists(atPath: folder.path)) }

@@ -40,6 +40,7 @@ Before you start: setup finished, a data folder chosen, and the disk encrypted w
 - **PATIENT-13** Drag the line between the patients sidebar and the page (a visible, easy-to-grab strip, as wide as every pane divider) → the sidebar widens or narrows with the drag, stopping between its narrowest and widest usable width; dragged far past its narrowest, it collapses, as **View > Hide Sidebar** does, and dragging from the window's left edge brings it back.
 - **PATIENT-14** Drag the sidebar's edge, or hide it with **View > Hide Sidebar** (⌃⌘S), then quit and reopen Aletheia → the sidebar comes back as it was left: showing the patients list at the width it was dragged to, or hidden until shown again.
 - **PATIENT-15** Delete a patient while one of their sessions is being recorded or transcribed → an "Unable to delete patient" alert asks you to stop the recording, or to wait for or cancel the transcription, and nothing is deleted.
+- **PATIENT-16** Click **Save changes** in the profile editor when the patient's folder can't be written to → "Unable to save changes" says why, and the editor stays open with everything you typed.
 
 ## 3. Start a session (SESSION)
 Before you start: a patient with no sessions.
@@ -110,7 +111,7 @@ Before you start: a session that has a recording and no transcript.
 - **TRANSCRIBE-20** Open the transcript of a call where the client spoke at length → each of their turns starts with the client's first name and wraps across the pane like your own.
 - **TRANSCRIBE-21** Transcribe a call taken on speakers, where the client's voice reached your microphone while you also spoke → the client's words appear once, under their first name, and your own words stay under "You", including when you repeat the client back after they finish.
 - **TRANSCRIBE-22** Transcribe a session where only your microphone held speech → the transcript is saved, the tab says only your microphone was recorded and every line is labeled "You", with **Dismiss**, and an "Only your microphone was transcribed" notification arrives instead of "Transcript ready".
-- **TRANSCRIBE-23** Transcribe a call whose call recording has sound but no speech that could be found → the transcript is saved, the recording is kept, and the tab says so.
+- **TRANSCRIBE-23** Transcribe a call whose call recording has sound but no speech that could be found → the transcript is saved, the tab says no speech was found in the call audio and every line is labeled "You", and the recording is deleted as after any other transcription.
 - **TRANSCRIBE-24** Click **Transcribe** when part of the recording couldn't be saved to the session after **Stop** → that part is saved first and included; if it still can't be saved, an alert says so, nothing is transcribed and no audio is deleted.
 - **TRANSCRIBE-25** Click **Transcribe** on a session that already has a transcript → "Replace this transcript?" asks before the new transcript replaces it.
 
@@ -150,10 +151,13 @@ Before you start: a session with a transcript, the AI model downloaded, and a co
 - **NOTE-22** Let a note finish → if its Notes pane is open it scrolls to the end, and a "SOAP note ready" notice appears in the main window wherever you are; **Open Note** opens that note.
 - **NOTE-23** Turn on **Write the summary after recording** in **General**, then record a session and let it transcribe → its summary is written on its own as an unsigned draft, and a "Summary ready" notification arrives with no patient name or initials. While summaries are paused it waits until they're resumed.
 - **NOTE-24** With **Write the summary after recording** off, record a session and let it transcribe → no summary is written and no "Summary ready" notification arrives.
+- **NOTE-43** With **Write the summary after recording** on, let writing the summary fail once and quit → it is written after the next launch. If it fails three times, a "Summary not written" notification says so, with no patient name or initials.
 - **NOTE-25** Generate a Summary at Focus on a session over 30 minutes when the check sends back transcript lines instead of a note → the note keeps its draft with no transcript lines, and the coverage line says the check returned the session material.
 - **NOTE-26** Generate a Summary at Concise, Natural or Detailed → after the session, the AI is asked last for a summary of the whole session at that depth's length (about 80–150, 150–300 or 300–600 words).
 - **NOTE-31** Edit a note, then click another session without saving → "Save your note edits?" offers **Save**, **Discard Edits** and **Cancel**; if you go to another patient or the note's format changes instead, the edits are still in the editor when you open that note again.
 - **NOTE-32** Edit the transcript, then click **Sign note…** without saving → "Save your transcript edits first?" asks before you can sign.
+- **NOTE-33** Regenerate a note, close the session and open it again before the note is done → **Edit** and **Sign note…** are off until the new note is written and shown; if the saved note is ever not the one on screen, **Sign note…** signs nothing, shows the saved note and says it changed.
+- **NOTE-34** Generate a note and close the session, then let the note fail → a "SOAP note didn't finish" notice appears in the main window, and a "Summary needs attention" notification arrives with no patient name or initials.
 - **NOTE-27** Generate a Summary at Concise when the AI writes more than 150 words → the note keeps its whole sentences up to 150 words and ends on a full sentence, a later sentence with a risk phrase stays in, and the line under the note says it was shortened.
 - **NOTE-38** Generate a SOAP note when the AI reaches the most it may write before finishing → the text written stays, and the line under the note says it reached its length limit and is cut off at the end.
 
@@ -199,6 +203,7 @@ Before you start: a patient with at least two sessions that have transcripts, an
 - **CHAT-38** Ask questions at a chosen depth, including late in a long conversation → each answer follows that depth, speaks to you as "you", makes each point once without restating a list, and suggests no action items unless they were agreed in the session or you asked for them.
 - **CHAT-39** Ask a question about a session, then click **Compact** → the "Conversation compacted" card sums up your questions and the answers you got, not the session itself; the transcript is not written out again.
 - **CHAT-48** Ask a question when the AI runs out of room, or fails, part-way through its answer → the answer so far stays, with a line under it saying it stopped before it was finished.
+- **CHAT-49** Ask a question, open something else (or close the **Ask about this patient** window) before the answer is done, then come back → the question is there with its answer still coming, and once it is done it stays in the conversation with whatever you ask next.
 
 ## 9. Summaries prepared in the background (DIGEST)
 Before you start: a patient whose sessions have transcripts too long for this Mac to read at once, and the AI model downloaded.
@@ -241,6 +246,7 @@ Before you start: two patients with transcripts, notes and comments, one session
 - **EXPORT-11** Export a whole session from its header → the file holds the patient's name, date, Summary and Transcript.
 - **EXPORT-12** Pick a folder on a disk that isn't encrypted → a "This disk isn't encrypted" warning appears and nothing has been written to the folder.
 - **EXPORT-13** Click **Export psychotherapy notes…** for a patient with no psychotherapy notes or private comments → "No psychotherapy notes to export" appears before any confirmation or save panel, and nothing is written.
+- **EXPORT-14** Export all records when one saved note can't be read → the export finishes, the toast says 1 item couldn't be read, and the patient's "Read me.txt" names the session and the note, and says what an export never includes.
 
 ## 12. Lock and privacy shield (LOCK)
 Before you start: a Mac that can authenticate with Touch ID or a password.
@@ -282,10 +288,11 @@ Before you start: some patients and sessions in the data folder, and a copy of i
 - **BACKUP-03** Click **Show backups folder in Finder** → the hidden backups folder opens.
 - **BACKUP-04** Delete a patient and open the backups folder → a database snapshot taken just before is there.
 - **BACKUP-05** Open a data folder written by an older version → it opens and upgrades in place with patients and sessions intact.
-- **BACKUP-06** Open a data folder written by a newer version → an "Update Aletheia" alert appears and the files are left untouched.
+- **BACKUP-06** Open a data folder written by a newer version → an "Update Aletheia" alert appears and the files are left untouched; adding a patient or a session shows the alert again and saves nothing.
 - **BACKUP-07** Corrupt one patient.json in a data folder copy and open it → the sidebar says one record couldn't be read, everything else opens and the damaged file is unchanged.
 - **BACKUP-08** In a dev build with encryption on, click **Back up now** and pick another folder → an archive is written there and no session text is readable in it.
 - **BACKUP-09** Restore a backup archive on this Mac → it unlocks with Touch ID or your passphrase; on a new Mac, your recovery key unlocks it.
+- **BACKUP-10** Open a session while its database can't be opened, type in **My Notes** and ask a question, then fix the cause and click **Try again** → the private note and the conversation on file come back, with what you typed and asked after them, and nothing is replaced.
 
 ## 15. Settings (SETTINGS)
 Before you start: setup finished.
@@ -348,6 +355,7 @@ Before you start: allow Aletheia notifications in System Settings, and put Aleth
 - **NOTIFY-07** With "Show patient names in notifications" off, finish a transcript, a transcription problem, a note and an export → none of the four notifications shows a name or initials.
 - **NOTIFY-08** Turn on "Show patient names in notifications", lock the app and let a transcription finish → the notification shows no patient name or initials.
 - **NOTIFY-09** Record for 90 seconds with your microphone muted and no call audio → a notification for each says nothing has been heard, once and with no patient name or initials, and the main window and the menu bar panel show the same warnings until sound is heard.
+- **NOTIFY-10** Make five recordings in a row, each over 90 seconds with no call audio, as when seeing clients in person, then a sixth → the sixth shows the warning in the main window and the menu bar panel but sends no notification; after a recording with call audio, the notification comes again.
 
 ## 19. Menu bar item, menus and shortcuts (MENUBAR)
 Before you start: at least one patient and the app unlocked.

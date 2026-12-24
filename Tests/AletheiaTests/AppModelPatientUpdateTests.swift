@@ -159,6 +159,41 @@ final class AppModelPatientUpdateTests: XCTestCase {
         XCTAssertEqual(deleteEvent?.subjectID, created.id.uuidString)
         XCTAssertEqual(deleteEvent?.detail, "patient")
     }
+
+    func testAProfileThatCannotBeSavedSaysSo() throws {
+        let created = try XCTUnwrap(appModel.addPatient(name: "Jane Doe"))
+        let folder = try XCTUnwrap(appModel.store).patientDir(for: created).path
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder) }
+
+        XCTAssertThrowsError(try appModel.savePatient(id: created.id) { $0.notes = "X" })
+        XCTAssertEqual(try storedPatient(created.id).notes, "")
+        XCTAssertNil(appModel.errorMessage, "the editor shows it, not the window behind")
+        XCTAssertThrowsError(try appModel.savePatient(id: UUID()) { $0.notes = "X" }) {
+            guard case StoreError.patientNotFound = $0 else { return XCTFail("wrong error \($0)") }
+        }
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+        try appModel.savePatient(id: created.id) { $0.notes = "X" }
+        XCTAssertEqual(try storedPatient(created.id).notes, "X")
+    }
+
+    func testAFolderFromANewerVersionAsksForTheUpdateAgainInsteadOfAddingRecords() throws {
+        let existing = try XCTUnwrap(appModel.addPatient(name: "Jane Doe"))
+        let stamp = StoreMetadata(schemaVersion: DataSchema.currentVersion + 1, lastWrittenBy: "test")
+        try JSONEncoder().encode(stamp).write(to: tempRoot.appendingPathComponent(DataSchema.metadataFileName))
+        appModel.rebuildStore()
+        XCTAssertNotNil(appModel.schemaWarning)
+        XCTAssertTrue(appModel.currentProtector.isReadOnly)
+
+        appModel.schemaWarning = nil
+        XCTAssertNil(appModel.addPatient(name: "John Roe"))
+        XCTAssertNotNil(appModel.schemaWarning)
+        appModel.schemaWarning = nil
+        XCTAssertNil(try appModel.pressNewSession(for: existing))
+        XCTAssertNotNil(appModel.schemaWarning)
+        XCTAssertEqual(appModel.patients.map(\.name), ["Jane Doe"], "what is there still shows")
+    }
 }
 
 final class BlankPatientNameTests: XCTestCase {
