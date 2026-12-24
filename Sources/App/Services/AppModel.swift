@@ -543,7 +543,7 @@ final class AppModel: ObservableObject {
         do {
             let listing = try store.patientListing()
             patients = listing.patients
-            unreadablePatients = listing.unreadable + store.unreadableEntries.filter { $0.kind == .storedRecord }
+            unreadablePatients = listing.unreadable + store.damagedStoredFiles
             unreadableDatabaseRecords = commentStore?.unreadableEntries ?? []
             reindexSpotlight()
         } catch {

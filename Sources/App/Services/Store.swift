@@ -327,6 +327,14 @@ final class Store {
         return (recordedUnreadable + (commentStore?.unreadableEntries ?? [])).sorted { $0.id < $1.id }
     }
 
+    /// The damaged files met so far (`UnreadableEntry.Kind.storedRecord`). Known
+    /// already: unlike `unreadableEntries`, asking doesn't read the database.
+    var damagedStoredFiles: [UnreadableEntry] {
+        unreadableLock.lock()
+        defer { unreadableLock.unlock() }
+        return recordedUnreadable.filter { $0.kind == .storedRecord }.sorted { $0.id < $1.id }
+    }
+
     /// Lists every patient and every patient's sessions, and returns everything
     /// that couldn't be read. Unlike `unreadableEntries` (which only knows what's
     /// been listed so far) this is a complete pass, for a health check. Like any

@@ -399,6 +399,7 @@ final class StoreTests: XCTestCase {
         _ = store.loadSessionChat(for: patient, session: session)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "an unreadable chat file isn't retired")
         XCTAssertEqual(store.unreadableEntries.map(\.kind), [.storedRecord])
+        XCTAssertEqual(store.damagedStoredFiles, store.unreadableEntries, "the sidebar's list, without reading the database")
     }
 
     func testLoadSessionRejectsTraversal() throws {
