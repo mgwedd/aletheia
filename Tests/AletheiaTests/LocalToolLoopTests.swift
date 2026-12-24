@@ -120,6 +120,67 @@ final class LocalToolLoopTests: XCTestCase {
         XCTAssertTrue(plan.monthBlocks[1].text.contains("===== Earlier Sessions: January 2026 [S4, S5] ====="))
     }
 
+    /// The digest prompts put risk flags near the end: a summary cut to fit keeps them.
+    func testACutDigestKeepsItsRiskLines() {
+        let topics = (1...30).map { "- Talked about topic \($0) and the garden [0:00–9:30]" }
+        let digest = (topics + ["**Risk flags:**", "- Told You she had thought of not waking up [40:00–49:00]", "**Follow-ups:**", "- Sleep diary"])
+            .joined(separator: "\n")
+        for oneLine in [false, true] {
+            let (text, cut) = DigestShortening.fit(digest, to: 300, onOneLine: oneLine)
+            XCTAssertTrue(cut)
+            XCTAssertLessThanOrEqual(text.count, 300)
+            XCTAssertTrue(text.hasPrefix("- Talked about topic 1 "), text)
+            XCTAssertTrue(text.contains("thought of not waking up"), text)
+            XCTAssertTrue(text.hasSuffix("[digest cut]"), text)
+            XCTAssertFalse(text.contains("Sleep diary"), text)
+        }
+        let whole = DigestShortening.fit(digest, to: digest.count)
+        XCTAssertEqual(whole.text, digest)
+        XCTAssertFalse(whole.cut)
+        // More risk than room: both the start and the risk lines keep a part.
+        let heavy = (topics + (1...30).map { "- Risk: said she thought about suicide on day \($0)" }).joined(separator: "\n")
+        let short = DigestShortening.fit(heavy, to: 200)
+        XCTAssertLessThanOrEqual(short.text.count, 200)
+        XCTAssertTrue(short.text.contains("topic 1 ") && short.text.contains("on day 1"), short.text)
+        XCTAssertLessThanOrEqual(DigestShortening.fit(digest, to: 20).text.count, 20)
+
+        // A long-session note or answer shortens the same way.
+        let shortened = LongSessionNote.fit(digest, to: 300)
+        XCTAssertTrue(shortened.shortened)
+        XCTAssertLessThanOrEqual(shortened.text.count, 300)
+        XCTAssertTrue(shortened.text.contains("thought of not waking up"), shortened.text)
+    }
+
+    func testCutDigestsKeepRiskInThePatientHistoryAndAreCounted() throws {
+        let topics = (1...30).map { "- Talked about topic \($0) and the garden [0:00–9:30]" }.joined(separator: "\n")
+        let days = [date(2026, 4, 10), date(2026, 1, 25), date(2026, 1, 15), date(2026, 1, 5)]
+        let items = days.enumerated().map { index, day in
+            PatientDigestMerger.DatedDigest(
+                tag: "S\(index + 1)", date: day, folderName: "f\(index + 1)",
+                digest: topics + "\n- Risk: denied any plan in session \(index + 1) [40:00–49:00]")
+        }
+        let plan = PatientDigestMerger.plan(digests: items, recentIndividualLimit: 1, characterBudget: 2_400)
+        XCTAssertEqual(plan.digestSessionCount, 4)
+        XCTAssertEqual(plan.cutSessionCount, 4)
+        let text = (Array(plan.individualByDate.values) + plan.monthBlocks.map(\.text)).joined(separator: "\n")
+        for number in 1...4 { XCTAssertTrue(text.contains("denied any plan in session \(number)"), text) }
+
+        var coverage = TranscriptCoverage(transcriptSessions: 4, digestSessions: 4, monthMergedSessions: 3)
+        coverage.layered = true
+        coverage.cutDigestSessions = plan.cutSessionCount
+        XCTAssertEqual(coverage.label, "Read: summaries of 4 sessions (3 merged by month, 4 cut short to fit)")
+
+        let session = LocalToolSession(
+            id: UUID(), tag: "S1", date: date(2026, 4, 10), folderName: "f4", transcript: "[00:01] You: Hi.",
+            digest: SessionDigest(
+                model: "m", promptVersion: Prompts.digestVersion, transcriptFingerprint: "fp",
+                sections: [], sessionDigest: items[0].digest, createdAt: Date()),
+            notes: "", comments: [])
+        let looked = LocalToolScope(sessions: [session]).execute(LocalToolCall(tool: "get_digest", session: "S1"), maxCharacters: 400)
+        XCTAssertLessThanOrEqual(looked.output.count, 400)
+        XCTAssertTrue(looked.output.contains("denied any plan in session 1"), looked.output)
+    }
+
     // MARK: - LocalToolScope execution & validation
 
     func testSearchToolFindsMatchesAndHonorsDateBounds() {

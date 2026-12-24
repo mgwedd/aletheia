@@ -515,8 +515,9 @@ enum LongSessionNote {
     }
 
     /// `text` fitted to `limit` characters, and whether it was cut. A text too
-    /// long keeps whole lines spread over all of it (both ends first, then
-    /// midpoints), in order, so no stretch of the session is dropped as a block.
+    /// long keeps whole lines, those about risk first (`DigestShortening.riskLines`),
+    /// then the rest spread over all of it (both ends first, then midpoints), in
+    /// order, so no stretch of the session is dropped as a block.
     static func fit(_ text: String, to limit: Int) -> (text: String, shortened: Bool) {
         guard text.count > limit else { return (text, false) }
         guard limit > 40 else { return ("", true) }
@@ -524,7 +525,10 @@ enum LongSessionNote {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         var room = limit - marker.count - 1
         var kept = Set<Int>()
-        for index in spread(Array(lines.indices)) where lines[index].count + 1 <= room {
+        let risk = DigestShortening.riskLines(lines)
+        let first = spread(lines.indices.filter { risk.contains($0) })
+        let others = spread(lines.indices.filter { !risk.contains($0) })
+        for index in first + others where lines[index].count + 1 <= room {
             kept.insert(index)
             room -= lines[index].count + 1
         }

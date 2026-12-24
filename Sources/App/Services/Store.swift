@@ -2719,6 +2719,7 @@ final class Store {
             digestTags: digestTags
         )
         coverage.layered = true
+        coverage.cutDigestSessions = digestPlan.cutSessionCount
         coverage.areas = listed.count
         coverage.summarySections = sectionAreas.count
         coverage.summarySectionTags = Set(sectionAreas.map(\.tag))

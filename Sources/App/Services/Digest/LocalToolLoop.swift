@@ -34,6 +34,8 @@ enum PatientDigestMerger {
         let digestSessionCount: Int
         /// Subset of `digestSessionCount` that were merged into month blocks.
         let monthMergedSessionCount: Int
+        /// Subset of `digestSessionCount` whose digest was cut short to fit.
+        let cutSessionCount: Int
     }
 
     private static let monthFormatter: DateFormatter = {
@@ -58,7 +60,7 @@ enum PatientDigestMerger {
         characterBudget: Int
     ) -> Plan {
         guard !digests.isEmpty, characterBudget > 80 else {
-            return Plan(individualByDate: [:], monthBlocks: [], digestSessionCount: 0, monthMergedSessionCount: 0)
+            return Plan(individualByDate: [:], monthBlocks: [], digestSessionCount: 0, monthMergedSessionCount: 0, cutSessionCount: 0)
         }
         let ordered = digests.sorted { $0.date > $1.date }
         let recentSlice = Array(ordered.prefix(max(0, recentIndividualLimit)))
@@ -67,6 +69,7 @@ enum PatientDigestMerger {
         var remaining = characterBudget
         var individualByDate: [Date: String] = [:]
         var digestCount = 0
+        var cutCount = 0
 
         // Reserve up to half of the digest budget for older month-merged history when older sessions exist.
         let recentCap = olderSlice.isEmpty ? characterBudget : max(characterBudget / 2, characterBudget - olderSlice.count * 450)
@@ -79,8 +82,9 @@ enum PatientDigestMerger {
             let available = min(remaining, recentCap - recentUsed) - prefix.count - 2
                 - UntrustedText.tagOverhead(.digest)
             guard available > 60 else { break }
-            let body = fitDigest(trimmed, limit: available)
-            let block = prefix + UntrustedText(.digest, body).rendered
+            let fitted = DigestShortening.fit(trimmed, to: available)
+            if fitted.cut { cutCount += 1 }
+            let block = prefix + UntrustedText(.digest, fitted.text).rendered
             individualByDate[item.date] = individualByDate[item.date].map { $0 + "\n\n" + block } ?? block
             let cost = block.count + 2
             remaining -= cost
@@ -93,7 +97,8 @@ enum PatientDigestMerger {
                 individualByDate: individualByDate,
                 monthBlocks: [],
                 digestSessionCount: digestCount,
-                monthMergedSessionCount: 0
+                monthMergedSessionCount: 0,
+                cutSessionCount: cutCount
             )
         }
 
@@ -137,13 +142,9 @@ enum PatientDigestMerger {
                 let lead = "[\(item.tag)] \(dateStr): "
                 let roomForItem = min(perSessionLimit, remaining - usedInMonth) - lead.count - 1
                 guard roomForItem > 40 else { break }
-                let compact = item.digest
-                    .split(whereSeparator: \.isNewline)
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " ")
-                let body = fitDigest(compact, limit: roomForItem)
-                let entry = lead + body
+                let fitted = DigestShortening.fit(item.digest, to: roomForItem, onOneLine: true)
+                if fitted.cut { cutCount += 1 }
+                let entry = lead + fitted.text
                 lines.append(entry)
                 includedTags.append(item.tag)
                 includedSources.append(CitationSource(tag: item.tag, date: item.date, folderName: item.folderName))
@@ -169,14 +170,9 @@ enum PatientDigestMerger {
             individualByDate: individualByDate,
             monthBlocks: monthBlocks,
             digestSessionCount: digestCount,
-            monthMergedSessionCount: monthMergedCount
+            monthMergedSessionCount: monthMergedCount,
+            cutSessionCount: cutCount
         )
-    }
-
-    private static func fitDigest(_ text: String, limit: Int) -> String {
-        guard text.count > limit else { return text }
-        guard limit > 24 else { return String(text.prefix(max(0, limit))) }
-        return String(text.prefix(limit - 18)) + "… [digest cut]"
     }
 }
 
@@ -498,9 +494,7 @@ struct LocalToolScope {
                     text += "\n\nSection details:\n" + sectionText
                 }
             }
-            if text.count > limit {
-                text = String(text.prefix(limit - 15)) + "… [truncated]"
-            }
+            text = DigestShortening.fit(text, to: limit).text
             return LocalToolOutcome(
                 call: call,
                 isError: false,
