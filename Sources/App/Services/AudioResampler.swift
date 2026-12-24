@@ -14,7 +14,14 @@ enum AudioResampler {
     /// reduced to their loudest channel first: the converter's default
     /// "downmix" remaps channels rather than mixing, so a file whose speech
     /// sits on a later channel would otherwise come out silent.
-    static func loadWhisperSamples(from url: URL) throws -> [Float] {
+    ///
+    /// `makeBuffer` is a test seam for a recording too long to hold in memory.
+    static func loadWhisperSamples(
+        from url: URL,
+        makeBuffer: (AVAudioFormat, AVAudioFrameCount) -> AVAudioPCMBuffer? = {
+            AVAudioPCMBuffer(pcmFormat: $0, frameCapacity: $1)
+        }
+    ) throws -> [Float] {
         let file = try AVAudioFile(forReading: url)
         let inputFormat = file.processingFormat
         guard let outputFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false) else {
@@ -22,8 +29,10 @@ enum AudioResampler {
         }
 
         let frameCount = AVAudioFrameCount(file.length)
-        guard frameCount > 0, let inputBuffer = AVAudioPCMBuffer(pcmFormat: inputFormat, frameCapacity: frameCount) else {
-            return []
+        guard frameCount > 0 else { return [] }
+        // Not the same as an empty recording: the audio is there but wasn't read.
+        guard let inputBuffer = makeBuffer(inputFormat, frameCount) else {
+            throw AudioResamplerError.conversionFailed
         }
         try file.read(into: inputBuffer)
         let sourceBuffer = loudestChannelBuffer(from: inputBuffer) ?? inputBuffer
