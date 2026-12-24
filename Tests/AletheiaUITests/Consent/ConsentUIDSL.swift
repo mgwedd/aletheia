@@ -210,11 +210,9 @@ extension When {
 extension Then where Subject == ConsentLineOnScreen {
     func wrapsOnto(moreLinesThan wideHeight: CGFloat) {
         // The window goes on resizing for a moment after the drag.
-        let oneMoreLine = wideHeight + 10
-        subject.driver.settles { subject.line.frame.height >= oneMoreLine }
+        subject.driver.settles { subject.line.frame.height > wideHeight * 1.5 }
         let frame = subject.line.frame
-        expect(frame.height >= oneMoreLine,
-               "the consent line is still \(frame.height) high (was \(wideHeight)); it should wrap: \(frame) in \(subject.driver.app.windows.firstMatch.frame)")
+        expect(frame.height > wideHeight * 1.5, "the consent line is still \(frame.height) high (was \(wideHeight)); it should wrap")
         let window = subject.driver.app.windows.firstMatch.frame
         expect(frame.maxX <= window.maxX + 1, "the consent line runs past the window: \(frame) vs \(window)")
     }
