@@ -915,13 +915,13 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/RichClipboard.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-15`
 - **NOT-052** Copied note text is marked as sensitive so it is excluded from clipboard history and not synced to other devices, like other patient text.
   `surface: invariant` · `evidence: Sources/App/Services/PHIPasteboard.swift, Sources/App/Services/RichClipboard.swift` · `qa: NOTE-15`
-- **NOT-053** A note can be exported from the note pane as PDF (the default), Word or Markdown; the file is named "<patient> - <yyyy-MM-dd> - <format>", and once saved an activity-log entry records the export.
+- **NOT-053** A note can be exported from the note pane as PDF (the default), Word or Markdown; the file is named "<patient> - <yyyy-MM-dd> - <format>" after the session's day, its heading gives the session's date and start time, and once saved an activity-log entry records the export.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/ExportButton.swift, Sources/App/Services/ExportFormat.swift` · `qa: EXPORT-10`
 - **NOT-054** A note PDF is US Letter with 54-point margins in a Georgia serif face, black on white, up to 2,000 pages, and is produced in memory with no print panel or temporary file.
   `surface: ui` · `evidence: Sources/App/Services/NotePDF.swift` · `qa: EXPORT-10`
 - **NOT-055** The Word export and the rich copy use the same styled text as the PDF, so headings and lists look the same in all three. Numbered items keep the numbers they were written with, also when bullets, blank lines or a sentence come between them; a list written all in "1." counts up.
   `surface: ui` · `evidence: Sources/App/Services/NotePDF.swift, Sources/App/Services/RichClipboard.swift` · `qa: EXPORT-10`
-- **NOT-056** Exporting a whole session as Markdown produces "# <patient>", "**Date:**", "## Summary" and "## Transcript" sections, or "_No transcript or summary recorded for this session yet._" when both are empty.
+- **NOT-056** Exporting a whole session as Markdown produces "# <patient>", "**Date:**" with the session's date and start time, "## Summary" and "## Transcript" sections, or "_No transcript or summary recorded for this session yet._" when both are empty.
   `surface: ui` · `evidence: Sources/App/Services/MarkdownExporter.swift` · `qa: EXPORT-11`
 - **NOT-057** Note generation uses only the on-device model and makes no network request; note text never leaves the Mac.
   `surface: invariant` · `evidence: Sources/App/Services/Integrations/Integrations.swift, README.md` · `qa: BUILD-07`
@@ -1531,7 +1531,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/ScheduleNextSessionSheet.swift` · `qa: SESSION-06`
 - **SES-024** When the next session is scheduled, the calendar event is titled "Therapy session" with the note "Therapy session.", carries a start, an end and an optional repeat (Never, weekly, every 2 or 4 weeks, monthly), never includes the patient's name, and an .ics file is saved only when "Save an .ics file" is ticked.
   `surface: ui` · `evidence: Sources/App/Views/ScheduleNextSessionSheet.swift, Sources/App/Views/SessionDetailView.swift` · `qa: SESSION-06`
-- **SES-025** When the therapist exports a single session (offered when there is a transcript or summary), it is saved as PDF, Word or Markdown with the patient's name, the date, a Summary and a Transcript section, each omitted when empty, and an audit entry is written. The transcript reads word for word: characters such as * and _ in it are never taken for formatting.
+- **SES-025** When the therapist exports a single session (offered when there is a transcript or summary), it is saved as PDF, Word or Markdown with the patient's name, the date and start time, a Summary and a Transcript section, each omitted when empty, and an audit entry is written. The transcript reads word for word: characters such as * and _ in it are never taken for formatting.
   `surface: ui` · `evidence: Sources/App/Services/MarkdownExporter.swift, Sources/App/Services/Store.swift, Sources/App/Views/SessionDetailView.swift` · `qa: EXPORT-11`
 - **SES-026** When the Mac is asked a question across a patient's sessions, each session gets a short citation tag (S1, S2…) newest first, with same-day sessions sharing one tag.
   `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: CHAT-12`

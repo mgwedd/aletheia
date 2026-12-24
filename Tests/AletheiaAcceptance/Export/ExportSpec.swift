@@ -152,7 +152,7 @@ final class ExportSpec: AcceptanceCase {
             then(file).opensWith(["Jane Doe", "Summary", "Steady week overall.", "Transcript", "how was the week?"])
         }
         let markdown = try await when.exportWholeSession(session, as: .markdown)
-        then(markdown).opensWith([session.longDate])
+        then(markdown).opensWith([session.longDate, session.startTime])
     }
 
     func test_EXPORT_12() async throws {

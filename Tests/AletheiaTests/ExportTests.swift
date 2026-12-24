@@ -53,6 +53,24 @@ final class ExportRendererTests: XCTestCase {
         XCTAssertFalse(readBack.string.contains("**"))
     }
 
+    /// Two sessions on one day are two different documents, whichever export makes them.
+    func testEachDocumentSaysWhichOfTheDaysSessionsItIs() throws {
+        let day = DateComponents(calendar: Calendar(identifier: .gregorian), year: 2026, month: 9, day: 16)
+        let morning = try XCTUnwrap(day.date).addingTimeInterval(9 * 3600)
+        let afternoon = morning.addingTimeInterval(6 * 3600)
+        let documents: [(Date) throws -> String] = [
+            { MarkdownExporter.session(date: $0, patientName: "Dana Cole", transcript: "Hi.", summary: nil) },
+            { ExportDocument.progressNote(patientName: "Dana Cole", formatName: "SOAP", sessionDate: $0, markdown: "Hi.").subtitle },
+            { try PsychotherapyExport.sessionDocument(patientName: "Dana Cole", date: $0, note: "Hi.", authorized: true).subtitle },
+        ]
+        for document in documents {
+            XCTAssertNotEqual(try document(morning), try document(afternoon))
+            let time = DateFormatter.localizedString(from: afternoon, dateStyle: .none, timeStyle: .short)
+            XCTAssertTrue(try document(afternoon).contains(time), try document(afternoon))
+        }
+        XCTAssertEqual(ExportDate.day(morning), "2026-09-16")
+    }
+
     func testMarkdownKeepsTheMarkupAndPutsTheTitleFirst() throws {
         let data = try XCTUnwrap(ExportRenderer.data(for: .markdown, document: document))
         let text = try XCTUnwrap(String(data: data, encoding: .utf8))

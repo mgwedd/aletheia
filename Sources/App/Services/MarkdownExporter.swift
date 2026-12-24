@@ -4,12 +4,6 @@ import Foundation
 /// into another document. Pure string building so it's easy to test and has
 /// no dependency on the file layer.
 enum MarkdownExporter {
-    private static let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .long
-        return f
-    }()
-
     /// `consent` is the body of the "Recording consent" section, one fact per
     /// line; nil leaves the section out.
     static func session(date: Date, patientName: String, transcript: String?, summary: String?,
@@ -17,7 +11,7 @@ enum MarkdownExporter {
         var lines: [String] = [
             "# \(patientName)",
             "",
-            "**Date:** \(dateFormatter.string(from: date))",
+            "**Date:** \(ExportDate.session(date))",
             "",
         ]
 

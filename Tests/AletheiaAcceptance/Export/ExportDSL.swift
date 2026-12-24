@@ -162,6 +162,7 @@ struct SessionToExport {
     /// "2026-09-16"
     var day: String { String(record.folderName.prefix(10)) }
     var longDate: String { record.date.formatted(date: .long, time: .omitted) }
+    var startTime: String { DateFormatter.localizedString(from: record.date, dateStyle: .none, timeStyle: .short) }
 }
 
 /// A file type the note's Export menu offers.

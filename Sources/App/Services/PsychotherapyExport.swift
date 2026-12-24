@@ -59,7 +59,7 @@ enum PsychotherapyExport {
         guard !text.isEmpty else { throw ExportError.nothingToExport }
         return ExportDocument(
             title: title,
-            subtitle: "\(patientName) · \(longDate.string(from: date))",
+            subtitle: "\(patientName) · \(ExportDate.session(date))",
             markdown: text,
             asWritten: true
         )
@@ -67,7 +67,7 @@ enum PsychotherapyExport {
 
     /// File name (without extension): initials and date, never the full name.
     static func sessionFileBase(patientName: String, date: Date) -> String {
-        FileSaver.exportFileName(forPatientNamed: patientName, dayStamp.string(from: date), "Psychotherapy note")
+        FileSaver.exportFileName(forPatientNamed: patientName, ExportDate.day(date), "Psychotherapy note")
     }
 
     // MARK: Whole patient
@@ -189,13 +189,6 @@ enum PsychotherapyExport {
     private static let longDate: DateFormatter = {
         let f = DateFormatter()
         f.dateStyle = .long
-        return f
-    }()
-
-    private static let dayStamp: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
         return f
     }()
 }
