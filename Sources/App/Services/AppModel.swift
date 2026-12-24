@@ -693,14 +693,15 @@ final class AppModel: ObservableObject {
     /// while one of their sessions is being recorded or transcribed.
     func deletePatient(_ patient: Patient) throws {
         guard let store else { throw StoreError.noDataRoot }
-        let sessionIDs = try store.listSessions(for: patient).map(\.id)
+        // A folder that can't be listed is refused below, with the reason.
+        let sessionIDs = ((try? store.listSessions(for: patient)) ?? []).map(\.id)
         if let reason = patientDeletionRefusal?(patient, sessionIDs) { throw PatientDeletionError.inUse(reason) }
         // Also after a failure, so the list always shows what is there.
         defer {
             refreshPatients()
             reindexSpotlight()
         }
-        if try !store.deletePatient(patient) { errorMessage = PatientDeletionPolicy.filesLeft }
+        if let notice = try store.deletePatient(patient).notice { errorMessage = notice }
     }
 
     /// Supplies the key that signs the activity log's entries. Defaults to the

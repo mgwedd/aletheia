@@ -387,6 +387,17 @@ final class Store {
         folder.lastPathComponent.hasPrefix(deletingPrefix)
     }
 
+    /// The folders hidden by deletes of this patient. More than one only when
+    /// the patient was restored from a backup while an earlier one was still there.
+    private func hiddenFolders(of patientID: UUID) throws -> [URL] {
+        let folders = try fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)
+        return folders.filter { Store.isBeingDeleted($0) && Store.patientID(ofHidden: $0) == patientID }
+    }
+
+    private static func patientID(ofHidden folder: URL) -> UUID? {
+        UUID(uuidString: String(folder.lastPathComponent.dropFirst(deletingPrefix.count).prefix(36)))
+    }
+
     /// Whether the patient was deleted since launch and hasn't been put back.
     /// Goes by the delete itself, so a folder that is only locked, unreadable
     /// or on a disk that is away never counts as deleted.
@@ -400,16 +411,21 @@ final class Store {
     /// Deletes a patient and all associated clinical data. Checks first that
     /// all of it can go, and then:
     /// 1. Hides the patient's folder with one rename.
-    /// 2. Takes a safety snapshot of the SQLite database (`pre-delete-patient`) in `.backups/snapshots/`.
+    /// 2. Takes a safety snapshot of the SQLite database (`pre-delete-patient`) in `.backups/snapshots/`,
+    ///    and goes on without it if it can't be made.
     /// 3. Purges the patient's database rows (chat threads, comments, notes, session chats) in one transaction.
     ///    This is the point of no return: until it commits, any failure puts the folder back and throws,
     ///    and a crash is undone at the next launch (`finishInterruptedDeletions`).
     /// 4. Purges the patient's search index entries and staged audio, then removes the folder.
     ///
-    /// Returns false when the patient is deleted but some files couldn't be
-    /// removed yet: they stay hidden, and the next launch tries again.
+    /// Damage doesn't stop it: a session whose `session.json` can't be read is
+    /// deleted with the rest, and the outcome says that its rows couldn't be
+    /// found. It also says when no snapshot could be made, and when some files
+    /// couldn't be removed yet: they stay hidden, and the next launch tries again.
     @discardableResult
-    func deletePatient(_ patient: Patient, stagingRoot: URL = Store.stagingDirectoryURL) throws -> Bool {
+    func deletePatient(
+        _ patient: Patient, stagingRoot: URL = Store.stagingDirectoryURL
+    ) throws -> PatientDeletionOutcome {
         Store.deletionLock.lock()
         defer { Store.deletionLock.unlock() }
         guard !protector.isLocked else { throw FileProtector.ProtectorError.locked }
@@ -417,25 +433,34 @@ final class Store {
         // Without the database the patient's notes, comments and chats would stay in it for good.
         guard let commentStore else { throw PatientDeletionError.databaseUnavailable }
         guard canRemoveEverything(in: dir) else { throw PatientDeletionError.filesLocked }
-        // Those rows are found by session id, so every session's id has to be known.
         let listing = try sessionListing(for: Store.locatedIn(dir, patient))
-        guard listing.unreadable.isEmpty else { throw PatientDeletionError.sessionUnreadable }
-        // Clears a note left by an earlier delete of the same patient, and shows the database takes writes.
+        var outcome = PatientDeletionOutcome()
+        // Those rows are found by session id, which a damaged session no longer gives.
+        outcome.sessionsUnmatched = !listing.unreadable.isEmpty
+
+        // Folders an earlier delete left hidden, when the patient was restored from a backup since. If that delete
+        // went through they go now, because its note in the database is cleared next. (Clearing it also shows that
+        // the database takes writes.) If it didn't, they go with the rest below.
+        var earlier = try hiddenFolders(of: patient.id)
+        let sessionIDs = listing.sessions.map(\.id) + earlier.flatMap { self.sessionIDs(in: $0) }
+        guard let purgedBefore = commentStore.isPurged(patientID: patient.id) else { throw PatientDeletionError.databaseRefused }
+        if purgedBefore {
+            for folder in earlier {
+                guard removeFolder(folder) else { throw PatientDeletionError.filesLocked }
+            }
+            earlier = []
+        }
         guard commentStore.forgetPurge(patientID: patient.id) else { throw PatientDeletionError.databaseRefused }
 
-        let sessionIDs = listing.sessions.map(\.id)
-        let hidden = patientsDir.appendingPathComponent(Store.deletingPrefix + patient.id.uuidString, isDirectory: true)
-        try fileManager.moveItem(at: dir, to: hidden)
-        do {
-            guard DatabaseSnapshotManager(root: root).makeSnapshot(of: commentStore, reason: "pre-delete-patient") != nil else {
-                throw PatientDeletionError.snapshotFailed
-            }
-            guard commentStore.purgePatientRecords(patientID: patient.id, sessionIDs: sessionIDs) else {
-                throw PatientDeletionError.databaseRefused
-            }
-        } catch {
+        var hidden = patientsDir.appendingPathComponent(Store.deletingPrefix + patient.id.uuidString, isDirectory: true)
+        if fileManager.fileExists(atPath: hidden.path) {
+            hidden = patientsDir.appendingPathComponent("\(hidden.lastPathComponent)-\(UUID().uuidString)", isDirectory: true)
+        }
+        do { try fileManager.moveItem(at: dir, to: hidden) } catch { throw PatientDeletionError.filesLocked }
+        outcome.snapshotMissing = !makeDeletionSnapshot(of: commentStore)
+        guard commentStore.purgePatientRecords(patientID: patient.id, sessionIDs: sessionIDs) else {
             do { try fileManager.moveItem(at: hidden, to: dir) } catch { throw PatientDeletionError.notPutBack }
-            throw error
+            throw PatientDeletionError.databaseRefused
         }
 
         Store.deletedPatients.insert(patient.id)
@@ -443,24 +468,38 @@ final class Store {
 
         // Purge search index documents and session entries, now and again after
         // any save of this patient's text still queued for the index.
-        if let index = searchIndex {
-            let patientKey = patient.id.uuidString
-            let sessionKeys = sessionIDs.map(\.uuidString)
-            index.purgePatient(patientKey, sessions: sessionKeys)
-            index.async {
-                index.purgePatient(patientKey, sessions: sessionKeys)
-                index.compactIfNeeded()
-            }
-            index.progress.forget(sessions: sessionKeys)
-        }
+        searchIndex?.purgePatient(patient.id.uuidString, sessions: sessionIDs.map(\.uuidString))
+        purgeSearchTextInBackground(patientID: patient.id, sessionIDs: sessionIDs)
+        searchIndex?.progress.forget(sessions: sessionIDs.map(\.uuidString))
         TranscriptCompactor.clearCache()
 
         // Remove unreadable records cache entries matching this patient or its folder
         recordUnreadable([], replacing: { $0.patientId == patient.id || $0.folder.path.hasPrefix(dir.path) })
 
-        guard removeFiles(in: hidden, sessionIDs: sessionIDs, stagingRoot: stagingRoot) else { return false }
-        commentStore.forgetPurge(patientID: patient.id)
-        return true
+        for folder in [hidden] + earlier {
+            if !removeFiles(in: folder, sessionIDs: sessionIDs, stagingRoot: stagingRoot) { outcome.filesLeft = true }
+        }
+        if !outcome.filesLeft { commentStore.forgetPurge(patientID: patient.id) }
+        return outcome
+    }
+
+    /// Takes the safety snapshot. Tries again after a moment: SQLite refuses it
+    /// while another thread is in the middle of reading from the same connection.
+    private func makeDeletionSnapshot(of commentStore: CommentStore) -> Bool {
+        for attempt in 0..<3 {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 0.1) }
+            if DatabaseSnapshotManager(root: root).makeSnapshot(of: commentStore, reason: "pre-delete-patient") != nil { return true }
+        }
+        return false
+    }
+
+    private func purgeSearchTextInBackground(patientID: UUID, sessionIDs: [UUID]) {
+        guard let index = searchIndex else { return }
+        let sessions = sessionIDs.map(\.uuidString)
+        index.async {
+            index.purgePatient(patientID.uuidString, sessions: sessions)
+            index.compactIfNeeded()
+        }
     }
 
     /// Settles deletes that an earlier run of the app didn't get to the end of.
@@ -477,34 +516,44 @@ final class Store {
         guard let commentStore else { return }
         Store.deletionLock.lock()
         defer { Store.deletionLock.unlock() }
-        let folders = (try? fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)) ?? []
-        for hidden in folders where Store.isBeingDeleted(hidden) {
-            guard let id = UUID(uuidString: String(hidden.lastPathComponent.dropFirst(Store.deletingPrefix.count))),
-                  let purged = commentStore.isPurged(patientID: id) else { continue }
+        let folders = ((try? fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)) ?? [])
+            .filter(Store.isBeingDeleted)
+            // The longer name is the later delete (`hiddenFolders(of:)`), so that is the copy to put back.
+            .sorted { $0.lastPathComponent.count > $1.lastPathComponent.count }
+        for hidden in folders {
+            guard let id = Store.patientID(ofHidden: hidden), let purged = commentStore.isPurged(patientID: id) else { continue }
+            let listed = patientsDir.appendingPathComponent(id.uuidString, isDirectory: true)
             if purged {
-                if removeFiles(in: hidden, sessionIDs: sessionIDs(in: hidden), stagingRoot: stagingRoot) {
+                // A patient restored from a backup since has the same sessions: only the hidden folder is
+                // the deleted one's, not what is staged or indexed.
+                let restored = fileManager.fileExists(atPath: listed.path)
+                let sessions = restored ? [] : sessionIDs(in: hidden)
+                // The delete may have been cut short before it got to the search index.
+                if !restored { purgeSearchTextInBackground(patientID: id, sessionIDs: sessions) }
+                if removeFiles(in: hidden, sessionIDs: sessions, stagingRoot: stagingRoot),
+                   (try? hiddenFolders(of: id))?.isEmpty == true {
                     commentStore.forgetPurge(patientID: id)
                 }
             } else {
                 // Fails, leaving the hidden folder alone, when a folder with that name is there again.
-                try? fileManager.moveItem(at: hidden, to: patientsDir.appendingPathComponent(id.uuidString, isDirectory: true))
+                try? fileManager.moveItem(at: hidden, to: listed)
             }
         }
     }
 
     /// The folder whose `patient.json` holds this patient's id: the one they
-    /// were listed in, or another if it was renamed since.
+    /// were listed in, or another if it was renamed since. A record damaged or
+    /// lost since they were listed doesn't make that folder anyone else's.
     private func recordedFolder(of patient: Patient) throws -> URL {
         let expected = patientDir(for: patient)
-        do {
-            if try recordedPatientID(in: expected) == patient.id { return expected }
-        } catch {
-            throw PatientDeletionError.recordUnreadable
-        }
+        let recorded: UUID?
+        do { recorded = try recordedPatientID(in: expected) } catch { return expected }
+        if recorded == patient.id { return expected }
         let folders = try fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)
         for folder in folders where !Store.isBeingDeleted(folder) {
             if let id = try? recordedPatientID(in: folder), id == patient.id { return folder }
         }
+        if recorded == nil, fileManager.fileExists(atPath: expected.path) { return expected }
         throw StoreError.patientNotFound
     }
 
@@ -548,6 +597,19 @@ final class Store {
     /// folder goes last because it is what says which audio is theirs.
     private func removeFiles(in folder: URL, sessionIDs: [UUID], stagingRoot: URL) -> Bool {
         guard OrphanAudioSweep.removeStagedAudio(for: sessionIDs, stagingRoot: stagingRoot) else { return false }
+        return removeFolder(folder)
+    }
+
+    /// Removes a patient's folder, `patient.json` last: if the rest can't go
+    /// yet, what is left still says whose it is, and is listed again should it
+    /// ever be put back (after an older database is restored, say).
+    private func removeFolder(_ folder: URL) -> Bool {
+        let entries = (try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        var emptied = true
+        for entry in entries where entry.lastPathComponent != "patient.json" {
+            do { try fileManager.removeItem(at: entry) } catch { emptied = false }
+        }
+        guard emptied else { return false }
         return (try? fileManager.removeItem(at: folder)) != nil
     }
 
