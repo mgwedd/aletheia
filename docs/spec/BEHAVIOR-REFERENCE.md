@@ -1648,7 +1648,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/Search/SearchIndexSweep.swift` · `qa: SEARCH-09`
 - **SRC-042** When the index file is damaged, from another version, or found corrupt while in use, it is thrown away and rebuilt from the transcripts.
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndex.swift, Sources/App/Services/AppModel.swift` · `qa: SEARCH-10`
-- **SRC-043** When the search index is stored, it lives in the data folder as its own file, holds an unencrypted copy of the searchable words (stemmed, with patient, session and date), is excluded from Time Machine and zeroes freed pages.
+- **SRC-043** When the search index is stored, it lives in the data folder as its own file, holds an unencrypted copy of the searchable words (stemmed, with patient, session and date), is excluded from Time Machine and zeroes freed pages. Words edited out of a record stop matching at once and leave the file when the index is next checked, at the latest the next launch.
   `surface: invariant` · `evidence: Sources/App/Services/Search/SearchIndex.swift, Sources/App/Services/BackupExclusion.swift` · `qa: BUILD-10`
 - **SRC-044** When the app locks, the index connection is closed but the file stays, and search returns nothing until unlock, with no fallback scan of the files.
   `surface: invariant` · `evidence: Sources/App/Services/AppLock.swift, Sources/App/Services/Search/SearchIndex.swift` · `qa: SEARCH-11`
