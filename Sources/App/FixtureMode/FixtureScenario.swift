@@ -139,6 +139,8 @@ struct FixtureScenario: Codable, Equatable {
     /// Setup was finished and the terms accepted, but no data folder is chosen
     /// on the run's first launch, so the Set up Aletheia sheet is up.
     var noDataFolder: Bool?
+    /// Setup was finished with a data folder on a disk that isn't connected.
+    var dataFolderDisconnected: Bool?
 
     var appLockOn: Bool { appLock == "on" }
     var licenseOn: Bool { license == "on" || license == "test" }

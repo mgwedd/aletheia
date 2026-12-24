@@ -205,6 +205,11 @@ struct AletheiaApp: App {
             },
             changes: recorder.objectWillChange.merge(with: transcription.objectWillChange).eraseToAnyPublisher()
         )
+        settings.dataFolderChangeRefusal = { [weak recorder, weak transcription] in
+            DataFolderChange.refusal(
+                recording: recorder.map { $0.isBusy || $0.hasOpenRecording } ?? false,
+                transcribing: transcription?.isBusy ?? false)
+        }
         // A recording, transcription or AI job means the model is about to be
         // needed (the note follows the recording), so each holds it loaded.
         let modelUnloader = ModelIdleUnloader(settings: settings, isBusy: {
@@ -286,6 +291,9 @@ struct AletheiaApp: App {
                     .environmentObject(appModel)
                     .noWritingTools()
             }
+            .modifier(DataFolderUnavailableSheet(settings: settings, appModel: appModel) {
+                showDataFolderMove = settings.dataRootURL != nil && settings.dataRootVerdict != .ok
+            })
             .frame(minWidth: 900, minHeight: 600)
             .onAppear {
                 showDataFolderMove = settings.dataRootURL != nil && settings.dataRootVerdict != .ok

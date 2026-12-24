@@ -73,6 +73,18 @@ final class InProcessDriver {
         appModel = built.model
     }
 
+    /// The data folder choice the app keeps between launches.
+    var savedFolderChoice: Data? { defaults.data(forKey: "dataRootBookmark") }
+
+    /// Quits and reopens the app with a data folder chosen earlier on a disk
+    /// that isn't connected now.
+    func relaunchWithTheDataFolderDiskDisconnected() {
+        defaults.set(Data("a folder on another disk".utf8), forKey: "dataRootBookmark")
+        relaunch(tier: tier)
+        settings.dataRootURL = nil
+        appModel.rebuildStore()
+    }
+
     /// Runs `stop` at shutdown, before the data folder closes, in the order registered.
     func stopOnShutDown(_ stop: @escaping () async -> Void) {
         stoppers.append(stop)

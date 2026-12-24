@@ -269,7 +269,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Data folder").eyebrowStyle()
             HStack(spacing: 8) {
-                Text(DataFolderDisplay.text(for: settings.dataRootURL))
+                Text(DataFolderDisplay.text(for: settings.dataRootURL, unavailable: settings.dataFolderUnavailable))
                     .font(Theme.Typography.body)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -1144,6 +1144,10 @@ struct SettingsView: View {
     }
 
     private func chooseFolder() {
+        if let refusal = settings.dataFolderChangeRefusal() {
+            errorMessage = refusal
+            return
+        }
         guard let url = FolderPicker.choose() else { return }
         do {
             try settings.setDataRoot(url)

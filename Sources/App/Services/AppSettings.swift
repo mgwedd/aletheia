@@ -158,6 +158,15 @@ final class AppSettings: ObservableObject {
         didSet { applyBackupExclusion() }
     }
     @Published private(set) var dataRootVerdict: DataFolderPolicy.Verdict = .ok
+    /// The saved data folder couldn't be opened at launch.
+    private var savedDataFolderMissing = false
+    /// A data folder was chosen but can't be reached: its disk isn't connected,
+    /// or the folder was moved. The choice stays saved until another folder is
+    /// chosen; `reconnectDataFolder` tries it again.
+    var dataFolderUnavailable: Bool { dataRootURL == nil && savedDataFolderMissing }
+    /// Why the data folder can't be changed right now, or nil. Set at launch
+    /// (see `DataFolderChange`).
+    var dataFolderChangeRefusal: () -> String? = { nil }
     @Published var whisperModel: WhisperModel {
         didSet { defaults.set(whisperModel.rawValue, forKey: Keys.whisperModel) }
     }
@@ -507,6 +516,9 @@ final class AppSettings: ObservableObject {
         if FixtureMode.isActive {
             // Grandfathered stands in for a license; the scenario decides.
             FixtureMode.defaults.set(FixtureMode.scenario?.licenseOn ?? false, forKey: Keys.licenseGrandfathered)
+            if FixtureMode.scenario?.dataFolderDisconnected == true {
+                FixtureMode.defaults.set(Data("a folder on another disk".utf8), forKey: Keys.dataRootBookmark)
+            }
             self.init(
                 defaults: FixtureMode.defaults, hardware: FixtureMode.hardware,
                 isDownloaded: FixtureMode.isDownloaded)
@@ -654,6 +666,8 @@ final class AppSettings: ObservableObject {
             dataRootURL = bookmarked
         } else if defaults.bool(forKey: Keys.usesStandardDataRoot) {
             dataRootURL = Self.standardDataRoot
+        } else {
+            savedDataFolderMissing = defaults.data(forKey: Keys.dataRootBookmark) != nil
         }
         if let root = dataRootURL {
             dataRootVerdict = DataFolderPolicy.verdict(for: root)
@@ -678,6 +692,7 @@ final class AppSettings: ObservableObject {
     /// Persists a security-scoped bookmark so the sandboxed app can keep
     /// reading/writing that folder on future launches without re-prompting.
     func setDataRoot(_ url: URL) throws {
+        if let refusal = dataFolderChangeRefusal() { throw DataFolderSelectionError.rejected(refusal) }
         let verdict = DataFolderPolicy.verdict(for: url)
         guard verdict == .ok else { throw DataFolderSelectionError.rejected(verdict.explanation) }
         try SecurityScopedBookmark.save(url: url, key: Keys.dataRootBookmark, defaults: defaults)
@@ -696,7 +711,19 @@ final class AppSettings: ObservableObject {
             .appendingPathComponent(DebugBuildIsolation.dataFolderName(), isDirectory: true)
     }
 
+    /// Opens the saved data folder again after it couldn't be reached at launch.
+    /// False, with the saved choice untouched, while it still can't.
+    func reconnectDataFolder(operations: SecurityScopedBookmark.Operations = .system) -> Bool {
+        guard dataFolderUnavailable,
+              let url = SecurityScopedBookmark.resolve(
+                key: Keys.dataRootBookmark, defaults: defaults, operations: operations) else { return false }
+        dataRootVerdict = DataFolderPolicy.verdict(for: url)
+        dataRootURL = url
+        return true
+    }
+
     func useStandardDataRoot() throws {
+        if let refusal = dataFolderChangeRefusal() { throw DataFolderSelectionError.rejected(refusal) }
         let root = Self.standardDataRoot
         let verdict = DataFolderPolicy.verdict(for: root)
         guard verdict == .ok else { throw DataFolderSelectionError.rejected(verdict.explanation) }

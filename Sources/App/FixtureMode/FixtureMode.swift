@@ -107,7 +107,9 @@ enum FixtureMode {
 
     /// Settings as a user who finished first run in a chosen folder.
     static func prepare(_ settings: AppSettings) {
-        settings.dataRootURL = scenario?.noDataFolder == true && isFirstLaunchOfRun ? nil : root
+        let folderMissing = scenario?.dataFolderDisconnected == true
+            || (scenario?.noDataFolder == true && isFirstLaunchOfRun)
+        settings.dataRootURL = folderMissing ? nil : root
         settings.hasCompletedFirstRun = true
         if !settings.hasAcceptedCurrentLegal { settings.recordLegalAcceptance() }
         if let modelRaw = scenario?.llamaModel, let model = LlamaModel(rawValue: modelRaw) {

@@ -36,6 +36,19 @@ struct DataFolderStep {
     let chosen: String?
 }
 
+/// What the app says about a data folder it can't reach.
+struct UnreachableFolder {
+    let isShown: Bool
+    let row: ToolHealthCheck
+    let settingsText: String
+}
+
+/// The folder in use, and the choice kept for the next launch, after **Try Again**.
+struct FolderAfterTryAgain {
+    let folder: URL?
+    let savedChoice: Data?
+}
+
 /// Finish setup, as the sheet's footer shows it.
 struct FinishButton {
     let enabled: Bool
@@ -65,6 +78,7 @@ enum MicrophoneAccess { case notAskedYet, denied, allowed }
 extension Given {
     func noDataFolderChosen() { app.settings.dataRootURL = nil }
     func dataFolderChosen() { app.settings.dataRootURL = app.root }
+    func theDataFolderDiskIsNotConnected() { app.relaunchWithTheDataFolderDiskDisconnected() }
 }
 
 /// The macOS side of the checklist buttons, answering as scripted.
@@ -93,6 +107,30 @@ final class ScriptedSystem: SetupSystem {
 
 extension When {
     func openFirstRunGate() -> FirstRunGate { FirstRunGate(settings: app.settings) }
+
+    var savedFolderChoice: Data? { app.savedFolderChoice }
+
+    func readUnreachableFolder() -> UnreachableFolder {
+        UnreachableFolder(
+            isShown: app.settings.dataFolderUnavailable,
+            row: ToolHealth.dataFolderCheck(settings: app.settings),
+            settingsText: DataFolderDisplay.text(
+                for: app.settings.dataRootURL, unavailable: app.settings.dataFolderUnavailable))
+    }
+
+    /// Clicks **Try Again**, with the disk back or still missing.
+    func tryTheDataFolderAgain(diskConnected: Bool) -> FolderAfterTryAgain {
+        let folder = app.root
+        if diskConnected {
+            _ = app.settings.reconnectDataFolder(operations: .init(
+                resolveData: { _ in (url: folder, isStale: false) }, startAccessing: { _ in true },
+                makeBookmark: { _ in Data() }))
+            app.appModel.rebuildStore()
+        } else {
+            _ = app.appModel.reconnectDataFolder()
+        }
+        return FolderAfterTryAgain(folder: app.settings.dataRootURL, savedChoice: app.savedFolderChoice)
+    }
 
     /// Asks the sheet to close (Escape, a click outside) and says whether it is still up.
     func sheetStaysUpAfterTryingToClose() -> Bool {
@@ -234,6 +272,23 @@ extension When {
 extension Then where Subject == FirstRunGate {
     func sheetShows() { expect(subject.sheetShows, "the Set up Aletheia sheet should be up on a first launch") }
     func sheetIsGone() { expect(!subject.sheetShows, "the Set up Aletheia sheet should not appear again") }
+}
+
+extension Then where Subject == UnreachableFolder {
+    func saysTheFolderCannotBeReached() {
+        expect(subject.isShown, "the app should say its data folder can't be reached")
+        expect(subject.row.detail.contains(Copy.folderCannotBeReached), "the Data folder row reads: \(subject.row.detail)")
+        expectEqual(subject.settingsText, Copy.folderCannotBeReachedInSettings, "the data folder in Settings")
+    }
+}
+
+extension Then where Subject == FolderAfterTryAgain {
+    func keeps(_ choice: Data?) {
+        expect(choice != nil, "there was no saved choice to keep")
+        expectEqual(subject.savedChoice, choice, "the saved choice of folder")
+    }
+
+    func opened(_ folder: URL) { expectEqual(subject.folder, folder, "the folder in use") }
 }
 
 extension Then where Subject == SetupChecklist {

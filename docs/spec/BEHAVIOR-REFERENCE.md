@@ -2028,7 +2028,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 
 ## Onboarding & setup (STP)
 
-- **STP-001** When Aletheia launches with no data folder chosen, setup unfinished or the current terms not accepted, a "Set up Aletheia" sheet appears that the user cannot dismiss.
+- **STP-001** When Aletheia launches with no data folder ever chosen, setup unfinished or the current terms not accepted, a "Set up Aletheia" sheet appears that the user cannot dismiss.
   `surface: ui` · `evidence: Sources/App/AletheiaApp.swift, Sources/App/Views/FirstRunView.swift` · `qa: SETUP-01`
 - **STP-002** When the setup sheet is shown, it says "Recording, transcription and the AI all run on this Mac. Client data is never sent to a server. Downloads happen once."
   `surface: ui` · `evidence: Sources/App/Views/FirstRunView.swift` · `qa: SETUP-01`
@@ -2090,6 +2090,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/FirstRunGate.swift, Sources/App/Views/FirstRunView.swift` · `qa: SETUP-14`
 - **STP-031** On an Intel Mac the setup sheet has a Summaries step with a switch, off by default, "After recording, write the summary automatically", explaining that summaries take a while on this Mac and that a notification comes when one is ready. Apple silicon doesn't show the step.
   `surface: ui` · `evidence: Sources/App/Services/FirstRunGate.swift, Sources/App/Views/FirstRunView.swift` · `qa: SETUP-15`
+- **STP-032** When a data folder was chosen before but can't be reached at launch (its disk isn't connected or is still locked, or the folder was moved), a "Your data folder can't be reached" sheet covers the app in place of the setup sheet, with **Try Again**, which opens the folder once it is back, and **Choose another folder…**. The saved choice is kept until another folder is chosen, the standard location isn't offered, and Settings and the Data folder check say the folder can't be reached.
+  `surface: ui` · `evidence: Sources/App/Views/DataFolderUnavailableView.swift, Sources/App/Services/AppSettings.swift, Sources/App/Services/FirstRunGate.swift` · `qa: SETUP-16`
 
 ## Settings (SET)
 
@@ -2097,7 +2099,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/Settings/SettingsComponents.swift:9, Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-01`
 - **SET-002** When the user reopens Settings, it opens to the pane last used, and Up and Down arrow keys move between panes.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift, Sources/App/Views/Settings/SettingsComponents.swift:119` · `qa: SETTINGS-01`
-- **SET-003** In General, the data folder shows its path (or "Not chosen yet") with Choose… and Show in Finder, and the caption "Everything lives here. Changing it moves nothing; point it at an existing Aletheia folder to switch."
+- **SET-003** In General, the data folder shows its path (or "Not chosen yet", or "Can't be reached") with Choose… and Show in Finder, and the caption "Everything lives here. Changing it moves nothing; point it at an existing Aletheia folder to switch."
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-02`
 - **SET-004** When the app is relaunched, the chosen data folder is still in use.
   `surface: ui` · `evidence: Sources/App/Services/AppSettings.swift:483` · `qa: SETTINGS-02`
@@ -2191,6 +2193,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift, Sources/App/Services/AppSettings.swift` · `qa: SETTINGS-20`
 - **SET-050** Settings > AI and models > Built-in model has **Free memory after** (5, 10 or 15 minutes, 10 by default). The model is unloaded to free memory once the app has had no mouse or keyboard use, no recording or transcription, no AI job queued or running and no request to the model for that long; the clock restarts when any of those ends. The next request reloads it.
   `surface: ui` · `evidence: Sources/App/Services/Llama/ModelIdleUnloader.swift, Sources/App/Services/Llama/LlamaEngine.swift, Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-21`
+- **SET-051** While a session is being recorded, saved or transcribed, choosing another data folder, restoring a backup and moving the data folder are refused with "A session is being recorded, saved or transcribed. Wait until it has finished, then change the data folder." After a change, an open patient page or patient chat window starts over from the new folder.
+  `surface: ui` · `evidence: Sources/App/Services/DataFolderPolicy.swift, Sources/App/Services/AppSettings.swift, Sources/App/Views/RootView.swift` · `qa: SETTINGS-22`
 
 ## Appearance, accessibility & shortcuts (UX)
 

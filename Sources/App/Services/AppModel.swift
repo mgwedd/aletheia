@@ -56,7 +56,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var securityAlerts: [SecurityAlert] = []
     private var failedUnlocks = FailedUnlockMonitor()
     private var didRunLaunchIntegrityCheck = false
-    private var lastDataRootPath: String?
+    /// The folder the stores were last built over. A page showing records from
+    /// one folder is rebuilt when this changes.
+    private(set) var lastDataRootPath: String?
     /// The persistent search index (`<dataRoot>/search.sqlite`), reused while the data folder is unchanged.
     private var searchIndex: SearchIndex?
     private var searchSync: Task<Void, Never>?
@@ -322,8 +324,23 @@ final class AppModel: ObservableObject {
         encryption.autoUnlockFromDevice()
     }
 
+    /// Tries the saved data folder again, once its disk is connected. False while
+    /// it still can't be reached.
+    func reconnectDataFolder() -> Bool {
+        guard settings.reconnectDataFolder() else { return false }
+        rebuildStore()
+        // As at launch: a key kept on this Mac opens the folder only behind the
+        // app lock. Without it the folder asks for its passphrase.
+        if settings.appLockEnabled { encryption.autoUnlockFromDevice() }
+        return true
+    }
+
     @discardableResult
     func chooseDataFolder() -> Bool {
+        if let refusal = settings.dataFolderChangeRefusal() {
+            errorMessage = refusal
+            return false
+        }
         guard let url = FolderPicker.choose() else { return false }
         do {
             try settings.setDataRoot(url)

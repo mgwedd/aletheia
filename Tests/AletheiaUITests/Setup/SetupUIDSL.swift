@@ -2,6 +2,9 @@ import XCTest
 
 extension Copy {
     static let setupTitle = "Set up Aletheia"
+    static let folderUnreachable = "Your data folder can't be reached"
+    static let folderStillUnreachable = "The folder still can't be reached."
+    static let folderTryAgain = "Try Again"
     static let setupUseStandardLocation = "Use the standard location"
     static let setupChooseAnotherFolder = "Choose another folder…"
     static let setupFinish = "Finish setup"
@@ -26,7 +29,18 @@ struct SetupSheetOnScreen {
     }
 }
 
+/// The notice that the data folder can't be reached.
+struct FolderNoticeOnScreen {
+    let driver: AppDriver
+    var title: XCUIElement { driver.text(containing: Copy.folderUnreachable) }
+    var tryAgain: XCUIElement { driver.button(Copy.folderTryAgain) }
+}
+
 extension Given {
+    func theDataFolderDiskIsNotConnected() {
+        app.seed { $0.dataFolderDisconnected = true }
+    }
+
     /// Setup was finished and the terms accepted, but no data folder is chosen, so setup is up.
     func setupWithTermsAcceptedAndNoFolder() {
         app.seed { $0.noDataFolder = true }
@@ -34,6 +48,15 @@ extension Given {
 }
 
 extension When {
+    func openWithTheDataFolderMissing() -> FolderNoticeOnScreen {
+        app.ensureLaunched()
+        let notice = FolderNoticeOnScreen(driver: app)
+        XCTAssertTrue(app.exists(notice.title), "nothing says the data folder can't be reached")
+        return notice
+    }
+
+    func tryAgain(on notice: FolderNoticeOnScreen) { app.click(notice.tryAgain, "Try Again button") }
+
     func lookAtSetup() -> SetupSheetOnScreen {
         app.ensureLaunched()
         let sheet = SetupSheetOnScreen(driver: app)
@@ -51,6 +74,18 @@ extension When {
         let button = app.button(Copy.setupFinish)
         XCTAssertTrue(app.exists(button), "no \(Copy.setupFinish) button")
         button.click()
+    }
+}
+
+extension Then where Subject == FolderNoticeOnScreen {
+    func takesThePlaceOfSetup() {
+        expect(!SetupSheetOnScreen(driver: subject.driver).title.exists, "the setup sheet is up as on a first launch")
+        expect(subject.driver.exists(subject.driver.button(Copy.setupChooseAnotherFolder)), "no \(Copy.setupChooseAnotherFolder) button")
+    }
+
+    func saysItIsStillMissing() {
+        expect(subject.driver.exists(subject.driver.text(containing: Copy.folderStillUnreachable)), "Try Again says nothing")
+        expect(subject.title.exists, "the notice closed with the folder still missing")
     }
 }
 

@@ -68,6 +68,10 @@ struct DataFolderMoveView: View {
     }
 
     private func move() {
+        if let refusal = settings.dataFolderChangeRefusal() {
+            errorMessage = refusal
+            return
+        }
         guard let source = settings.dataRootURL else { return }
         let target = self.destination
         let usesStandard = alternateDestination == nil
