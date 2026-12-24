@@ -417,15 +417,34 @@ final class GlobalSearchIndexTests: XCTestCase {
         let session = try store.createSession(for: patient)
         try store.saveTranscript("[00:01] You: The garden.", for: patient, session: session)
         index.flush()
-        index.mayOpen = { false }
-        index.close()
-        let results = search("garden")
+        // Its folder can't be made: a file is in the way.
+        let inTheWay = root.appendingPathComponent("in-the-way")
+        try Data().write(to: inTheWay)
+        let unreadable = SearchIndex(url: inTheWay.appendingPathComponent("search.sqlite"))
+        let results = Store(root: root, commentStore: comments, searchIndex: unreadable)
+            .globalSearch(query: "garden", calendar: calendar)
         XCTAssertEqual(results.coverage, .scanned)
         XCTAssertEqual(results.section(.transcript)?.total, 1)
 
         let withoutIndex = Store(root: root, commentStore: comments).globalSearch(query: "garden", calendar: calendar)
         XCTAssertEqual(withoutIndex.coverage, .scanned)
         XCTAssertEqual(withoutIndex.section(.transcript)?.total, 1)
+    }
+
+    /// A lock is not a damaged index: the files are not read in its place.
+    func testALockedIndexFindsNothingAndReadsNoFiles() throws {
+        let patient = try store.createPatient(name: "Jane Doe")
+        let session = try store.createSession(for: patient)
+        try store.saveTranscript("[00:01] You: The garden.", for: patient, session: session)
+        index.flush()
+        var locked = true
+        index.mayOpen = { !locked }
+        index.close()
+        XCTAssertEqual(search("garden"), .empty)
+        XCTAssertEqual(search("jane"), .empty)
+        locked = false
+        index.reopen()
+        XCTAssertEqual(search("garden").section(.transcript)?.total, 1)
     }
 
     func testAnOutdatedIndexFileStartsOverAndSaysSo() throws {

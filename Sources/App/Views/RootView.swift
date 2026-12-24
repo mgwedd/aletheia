@@ -378,26 +378,25 @@ private struct SearchActivityReporting: ViewModifier {
     }
 }
 
-/// Runs the global search whenever its query, its limits or the index change
-/// (each run cancels the one before), and binds ⌘F for the window.
+/// Runs the global search whenever its query or its limits change (each run
+/// cancels the one before), keeps it current as the index changes, and binds
+/// ⌘F for the window.
 private struct GlobalSearchRunning: ViewModifier {
     @ObservedObject var search: GlobalSearchModel
     let appModel: AppModel
     var isFocused: FocusState<Bool>.Binding
-    @State private var indexRevision = 0
 
     private struct Run: Equatable {
         let query: String
         let limits: GlobalSearchLimits
-        let revision: Int
     }
 
     func body(content: Content) -> some View {
         content
             .background { GlobalSearchHotkey(isFocused: isFocused) }
-            .task(id: Run(query: search.query, limits: search.limits, revision: indexRevision)) {
-                await search.run(store: appModel.store)
+            .task(id: Run(query: search.query, limits: search.limits)) {
+                await search.runAndRefresh(
+                    store: { appModel.store }, revision: { appModel.searchIndexMonitor.revision })
             }
-            .onReceive(appModel.searchIndexMonitor.$revision) { indexRevision = $0 }
     }
 }

@@ -37,6 +37,8 @@ final class InProcessDriver {
         scratch = root.deletingLastPathComponent()
             .appendingPathComponent(root.lastPathComponent + "-scratch", isDirectory: true)
         PrivateStaging.root = scratch
+        SessionSearch.setAppLocked(false)
+        SessionSearch.setEncryptionLocked(false)
         SessionSearch.index = SearchIndex()
         defaultsSuite = "aletheia-acceptance-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: defaultsSuite)!

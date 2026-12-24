@@ -91,7 +91,8 @@ extension When {
 
     func place(_ comment: SessionComment, in transcript: String) -> PlacedComment {
         let spans = TranscriptHighlighter.spans(
-            in: transcript, comments: [(id: comment.id, quote: comment.quotedText, start: comment.quoteStart)])
+            in: transcript, comments: [(id: comment.id, quote: comment.quotedText, start: comment.quoteStart)],
+            times: TranscriptHighlighter.times(of: [comment]))
         return PlacedComment(comment: comment, spans: spans, transcript: transcript)
     }
 

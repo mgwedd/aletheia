@@ -38,6 +38,8 @@ struct TranscriptTextView: NSViewRepresentable {
     /// and `quoteStart` comments store. Only the passages you want highlighted
     /// (e.g. unresolved comments).
     let comments: [TranscriptHighlighter.Anchor]
+    /// The time stamp each of `comments` was made at, by id (`TranscriptHighlighter.times`).
+    var commentTimes: [String: Int] = [:]
     @Binding var selection: String
     @Binding var selectionRange: NSRange?
     var onOpenComment: (String) -> Void = { _ in }
@@ -419,7 +421,7 @@ struct TranscriptTextView: NSViewRepresentable {
             guard let storage = textView.textStorage else { return }
             let anchors = parent.comments
             appliedAnchorsSignature = Self.signature(of: anchors)
-            spans = TranscriptHighlighter.spans(in: storage.string, comments: anchors)
+            spans = TranscriptHighlighter.spans(in: storage.string, comments: anchors, times: parent.commentTimes)
 
             let highlight = Theme.highlight.nsColor
             let highlightInk = Theme.highlightInk.nsColor

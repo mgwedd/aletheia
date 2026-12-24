@@ -1098,7 +1098,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/PatientContextRetriever.swift:99-120, Sources/App/Services/Digest/PatientZoom.swift` · `qa: CHAT-12`
 - **CHT-026** When a patient has a long history, the patient chat reads the background, the therapist's notes and comments, and stored session summaries (older ones merged by month), then search results and the sessions they point to, rather than every transcript.
   `surface: background` · `evidence: Sources/App/Services/Digest/PatientZoom.swift, Sources/App/Services/Digest/LocalToolLoop.swift` · `qa: CHAT-12`
-- **CHT-027** When a patient-wide answer cites a session, the marker in the answer becomes the session date in parentheses such as "(Mar 4, 2025)".
+- **CHT-027** When a patient-wide answer cites a session, the marker in the answer becomes the session date in parentheses such as "(Mar 4, 2025)"; a marker naming several sessions becomes one date for each.
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:225-250` · `qa: CHAT-11`
 - **CHT-028** When an answer is still streaming, the raw text is shown, and the dates and Sources line appear when it finishes.
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift, Sources/App/Views/PatientChatView.swift` · `qa: CHAT-11`
@@ -1110,7 +1110,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:188` · `qa: CHAT-12`
 - **CHT-032** When a session chat answer finishes, no "Read:" line is shown under it; the effort bar says how much is read.
   `surface: ui` · `evidence: Sources/App/Services/Digest/LocalToolLoop.swift:1071, Sources/App/Views/SessionDetailView.swift` · `qa: CHAT-03`
-- **CHT-033** When a search finds no match for a word the user asked about, the AI is told to say "no match found in the recorded sessions" rather than that the topic was never discussed.
+- **CHT-033** When a search finds no match for a word the user asked about, the AI is told to say "no match found in the recorded sessions" rather than that the topic was never discussed; when the search itself could not run, it is told that no count was made and not to call anything undiscussed.
   `surface: ui` · `evidence: Sources/App/Services/Prompts+Search.swift:8-20` · `qa: CHAT-12`
 - **CHT-034** When a patient question is about one thing found by search and the transcripts total more than 18,000 characters, the chat sends the matching passages rather than whole transcripts, while a question that reads across sessions, or transcripts totalling 18,000 characters or less, are sent whole when they fit.
   `surface: background` · `evidence: Sources/App/Services/PatientContextRetriever.swift:50-55, Sources/App/Services/PatientContextRetriever.swift:105-120` · `qa: CHAT-12`
@@ -1550,7 +1550,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SearchHomeView.swift, Sources/App/Services/Search/GlobalSearchModel.swift` · `qa: SEARCH-02`
 - **SRC-007** When a query is present, results show over the detail pane, and when it is cleared the previous screen returns.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchResultsView.swift, Sources/App/Views/SearchHomeView.swift` · `qa: SEARCH-02`
-- **SRC-008** When the therapist types in the sidebar or home search field, the search runs after a brief pause once typing stops, off the main thread, and a newer query cancels the older one.
+- **SRC-008** When the therapist types in the sidebar or home search field, the search runs after a brief pause once typing stops, off the main thread, and a newer query cancels the older one; until it finishes, "Searching…" shows where there are no results to list.
   `surface: background` · `evidence: Sources/App/Services/Search/GlobalSearchModel.swift, Sources/App/Views/RootView.swift` · `qa: SEARCH-02`
 - **SRC-009** When results are shown, they are grouped as Patients, Sessions, Psychotherapy notes, Progress notes, Comments and Transcripts, in that order, with empty groups left out and each group's match count in a chip beside its heading.
   `surface: ui` · `evidence: Sources/App/Models/SearchHit.swift, Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-03`
@@ -1562,7 +1562,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Search/GlobalSearchEngine.swift` · `qa: SEARCH-03`
 - **SRC-013** When the therapist presses the up or down arrow in the search field, the selection moves through the results and the list scrolls to keep it visible.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchField.swift, Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-05`
-- **SRC-014** When the therapist presses Return with a result selected, that result opens; on a "Show more" row it reveals more results instead.
+- **SRC-014** When the therapist presses Return with a result selected, that result opens; on a "Show more" row it reveals more results instead; while the results are still those of an earlier query, Return does nothing.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchField.swift, Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-05`
 - **SRC-015** When the therapist clicks a result, it is selected and opened.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-05`
@@ -1570,7 +1570,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchField.swift` · `qa: SEARCH-05`
 - **SRC-017** When a query is present, an x button labelled "Clear search" appears in the field and clears the query.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchField.swift` · `qa: SEARCH-05`
-- **SRC-018** When nothing matches, the results show "No results for “query”", or "No results yet for “query”" while the index is still incomplete, instead of an empty list.
+- **SRC-018** When nothing matches, the results show "No results for “query”", or "No results yet for “query”" while the index is still incomplete, instead of an empty list, and only once the search for that query has finished.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-08`
 - **SRC-019** When results change, VoiceOver is told the number of results and groups, and whether they may be incomplete, once per change.
   `surface: ui` · `evidence: Sources/App/Views/GlobalSearchResultsView.swift, Sources/App/Services/Search/GlobalSearchModel.swift` · `qa: SEARCH-08`
@@ -1600,15 +1600,15 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Search/GlobalSearch.swift, Sources/App/Services/Search/GlobalSearchEngine.swift` · `qa: SEARCH-07`
 - **SRC-032** When the README lists typo tolerance, sound-alike names, quoted phrases, "wor*" prefixes and date phrases, those apply to the assistant's retrieval over a patient's history, not to the sidebar or home search field, which has no typo tolerance, sound-alike names or quoted phrases.
   `surface: invariant` · `evidence: README.md:97-102, Sources/App/Services/Search/SessionSearch.swift, Sources/App/Services/Search/GlobalSearchQuery.swift` · `qa: CHAT-12`
-- **SRC-033** When the assistant looks up a patient's history, a misspelled word, a similar-sounding name, a quoted phrase, a word prefix ending in * and a date phrase such as a month all narrow or widen what is found.
+- **SRC-033** When the assistant looks up a patient's history, a misspelled word, a similar-sounding name, a quoted phrase, a word prefix ending in * and a date phrase such as a month all narrow or widen what is found; within a single session a date phrase filters nothing out, since it is something that was talked about.
   `surface: background` · `evidence: Sources/App/Services/Search/SessionSearch.swift, README.md:97-102` · `qa: CHAT-12`
 - **SRC-034** When an index exists, the sidebar and home search read original text only for the results they show, so cost stays about the same for 10 sessions as for 1,000.
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/Search/GlobalSearchEngine.swift` · `qa: SEARCH-10`
-- **SRC-035** When the index is missing or cannot be read, the sidebar and home search fall back to scanning every file with plain substring matching (no stems or date words) and no "incomplete" line, stopping early if the query is superseded.
+- **SRC-035** When the index is missing or cannot be read (but not while a lock holds it shut), the sidebar and home search fall back to scanning every file with plain substring matching (no stems or date words) and no "incomplete" line, stopping early if the query is superseded.
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/TextSearch.swift` · `qa: SEARCH-10`
 - **SRC-036** When the index is still being checked or built, or a transcript has changed since it was indexed, a line above the results says "Checking the search index; results may be incomplete." or "Indexing N sessions; results may be incomplete." ("Indexing 1 session" for one).
   `surface: ui` · `evidence: Sources/App/Services/Search/GlobalSearch.swift, Sources/App/Views/GlobalSearchResultsView.swift` · `qa: SEARCH-09`
-- **SRC-037** When sessions finish indexing, an open search runs again by itself and its results fill in and the indexing count counts down.
+- **SRC-037** When sessions finish indexing, an open search runs again by itself, at most about once a second and without interrupting a search in progress, and its results fill in and the indexing count counts down.
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndexSweep.swift, Sources/App/Views/RootView.swift` · `qa: SEARCH-09`
 - **SRC-038** When the app launches, unlocks, the data folder changes or the index starts over, a background sweep indexes sessions whose transcripts are new or changed, stale ones first and newest first.
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndexSweep.swift, Sources/App/Services/AppModel.swift` · `qa: SEARCH-09`
@@ -1616,7 +1616,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndexSweep.swift` · `qa: SEARCH-09`
 - **SRC-040** When a transcript, note or comment is saved, its text is queued for the index shortly after (bursts of saves are combined), and results stay marked incomplete until it is in.
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndexSweep.swift, Sources/App/Services/Store.swift` · `qa: SEARCH-09`
-- **SRC-041** When a patient is deleted, its sessions are removed from the index at once and again after any queued saves finish, and sessions missing from a complete folder listing are dropped only after every session was read.
+- **SRC-041** When a patient is deleted, its sessions are removed from the index at once and again after any queued saves finish, and sessions missing from a complete folder listing, made again at that point, are dropped only after every session was read.
   `surface: background` · `evidence: Sources/App/Services/Store.swift, Sources/App/Services/Search/SearchIndexSweep.swift` · `qa: SEARCH-09`
 - **SRC-042** When the index file is damaged, from another version, or found corrupt while in use, it is thrown away and rebuilt from the transcripts.
   `surface: background` · `evidence: Sources/App/Services/Search/SearchIndex.swift, Sources/App/Services/AppModel.swift` · `qa: SEARCH-10`
@@ -1681,7 +1681,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/CommentsRailView.swift` · `qa: COMMENT-03`
 - **CMT-013** When a comment's passage is highlighted in the transcript and the therapist clicks it, the matching card is focused and scrolled into view.
   `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift, Sources/App/Views/CommentsRailView.swift` · `qa: COMMENT-04`
-- **CMT-014** When a card is clicked, its passage in the transcript is scrolled to and flashed, every time, even when that card is already focused, unless the passage can no longer be found.
+- **CMT-014** When a card is clicked, its passage in the transcript is scrolled to and flashed, every time, even when that card is already focused, unless the passage can no longer be found; when the same words appear on several lines of an edited transcript, the one at the comment's time is used.
   `surface: ui` · `evidence: Sources/App/Views/CommentsRailView.swift, Sources/App/Services/TranscriptHighlighter.swift` · `qa: COMMENT-04`
 - **CMT-015** When Edit is pressed on a card, the body becomes an editor, Save (Return) is disabled for blank or unchanged text and trims what it stores, nothing is stored until Save, and Cancel (Esc) discards the draft.
   `surface: ui` · `evidence: Sources/App/Views/CommentsRailView.swift` · `qa: COMMENT-06`

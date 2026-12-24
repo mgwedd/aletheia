@@ -1029,7 +1029,16 @@ final class Store {
             if !indexSearchTarget(target) { everyTargetRead = false }
             index.progress.indexed(session: target.session.id.uuidString)
         }
-        if plan.complete, everyTargetRead, shouldContinue() { index.drop(sessionsNotIn: plan.live) }
+        if plan.complete, everyTargetRead, shouldContinue() { dropDeletedSessionsFromIndex() }
+    }
+
+    /// Drops what the index holds of sessions no longer in the data folder. Lists
+    /// the folder again rather than trusting the sweep's first listing: a sweep
+    /// waits while a session is recorded, and that session must stay. Does
+    /// nothing unless every patient and session lists cleanly.
+    func dropDeletedSessionsFromIndex() {
+        guard let index = searchIndex, let now = searchIndexPlan(), now.complete else { return }
+        index.drop(sessionsNotIn: now.live)
     }
 
     /// A session's notes and comments as the index stores them: what the patient
@@ -1753,7 +1762,8 @@ final class Store {
     /// comment and transcript, answered from the search index
     /// (`GlobalSearchEngine`). Reads original text only for what it shows, so it
     /// costs about the same for 10 sessions as for 1,000. Falls back to reading
-    /// every file (`searchHits`) when there is no index or it can't be read.
+    /// every file (`searchHits`) when there is no index or it can't be read, but
+    /// never while a lock holds the index shut: then nothing is read or found.
     /// Off the main thread; stops early when `shouldContinue` turns false.
     func globalSearch(
         query text: String,
@@ -1762,14 +1772,16 @@ final class Store {
         shouldContinue: () -> Bool = { true }
     ) -> GlobalSearchResults {
         let query = GlobalSearchQuery(text)
-        guard !query.isEmpty else { return .empty }
+        guard !query.isEmpty, searchIndex?.isBlocked != true else { return .empty }
         let catalog = searchCatalog()
         guard shouldContinue() else { return .empty }
-        if let index = searchIndex,
-           let found = GlobalSearchEngine.search(
-               query, catalog: catalog, index: index, reader: searchReader, limits: limits,
-               calendar: calendar, shouldContinue: shouldContinue) {
-            return found
+        if let index = searchIndex {
+            if let found = GlobalSearchEngine.search(
+                query, catalog: catalog, index: index, reader: searchReader, limits: limits,
+                calendar: calendar, shouldContinue: shouldContinue) {
+                return found
+            }
+            guard !index.isBlocked else { return .empty }   // locked while it ran
         }
         let scanned = searchHits(query: text, shouldContinue: shouldContinue)
         return GlobalSearchEngine.scannedResults(query, catalog: catalog, scanned: scanned, limits: limits, calendar: calendar)
@@ -2194,7 +2206,7 @@ final class Store {
             unreadableSessions: unreadable,
             mentions: search.totalMentions - search.similarMentions,
             similarMentions: search.similarMentions,
-            searched: !search.terms.isEmpty,
+            searched: !search.terms.isEmpty && !search.unavailable,
             wholeTranscripts: true,
             fullTexts: true,
             notesCutSessions: notesCut,
@@ -2377,7 +2389,7 @@ final class Store {
             unreadableSessions: input.unreadable,
             mentions: search.totalMentions - search.similarMentions,
             similarMentions: search.similarMentions,
-            searched: !search.terms.isEmpty,
+            searched: !search.terms.isEmpty && !search.unavailable,
             notesCutSessions: input.notes.cut,
             digestSessions: digestPlan.digestSessionCount,
             monthMergedSessions: digestPlan.monthMergedSessionCount,

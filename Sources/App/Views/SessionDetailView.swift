@@ -1009,6 +1009,7 @@ struct SessionDetailView: View {
                         text: $transcriptDraft,
                         isEditable: transcriptReadError == nil && !note.sessionHasSigned && !isTranscribing && !isQueued,
                         comments: activeAnchors,
+                        commentTimes: TranscriptHighlighter.times(of: comments),
                         selection: $transcriptSelection,
                         selectionRange: $transcriptSelectionRange,
                         onOpenComment: openComment,

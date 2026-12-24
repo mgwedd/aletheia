@@ -106,9 +106,12 @@ struct TranscriptCoverage: Equatable {
     /// The therapist's fields that went in only as the parts matching the
     /// question (`TherapistInput.fit`).
     var excerptedFields: [TherapistInput.Field] = []
+    /// The search itself failed, so nothing is known about what it would have found.
+    var searchUnavailable = false
 
     /// Records what search found, for the status line (`PatientAskSteps.finding`).
     mutating func noteSearch(_ search: SessionSearch.Result) {
+        searchUnavailable = search.unavailable
         searchTerms = search.terms.map(\.text)
         sessionsWithMentions = search.sessionsWithHits
         mentionDate = search.sessionsWithHits == 1 ? search.hits.first?.date : nil
@@ -157,7 +160,8 @@ struct TranscriptCoverage: Equatable {
                 if searched {
                     parts.append("only search reached \(sessions(searchOnlySessions))" + (noSummary.map { " (\($0))" } ?? ""))
                 } else {
-                    let why = ["no words to search for", noSummary].compactMap { $0 }.joined(separator: "; ")
+                    let reason = searchUnavailable ? "search could not run" : "no words to search for"
+                    let why = [reason, noSummary].compactMap { $0 }.joined(separator: "; ")
                     parts.append("nothing from \(sessions(searchOnlySessions)) (\(why))")
                 }
             }
@@ -215,7 +219,32 @@ enum Citations {
     /// provided (newest first). Tags the model invented that don't match a real
     /// session are ignored.
     static func citedSources(in answer: String, from sources: [CitationSource]) -> [CitationSource] {
-        sources.filter { answer.contains("[\($0.tag)]") }
+        let answer = separated(answer, sources: sources)
+        return sources.filter { answer.contains("[\($0.tag)]") }
+    }
+
+    /// A bracket naming several sessions ("[S1, S3]"), as the month headers in
+    /// the context write them.
+    private static let grouped = try? NSRegularExpression(pattern: #"\[\s*S\d+(?:\s*[,;]\s*S\d+)+\s*\]"#)
+
+    /// `answer` with each bracket naming several sessions split into one per
+    /// session: "[S1, S3]" reads "[S1] [S3]". A bracket with a tag that isn't a
+    /// real session is left as written.
+    private static func separated(_ answer: String, sources: [CitationSource]) -> String {
+        guard let grouped else { return answer }
+        let known = Set(sources.map(\.tag))
+        var result = ""
+        var copied = answer.startIndex
+        for match in grouped.matches(in: answer, range: NSRange(answer.startIndex..., in: answer)) {
+            guard let range = Range(match.range, in: answer) else { continue }
+            let tags = answer[range].split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+            guard tags.allSatisfy({ known.contains($0) }) else { continue }
+            result.append(contentsOf: answer[copied..<range.lowerBound])
+            result.append(tags.map { "[\($0)]" }.joined(separator: " "))
+            copied = range.upperBound
+        }
+        result.append(contentsOf: answer[copied...])
+        return result
     }
 
     /// `base` plus the sessions in `added` it doesn't already have (by tag),
@@ -234,7 +263,7 @@ enum Citations {
     /// session date in parentheses, and — when at least one real session was
     /// cited — a "Sources" line appended. Unknown tags are left untouched.
     static func decorate(answer: String, sources: [CitationSource]) -> String {
-        var result = answer
+        var result = separated(answer, sources: sources)
         for source in sources {
             result = result.replacingOccurrences(
                 of: "[\(source.tag)]",
