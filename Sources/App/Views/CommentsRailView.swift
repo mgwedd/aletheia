@@ -146,6 +146,8 @@ struct CommentsRailView: View {
                     .lineSpacing(2)
                     .foregroundStyle(Theme.text.color)
                     .fixedSize(horizontal: false, vertical: true)
+                    // What a click on the card does, which VoiceOver can't press.
+                    .accessibilityAction(named: Text("Show Passage")) { onFocus(comment.id) }
             }
             HStack(spacing: 2) {
                 Spacer()

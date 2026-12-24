@@ -77,6 +77,7 @@ struct NoteReaderView: NSViewRepresentable {
         textView.isAutomaticLinkDetectionEnabled = false
         textView.isEditable = false
         textView.isSelectable = true
+        textView.setAccessibilityLabel(NoteKind.progress.title)
         textView.drawsBackground = false
         textView.insertionPointColor = Theme.accent.nsColor
         textView.selectedTextAttributes = [.backgroundColor: Theme.accentTint.nsColor, .foregroundColor: Theme.text.nsColor]

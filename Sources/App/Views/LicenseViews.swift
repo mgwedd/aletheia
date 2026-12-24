@@ -114,6 +114,7 @@ struct LicenseBanner: View {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.warn.color)
+                    .accessibilityHidden(true)
                 // A floor on the width: measured at no width, the text wraps one
                 // letter per line and makes the window taller than the screen.
                 Text(text)
@@ -149,7 +150,8 @@ struct LicenseBanner: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.callout.color)
             .themeDivider(.bottom)
-            .accessibilityElement(children: .combine)
+            // Contain, not combine: each of the buttons is one to find and press.
+            .accessibilityElement(children: .contain)
         }
     }
 

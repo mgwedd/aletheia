@@ -2344,6 +2344,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/DatabaseUnavailableBanner.swift, Sources/App/Views/SpokenNotice.swift` · `qa: NOTIFY-09`
 - **UX-025** When the result of a press shows as a line on the same screen (a backup or restore, a license key, a recovery key saved, a passphrase change, an update check, an activity-log check, a set-aside recording, a data folder, a recording the menu bar panel couldn't start), VoiceOver speaks it.
   `surface: ui` · `evidence: Sources/App/Views/SpokenNotice.swift, Sources/App/Views/RecordingMenuBar.swift, Sources/App/Views/LicenseViews.swift` · `qa: MENUBAR-08`
+- **UX-026** VoiceOver calls the transcript "Transcript" and a drafted note "Progress note"; a comment's text offers a "Show Passage" action that does what clicking its card does; and each button on the license strip is reached by itself.
+  `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift, Sources/App/Views/NoteReaderView.swift, Sources/App/Views/CommentsRailView.swift, Sources/App/Views/LicenseViews.swift` · `qa: COMMENT-04`
 
 ## Legal & consent (LEG)
 
