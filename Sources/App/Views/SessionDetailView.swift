@@ -266,8 +266,8 @@ struct SessionDetailView: View {
     /// the next `noteFocusToken`, like a focused note comment.
     @State private var noteSearchFocus: SearchMatchFocus?
     /// Set when the last transcription came back blank, kept the recording, or
-    /// has only the microphone's side (see `AudioRetentionPolicy`); shown inline,
-    /// not as an alert.
+    /// has only the microphone's side (see `SessionTranscription.oneSidedNotice`);
+    /// shown inline, not as an alert.
     @State private var noSpeechNotice: String?
     @State private var errorMessage: String?
     @State private var showHeadphonesTip = false

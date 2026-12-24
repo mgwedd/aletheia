@@ -107,7 +107,7 @@ Before you start: a session that has a recording and no transcript.
 - **TRANSCRIBE-20** Open the transcript of a call where the client spoke at length → each of their turns starts with the client's first name and wraps across the pane like your own.
 - **TRANSCRIBE-21** Transcribe a call taken on speakers, where the client's voice reached your microphone while you also spoke → the client's words appear once, under their first name, and your own words stay under "You", including when you repeat the client back after they finish.
 - **TRANSCRIBE-22** Transcribe a session where only your microphone held speech → the transcript is saved, the tab says only your microphone was recorded and every line is labeled "You", with **Dismiss**, and an "Only your microphone was transcribed" notification arrives instead of "Transcript ready".
-- **TRANSCRIBE-23** Transcribe a call whose call recording has sound but no speech that could be found → the transcript is saved, the recording is kept, and the tab says so.
+- **TRANSCRIBE-23** Transcribe a call whose call recording has sound but no speech that could be found → the transcript is saved, the tab says no speech was found in the call audio and every line is labeled "You", and the recording is deleted as after any other transcription.
 - **TRANSCRIBE-24** Click **Transcribe** when part of the recording couldn't be saved to the session after **Stop** → that part is saved first and included; if it still can't be saved, an alert says so, nothing is transcribed and no audio is deleted.
 
 ## 6. Comment on the transcript (COMMENT)

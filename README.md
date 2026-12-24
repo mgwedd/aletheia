@@ -15,7 +15,7 @@ Aletheia records a video-call therapy session, transcribes it, drafts a progress
 - No patient content leaves the Mac. Recording, transcription, notes and chat are all local.
 - The app makes a few requests that carry no patient data: a check for new versions (a plain download of a small file from GitHub), and downloads of the speech and AI models you choose to install. Aletheia also fetches a signed list of revoked license keys from astrealabs.com at most once a day while update checks are on; it carries no identifier.
 - The app runs in the macOS App Sandbox and spawns no subprocesses. It has no network entitlement: the update check and model downloads run in a separate sandboxed helper that can reach only GitHub, Hugging Face and astrealabs.com (the revocation list). Settings > Security shows this from the app's own signature.
-- Raw audio is deleted once it is transcribed. If transcription finds no text, or no speech in call audio that has sound, the audio is kept so you can retry, until you delete it. Keeping audio after transcription needs at-rest encryption, which released builds do not have.
+- Raw audio is deleted once it is transcribed. If transcription finds no text, the audio is kept so you can retry, until you delete it. Keeping audio after transcription needs at-rest encryption, which released builds do not have.
 - Apple Intelligence is deliberately disabled so every AI path is provably on-device.
 - Aletheia keeps its data folder out of Time Machine and iCloud device backups by default, and Back Up Now needs at-rest encryption, which released builds do not have. Nothing backs your records up for you: arrange your own, to an encrypted disk. See [docs/DATA-SAFETY.md](docs/DATA-SAFETY.md).
 
@@ -131,7 +131,7 @@ A digest is an AI-written summary of one session, stored as `digest.json` beside
       note.<format>.txt  digest.json
 ```
 
-`mic.caf` and `call.caf` are deleted once transcribed (kept if transcription finds no text, or no speech in call audio that has sound, until you delete them). The audit ledger is a table in `Aletheia.sqlite`; an old `audit.log` file is imported once and renamed. Schema changes are append-only migrations, with a pre-migration copy of the database in `.backups/migrations`. The SQLite file is a single `records` table of `(kind, id, owner, item, payload)`.
+`mic.caf` and `call.caf` are deleted once transcribed (kept if transcription finds no text, until you delete them). The audit ledger is a table in `Aletheia.sqlite`; an old `audit.log` file is imported once and renamed. Schema changes are append-only migrations, with a pre-migration copy of the database in `.backups/migrations`. The SQLite file is a single `records` table of `(kind, id, owner, item, payload)`.
 
 Back Up Now writes an encrypted archive of the whole data folder, and Restore from backup recovers it into a new, empty folder; both need at-rest encryption, so Back Up Now is unavailable in released builds. Deleting a patient removes their files, but database snapshots in `.backups`, any Time Machine or other backup, and exports can still hold them. The app has no delete-session action.
 

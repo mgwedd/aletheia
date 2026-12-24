@@ -47,12 +47,13 @@ enum SessionNotifications {
     }
 
     /// The transcript was saved, but only the microphone held speech, so it may
-    /// be missing the other person. Sent instead of "Transcript ready".
+    /// be missing the other person. Sent instead of "Transcript ready", and worded so
+    /// that someone who sees clients in person can tell nothing is wrong.
     static func onlyMicrophoneTranscribed(patientName: String, date: Date, policy: PatientLabel.Policy) -> AppNotificationContent {
         AppNotificationContent(
             identifier: "transcription-one-sided-\(date.timeIntervalSince1970)",
             title: "Only your microphone was transcribed",
-            body: "\(sessionPhrase(patientName, date: date, policy)) has a transcript, but with no speech from the call. Open the session to see why."
+            body: "\(sessionPhrase(patientName, date: date, policy)) has a transcript. If this was a call, the other person's words may be missing or under You."
         )
     }
 

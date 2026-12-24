@@ -244,8 +244,7 @@ final class TranscriptionCoordinator: ObservableObject {
             let decision = AudioRetentionPolicy.decision(
                 optedIn: settings.keepAudioRecordings,
                 encryptionEnabled: appModel.isEncryptionEnabled,
-                transcript: heard.text,
-                call: heard.call
+                transcript: heard.text
             )
             if decision == .keepBecauseTranscriptBlank {
                 // Nothing was transcribed, so the recording may be the only copy
@@ -271,12 +270,8 @@ final class TranscriptionCoordinator: ObservableObject {
             var audioNotice: String?
             if decision == .discard {
                 audioNotice = Self.discardAudio(store: store, patient: patient, session: session, stagingRoot: stagingRoot)
-            } else if decision == .keepBecauseCallNotTranscribed {
-                // The notice says it was kept, so an earlier failed discard must not be retried.
-                OrphanAudioSweep.clearDiscardPending(for: sessionID, stagingRoot: stagingRoot)
             }
-            let oneSidedNotice = AudioRetentionPolicy.oneSidedNotice(
-                for: heard, encryptionEnabled: appModel.isEncryptionEnabled)
+            let oneSidedNotice = heard.oneSidedNotice
             appModel.refreshPatients()
             await postCompletion(patient: patient, session: session, oneSided: oneSidedNotice != nil)
             if let audioNotice {

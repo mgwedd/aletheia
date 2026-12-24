@@ -136,8 +136,7 @@ These belong to the practice. Aletheia supports, but cannot satisfy, them:
   likely part of the designated record set a client can ask to see or have
   amended. Deciding what falls where is the clinician's.
 - **Raw audio** — the recording is deleted once it is transcribed. If
-  transcription produces no text, or finds no speech in call audio that has
-  sound, the audio is kept so you can retry, unencrypted
+  transcription produces no text, the audio is kept so you can retry, unencrypted
   unless folder encryption is on, until you delete it. Keeping audio after
   transcription is available only with folder encryption on, which released
   builds do not offer. Recordings recovered after an unexpected quit are
