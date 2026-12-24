@@ -162,6 +162,10 @@ enum FixtureMode {
         }
         for (seed, patient, session) in firstSessions {
             if let transcript = seed.transcript { try? store.saveTranscript(transcript, for: patient, session: session) }
+            if let note = seed.soapNote {
+                try? store.saveGeneratedNote(
+                    note, for: patient, session: session, format: .soap, generatedFromTranscript: seed.transcript)
+            }
             if seed.recording == true { try? writeTone(to: store.micRecordingURL(for: patient, session: session)) }
             if let notes = seed.myNotes { model.saveNote(sessionID: session.id, text: notes) }
             if let chat = seed.chat {
