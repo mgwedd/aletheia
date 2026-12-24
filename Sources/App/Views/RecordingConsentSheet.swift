@@ -39,6 +39,7 @@ struct RecordingConsentSheet: View {
                 ThemeSegmentedControl(
                     options: ConsentMethod.allCases.map { ThemeTab(value: $0, title: $0.title) },
                     selection: $capture.method, sizing: .fitted)
+                    .accessibilityLabel(RecordingConsent.methodLabel)
             }
             labelled("When") {
                 DatePicker("When", selection: $capture.consentedAt, in: ...Date(), displayedComponents: [.date, .hourAndMinute])

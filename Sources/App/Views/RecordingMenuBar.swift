@@ -292,6 +292,7 @@ struct RecordingMenuBar: View {
             ThemeSegmentedControl(
                 options: ConsentMethod.allCases.map { ThemeTab(value: $0, title: $0.title) },
                 selection: $consent.method)
+                .accessibilityLabel(RecordingConsent.methodLabel)
             Toggle(RecordingConsent.attestationText, isOn: $consent.confirmed)
                 .toggleStyle(.checkbox)
                 .font(Theme.Typography.caption)
