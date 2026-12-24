@@ -771,8 +771,21 @@ final class AppModel: ObservableObject {
     }
 
     /// Sets (or, with nil, clears) the consent policy of each patient in `ids`.
+    /// The list is read again once, after the last of them.
     func setConsentPolicy(_ policy: ConsentPolicy?, forPatients ids: Set<UUID>) {
-        for id in ids { updatePatient(id: id) { $0.recordingConsentPolicy = policy } }
+        guard let store else { return }
+        var saved = false
+        for patient in patients where ids.contains(patient.id) {
+            var changed = patient
+            changed.recordingConsentPolicy = policy
+            do {
+                try store.save(changed)
+                saved = true
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        if saved { refreshPatients() }
     }
 
     /// Why a patient, given the ids of their sessions, may not be deleted right
