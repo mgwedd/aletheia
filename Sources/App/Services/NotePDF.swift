@@ -33,8 +33,8 @@ enum NotePDF {
                 out.append(paragraph(text, font: serif(11), after: 7))
             case let .bulleted(items):
                 for item in items { out.append(listItem(marker: "•", text: item)) }
-            case let .numbered(items):
-                for (index, item) in items.enumerated() { out.append(listItem(marker: "\(index + 1).", text: item)) }
+            case let .numbered(items, start):
+                for (index, item) in items.enumerated() { out.append(listItem(marker: "\(start + index).", text: item)) }
             case let .quote(lines):
                 out.append(paragraph(lines.joined(separator: "\n"), font: serif(11, italic: true), color: .darkGray, indent: 16, after: 7))
             case let .code(_, code):
@@ -52,6 +52,7 @@ enum NotePDF {
         style.firstLineHeadIndent = 4
         style.headIndent = 22
         style.tabStops = [NSTextTab(textAlignment: .left, location: 22)]
+        style.defaultTabInterval = 22 // the stop after a marker wider than the first, such as "1998."
         style.paragraphSpacing = 3
         let out = NSMutableAttributedString(
             string: "\(marker)\t",

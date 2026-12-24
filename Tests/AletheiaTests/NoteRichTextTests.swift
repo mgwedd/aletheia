@@ -75,6 +75,38 @@ final class NoteRichTextTests: XCTestCase {
         XCTAssertEqual(roundTrip("1. first\n1. second\n1. third"), markdown)
     }
 
+    func testALeadingNumberThatIsNotAListStaysAsWritten() {
+        for markdown in [
+            "1998. first episode",
+            "1998. first episode\n2003. second episode",
+            "12. March: panic attack",
+            "Admitted in\n1998. Then discharged",
+            "3. c\n4. d",
+            "05. May",
+            "1234567890. x",
+            "1. a\n\n3. c",
+            "1. a\n2. b\n\n1. c\n2. d",
+            "1. a\n\nA sentence.\n\n2. b",
+        ] {
+            XCTAssertEqual(roundTrip(markdown), markdown)
+        }
+    }
+
+    func testNumbersGoOnAcrossBullets() {
+        let markdown = "1. a\n\n- x\n- y\n\n2. b 😀\n3. c\n\n- z\n\n4. d"
+        XCTAssertEqual(load(markdown).string, "1.\ta\n\u{2022}\tx\n\u{2022}\ty\n2.\tb 😀\n3.\tc\n\u{2022}\tz\n4.\td")
+        XCTAssertEqual(roundTrip(markdown), markdown)
+        XCTAssertEqual(roundTrip("1. a\r\n- x\r\n2. b"), "1. a\n\n- x\n\n2. b")
+    }
+
+    func testAListThatStartsAgainAfterBulletsStillDoes() {
+        let markdown = "1. a\n2. b\n\n- x\n\n1. c\n2. d"
+        XCTAssertEqual(roundTrip(markdown), markdown)
+        let edited = NSMutableAttributedString(attributedString: load(markdown))
+        _ = NoteRichText.normalize(edited, fonts: fonts, selection: NSRange(location: 0, length: 0))
+        XCTAssertEqual(NoteRichText.markdown(from: edited), markdown)
+    }
+
     func testMixedDocumentRoundTrips() {
         let markdown = """
         ## Session summary
@@ -245,6 +277,34 @@ final class NoteRichTextTests: XCTestCase {
         _ = NoteRichText.normalize(attributed, fonts: fonts, selection: NSRange(location: 0, length: 0))
         XCTAssertEqual(attributed.string, "1.\tb\n2.\tc")
         XCTAssertEqual(NoteRichText.markdown(from: attributed), "1. b\n2. c")
+    }
+
+    func testNormalizeCountsAcrossBullets() {
+        let attributed = NSMutableAttributedString(attributedString: load("1. a\n2. b\n\n- x\n\n3. c"))
+        let first = (attributed.string as NSString).paragraphRange(for: NSRange(location: 0, length: 0))
+        attributed.deleteCharacters(in: first)
+        _ = NoteRichText.normalize(attributed, fonts: fonts, selection: NSRange(location: 0, length: 0))
+        XCTAssertEqual(attributed.string, "1.\tb\n\u{2022}\tx\n2.\tc")
+        XCTAssertEqual(NoteRichText.markdown(from: attributed), "1. b\n\n- x\n\n2. c")
+    }
+
+    func testOnlyANumberTheListWouldShowBecomesAMarkerWhenTyped() {
+        func marker(_ digits: String, after markdown: String) -> String? {
+            let above = NSMutableAttributedString(attributedString: load(markdown))
+            if above.length > 0 {
+                above.append(NSAttributedString(string: "\n", attributes: above.attributes(at: above.length - 1, effectiveRange: nil)))
+            }
+            return NoteRichText.typedNumberMarker(digits, at: above.length, in: above, fonts: fonts)?.string
+        }
+        XCTAssertEqual(marker("1", after: ""), "1.\t")
+        XCTAssertEqual(marker("3", after: "1. a\n2. b"), "3.\t")
+        XCTAssertEqual(marker("2", after: "1. a\n\n- x"), "2.\t")
+        XCTAssertEqual(marker("1", after: "1. a\n\n- x"), "1.\t")
+        for digits in ["1998", "2", "01", "0", "", "x", "12345678901"] {
+            XCTAssertNil(marker(digits, after: ""), digits)
+        }
+        XCTAssertNil(marker("12", after: "1. a\n\n- x"))
+        XCTAssertNil(marker("2", after: "1. a\n\nText"))
     }
 
     func testNormalizeAddsAMarkerToAnUnmarkedListParagraph() {

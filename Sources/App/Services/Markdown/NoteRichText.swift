@@ -19,12 +19,20 @@ import AppKit
 /// inferred from fonts. Bold and italic, which the editor changes through font
 /// traits, are read from the fonts on save. List markers ("•\t", "3.\t") are
 /// real characters in the editing text, flagged with `markerKey`, and are
-/// dropped on save; numbers are regenerated.
+/// dropped on save; numbers are regenerated from the order of the items.
+///
+/// A line is a numbered item only when that gives back the number it was
+/// written with: it starts at 1 or goes on from the item above, with nothing
+/// but bullets between. Any other leading number ("1998. Moved house") is the
+/// therapist's text and stays as written.
 enum NoteRichText {
     /// The block type of the paragraph a character belongs to (a `Block` raw value).
     static let blockKey = NSAttributedString.Key("AletheiaNoteBlock")
     /// Set on the characters of a list marker, which are display-only.
     static let markerKey = NSAttributedString.Key("AletheiaNoteMarker")
+    /// The `markerKey` value of a numbered item that starts again at 1 after
+    /// bullets, instead of going on from the item above them.
+    private static let restartingMarker = "restart"
 
     /// A line break inside one paragraph (Shift-Return in the editor, a single
     /// newline between two lines of a Markdown paragraph).
@@ -119,6 +127,7 @@ enum NoteRichText {
                 style.firstLineHeadIndent = NoteRichText.listMarkerIndent
                 style.headIndent = NoteRichText.listTextIndent
                 style.tabStops = [NSTextTab(textAlignment: .left, location: NoteRichText.listTextIndent, options: [:])]
+                style.defaultTabInterval = NoteRichText.listTextIndent // the next stop, for a wider marker
             }
             if block.isList && next == block {
                 style.paragraphSpacing = 3
@@ -192,10 +201,55 @@ enum NoteRichText {
         block == .numbered ? "\(number).\t" : "\u{2022}\t"
     }
 
-    static func markerString(for block: Block, number: Int = 1, fonts: Fonts) -> NSAttributedString {
+    static func markerString(for block: Block, number: Int = 1, restarts: Bool = false, fonts: Fonts) -> NSAttributedString {
         var attributes = fonts.attributes(for: block)
-        attributes[markerKey] = "1"
+        attributes[markerKey] = restarts ? restartingMarker : "1"
         return NSAttributedString(string: markerText(for: block, number: number), attributes: attributes)
+    }
+
+    // MARK: Numbering
+
+    /// Whether the numbered item at the start of `paragraph` starts again at 1.
+    private static func restarts(in string: NSAttributedString, paragraph: NSRange) -> Bool {
+        guard paragraph.length > 0, paragraph.location < string.length else { return false }
+        return string.attribute(markerKey, at: paragraph.location, effectiveRange: nil) as? String == restartingMarker
+    }
+
+    /// The number of the last item in the list after a paragraph of `block`:
+    /// items count up, bullets between them keep the count, and anything else
+    /// ends the list (0).
+    private static func number(of block: Block, after previous: Block?, last: Int, restarts: Bool) -> Int {
+        switch block {
+        case .numbered: return restarts && previous != .numbered ? 1 : last + 1
+        case .bullet: return last
+        case .body, .heading, .subheading, .literal: return 0
+        }
+    }
+
+    /// The marker for a list started by typing `digits` and ". " in the
+    /// paragraph at `location`, or nil when the list would show another number
+    /// than the one typed, which is then left as text. "1." always starts one.
+    static func typedNumberMarker(
+        _ digits: String, at location: Int, in string: NSAttributedString, fonts: Fonts
+    ) -> NSAttributedString? {
+        guard digits.count <= 9, let typed = Int(digits), String(typed) == digits else { return nil }
+        let text = string.string as NSString
+        var above = location
+        var afterBullets = false
+        var next = 1
+        while above > 0 {
+            let paragraph = text.paragraphRange(for: NSRange(location: above - 1, length: 0))
+            let block = blockKind(at: paragraph.location, in: string)
+            if block == .numbered {
+                let marker = text.substring(with: markerRange(in: string, paragraph: paragraph))
+                next = (Int(marker.prefix { $0.isNumber }) ?? 0) + 1
+            }
+            guard block == .bullet else { break }
+            afterBullets = true
+            above = paragraph.location
+        }
+        guard typed == 1 || typed == next else { return nil }
+        return markerString(for: .numbered, number: typed, restarts: typed == 1 && afterBullets, fonts: fonts)
     }
 
     // MARK: Markdown → attributed string
@@ -203,6 +257,9 @@ enum NoteRichText {
     private struct ParsedBlock {
         var block: Block
         var text: String
+        /// For a numbered item: the number it shows, and the one it was written with.
+        var number = 0
+        var written = 0
     }
 
     private struct InlineRun {
@@ -214,15 +271,10 @@ enum NoteRichText {
     static func attributedString(fromMarkdown markdown: String, font fonts: Fonts = .sans) -> NSAttributedString {
         let blocks = parse(markdown)
         let result = NSMutableAttributedString()
-        var number = 0
         for (index, parsed) in blocks.enumerated() {
-            if parsed.block == .numbered {
-                number = (index > 0 && blocks[index - 1].block == .numbered) ? number + 1 : 1
-            } else {
-                number = 0
-            }
             if parsed.block.isList {
-                result.append(markerString(for: parsed.block, number: number, fonts: fonts))
+                let restarts = parsed.number == 1 && index > 0 && blocks[index - 1].block == .bullet
+                result.append(markerString(for: parsed.block, number: parsed.number, restarts: restarts, fonts: fonts))
             }
             result.append(styledContent(parsed.text, block: parsed.block, fonts: fonts))
             if index < blocks.count - 1 {
@@ -315,7 +367,7 @@ enum NoteRichText {
                 continue
             }
 
-            if let item = listItem(of: line) {
+            if let item = listItem(of: line, after: pending.isEmpty ? blocks : []) {
                 flush()
                 var parts = [item.text]
                 while index + 1 < lines.count {
@@ -325,7 +377,9 @@ enum NoteRichText {
                     parts.append(String(next.dropFirst(min(item.width, leading))))
                     index += 1
                 }
-                blocks.append(ParsedBlock(block: item.block, text: parts.joined(separator: lineBreak)))
+                blocks.append(ParsedBlock(
+                    block: item.block, text: parts.joined(separator: lineBreak), number: item.number, written: item.written
+                ))
                 index += 1
                 continue
             }
@@ -370,17 +424,34 @@ enum NoteRichText {
         return nil
     }
 
-    /// A bullet or numbered item: its block, its text, and how far a
-    /// continuation line is indented.
-    private static func listItem(of line: String) -> (block: Block, text: String, width: Int)? {
+    /// A bullet or numbered item after `blocks`: its block, its text, how far a
+    /// continuation line is indented, and the number it shows and was written with.
+    private static func listItem(
+        of line: String, after blocks: [ParsedBlock]
+    ) -> (block: Block, text: String, width: Int, number: Int, written: Int)? {
         if line.hasPrefix("- ") || line.hasPrefix("* ") {
-            return (Block.bullet, String(line.dropFirst(2)), 2)
+            return (Block.bullet, String(line.dropFirst(2)), 2, 0, 0)
         }
-        let digits = line.prefix(while: { $0.isASCII && $0.isNumber }).count
-        if digits >= 1, digits <= 9, line.dropFirst(digits).hasPrefix(". ") {
-            return (Block.numbered, String(line.dropFirst(digits + 2)), 3)
+        let digits = line.prefix(while: { $0.isASCII && $0.isNumber })
+        guard digits.count <= 9, let written = Int(digits), String(written) == digits,
+              line.dropFirst(digits.count).hasPrefix(". "),
+              let number = listNumber(written: written, after: blocks)
+        else { return nil }
+        return (Block.numbered, String(line.dropFirst(digits.count + 2)), 3, number, written)
+    }
+
+    /// The number a line written with `written` gets as an item after `blocks`,
+    /// or nil when it isn't one because its number would change. Only a list
+    /// written all in "1." is counted up, as Markdown does.
+    private static func listNumber(written: Int, after blocks: [ParsedBlock]) -> Int? {
+        if let last = blocks.last, last.block == .numbered {
+            return written == last.number + 1 || (written == 1 && last.written == 1) ? last.number + 1 : nil
         }
-        return nil
+        if written == 1 { return 1 }
+        guard let above = blocks.last(where: { $0.block != .bullet }), above.block == .numbered,
+              written == above.number + 1
+        else { return nil }
+        return written
     }
 
     private static func startsLiteral(_ line: String, insideParagraph: Bool) -> Bool {
@@ -426,7 +497,7 @@ enum NoteRichText {
 
     static func markdown(from attributed: NSAttributedString) -> String {
         let string = attributed.string as NSString
-        var chunks: [(block: Block, text: String)] = []
+        var chunks: [(block: Block, text: String, restarts: Bool)] = []
 
         var location = 0
         while location < string.length {
@@ -473,16 +544,14 @@ enum NoteRichText {
             }
             text = text.replacingOccurrences(of: lineBreak, with: continuation)
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
-            chunks.append((kind, text))
+            chunks.append((kind, text, restarts(in: attributed, paragraph: paragraph)))
         }
 
         var output = ""
         var number = 0
         for (index, chunk) in chunks.enumerated() {
             let previous: Block? = index > 0 ? chunks[index - 1].block : nil
-            if chunk.block == .numbered {
-                number = previous == .numbered ? number + 1 : 1
-            }
+            number = Self.number(of: chunk.block, after: previous, last: number, restarts: chunk.restarts)
             let line: String
             switch chunk.block {
             case .heading: line = "## " + chunk.text
@@ -582,6 +651,7 @@ enum NoteRichText {
 
             // Marker characters anywhere but the start (left by a merge) go.
             let marker = markerRange(in: string, paragraph: paragraph)
+            let restarts = Self.restarts(in: string, paragraph: paragraph)
             var scan = NSMaxRange(marker)
             while scan < NSMaxRange(paragraph) {
                 var effective = NSRange(location: 0, length: 0)
@@ -596,17 +666,13 @@ enum NoteRichText {
                 }
             }
 
-            if block == .numbered {
-                number = previous == .numbered ? number + 1 : 1
-            } else {
-                number = 0
-            }
+            number = Self.number(of: block, after: previous, last: number, restarts: restarts)
 
             let current = marker.length > 0 ? text.substring(with: marker) : ""
             if block.isList {
-                let expected = markerText(for: block, number: max(number, 1))
+                let expected = markerText(for: block, number: number)
                 if current != expected {
-                    let replacement = markerString(for: block, number: max(number, 1), fonts: fonts)
+                    let replacement = markerString(for: block, number: number, restarts: restarts, fonts: fonts)
                     string.replaceCharacters(in: marker, with: replacement)
                     selection = mapped(selection, replacing: marker, newLength: replacement.length)
                 }

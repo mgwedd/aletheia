@@ -823,7 +823,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/RichNoteEditor.swift` · `qa: NOTE-10`
 - **NOT-026** In the note editor, the Save button is enabled only when the edited text is non-blank and differs from what is saved (ignoring line-ending and surrounding whitespace differences); Cancel leaves the saved note untouched.
   `surface: ui` · `evidence: Sources/App/Services/NoteEditing.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-10`
-- **NOT-027** The note editor shows headings, bold, italic and lists as formatted text (not raw "##" or "**"), with a toolbar and the shortcuts ⌘B bold, ⌘I italic, ⇧⌘7 bulleted list, ⇧⌘9 numbered list, ⇧⌘B body, ⇧⌘H heading, ⇧⌘J subheading, active only while typing in the editor.
+- **NOT-027** The note editor shows headings, bold, italic and lists as formatted text (not raw "##" or "**"), with a toolbar and the shortcuts ⌘B bold, ⌘I italic, ⇧⌘7 bulleted list, ⇧⌘9 numbered list, ⇧⌘B body, ⇧⌘H heading, ⇧⌘J subheading, active only while typing in the editor. Typing "1. " starts a numbered list, and the number after the last item goes on with it, with or without bullets between; any other number at the start of a line, such as "1998. ", stays as typed and is saved as typed.
   `surface: ui` · `evidence: Sources/App/Views/RichNoteEditor.swift, Sources/App/Services/ShortcutCatalog.swift` · `qa: NOTE-11`
 - **NOT-028** Pasting into the note editor inserts plain text only, with no foreign styling.
   `surface: ui` · `evidence: Sources/App/Views/RichNoteEditor.swift` · `qa: NOTE-11`
@@ -879,7 +879,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/ExportButton.swift, Sources/App/Services/ExportFormat.swift` · `qa: EXPORT-10`
 - **NOT-054** A note PDF is US Letter with 54-point margins in a Georgia serif face, black on white, up to 2,000 pages, and is produced in memory with no print panel or temporary file.
   `surface: ui` · `evidence: Sources/App/Services/NotePDF.swift` · `qa: EXPORT-10`
-- **NOT-055** The Word export and the rich copy use the same styled text as the PDF, so headings and lists look the same in all three.
+- **NOT-055** The Word export and the rich copy use the same styled text as the PDF, so headings and lists look the same in all three. Numbered items keep the numbers they were written with, also when bullets, blank lines or a sentence come between them; a list written all in "1." counts up.
   `surface: ui` · `evidence: Sources/App/Services/NotePDF.swift, Sources/App/Services/RichClipboard.swift` · `qa: EXPORT-10`
 - **NOT-056** Exporting a whole session as Markdown produces "# <patient>", "**Date:**", "## Summary" and "## Transcript" sections, or "_No transcript or summary recorded for this session yet._" when both are empty.
   `surface: ui` · `evidence: Sources/App/Services/MarkdownExporter.swift` · `qa: EXPORT-11`

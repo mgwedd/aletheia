@@ -16,6 +16,11 @@ final class AnswerTextTests: XCTestCase {
         }
     }
 
+    func testNumberedItemsKeepTheirNumbers() {
+        let blocks = MarkdownParser.parse("1. Sleep\n\n2. Work\n   - late shifts\n3. Mother")
+        XCTAssertEqual(AnswerText.attributed(blocks, look: look).string, "1.\tSleep\n2.\tWork\n•\tlate shifts\n3.\tMother")
+    }
+
     func testCodeSplitsTheRun() {
         let segments = AnswerText.segments(MarkdownParser.parse("Before.\n\n```\nlet x = 1\n```\n\nAfter."))
         XCTAssertEqual(segments.count, 3)
