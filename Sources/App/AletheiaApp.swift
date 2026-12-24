@@ -160,6 +160,7 @@ struct AletheiaApp: App {
             #endif
             return license?.isTestLicense ?? false
         }
+        transcription.recordingSessionID = { [weak recorder] in recorder?.stagingSessionID }
         recorder.onStopped = { [weak transcription, weak integrations] in
             integrations?.digestScheduler.recordingStopped()
             transcription?.startAfterRecording($0)

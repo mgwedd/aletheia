@@ -1,5 +1,28 @@
 import Foundation
 
+/// What one of a session's two recordings gave the transcript.
+enum TrackResult: Equatable {
+    /// There was no recording of this side.
+    case missing
+    /// The recording is empty or silent throughout.
+    case silent
+    /// The recording has audible sound, but no speech was found in it.
+    case noSpeech
+    /// Speech was found.
+    case speech
+}
+
+/// A finished transcript, and what each recording contributed to it, so a
+/// one-sided transcript can be told from a complete one.
+struct SessionTranscription: Equatable {
+    var text: String
+    var mic: TrackResult = .speech
+    var call: TrackResult = .speech
+
+    /// Whether every line came from the microphone.
+    var hasOnlyTheMicrophone: Bool { mic == .speech && call != .speech }
+}
+
 /// The speech-to-text integration.
 ///
 /// Another adapter seam: the only implementation is `WhisperTranscriber`
@@ -15,11 +38,13 @@ protocol Transcribing {
     /// timestamped, speaker-labeled transcript. Progress (stage plus overall
     /// 0...1 completion) may be reported from any thread.
     ///
+    /// The result also says what each recording held.
+    ///
     /// Honors task cancellation: cancelling the calling task stops the work
     /// promptly and throws `CancellationError`, returning no partial text.
     func transcribeSession(
         micURL: URL?,
         callURL: URL?,
         onProgress: @escaping (TranscriptionProgress) -> Void
-    ) async throws -> String
+    ) async throws -> SessionTranscription
 }

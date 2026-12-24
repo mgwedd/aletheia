@@ -15,6 +15,7 @@ final class SessionNotificationsTests: XCTestCase {
             SessionNotifications.transcriptionComplete(patientName: name, date: date, policy: policy),
             SessionNotifications.transcriptionProblem(patientName: name, date: date, policy: policy),
             SessionNotifications.recordingNotDeleted(patientName: name, date: date, policy: policy),
+            SessionNotifications.onlyMicrophoneTranscribed(patientName: name, date: date, policy: policy),
             SessionNotifications.summaryReady(patientName: name, date: date, policy: policy),
             SessionNotifications.longRecordingReminder(patientName: name, policy: policy),
             SessionNotifications.exportReady(),

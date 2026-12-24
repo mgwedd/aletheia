@@ -14,7 +14,8 @@ private let log = Logger(subsystem: "com.aletheia", category: "Transcription")
 ///
 /// Nothing is written until the transcript is complete: a cancelled or failed run
 /// leaves the session folder exactly as it was (the recordings are untouched and
-/// any plaintext copies made for decryption are removed).
+/// any plaintext copies made for decryption are removed), apart from adding a part
+/// of the recording that Stop couldn't save into it.
 @MainActor
 final class TranscriptionCoordinator: ObservableObject {
     /// In-flight jobs by session id.
@@ -36,12 +37,20 @@ final class TranscriptionCoordinator: ObservableObject {
     private let appModel: AppModel
     private let integrations: Integrations
     private let settings: AppSettings
+    private let stagingRoot: URL
     private let now: () -> Date
+    /// The session being recorded right now, whose staged audio is still being
+    /// written. Set by the app.
+    var recordingSessionID: () -> UUID? = { nil }
 
-    init(appModel: AppModel, integrations: Integrations, settings: AppSettings, now: @escaping () -> Date = Date.init) {
+    init(
+        appModel: AppModel, integrations: Integrations, settings: AppSettings,
+        stagingRoot: URL = Store.stagingDirectoryURL, now: @escaping () -> Date = Date.init
+    ) {
         self.appModel = appModel
         self.integrations = integrations
         self.settings = settings
+        self.stagingRoot = stagingRoot
         self.now = now
     }
 
@@ -119,7 +128,7 @@ final class TranscriptionCoordinator: ObservableObject {
                         policy: .current(showFullName: self.settings.notificationsShowPatientNames)
                     )
                 )
-            case .completed, .cancelled:
+            case .completed, .completedOneSided, .cancelled:
                 break
             }
             self.finish(sessionID, outcome: outcome)
@@ -197,6 +206,18 @@ final class TranscriptionCoordinator: ObservableObject {
         // Ask in context: transcription can take minutes, and we want to tell
         // her when it's done if she's stepped away.
         await integrations.makeNotifier().requestAuthorization()
+        // A recording is only partly in the session when saving one of its two
+        // files failed. Save the rest first: a transcript made without it would
+        // miss a whole side.
+        if recordingSessionID() == sessionID {
+            return .failed(message: "This session is being recorded. Stop the recording, then press Transcribe.")
+        }
+        guard OrphanAudioSweep.placeStagedAudio(
+            for: patient, session: session, store: store, protector: protector,
+            audit: appModel.audit, stagingRoot: stagingRoot
+        ) else {
+            return .failed(message: Self.partNotSavedMessage)
+        }
         do {
             let transcriber = integrations.makeTranscriber()
             let micURL = store.micRecordingURL(for: patient, session: session)
@@ -213,7 +234,7 @@ final class TranscriptionCoordinator: ObservableObject {
             let (callReadURL, callIsTemp) = try protector.decryptedCopyOfLargeFile(at: callURL)
             if callIsTemp { tempCopies.append(callReadURL) }
             try Task.checkCancellation()
-            let text = try await transcriber.transcribeSession(micURL: micReadURL, callURL: callReadURL) { progress in
+            let heard = try await transcriber.transcribeSession(micURL: micReadURL, callURL: callReadURL) { progress in
                 Task { @MainActor [weak self] in self?.apply(progress, to: sessionID) }
             }
             // Last chance to stop without having written anything.
@@ -223,7 +244,8 @@ final class TranscriptionCoordinator: ObservableObject {
             let decision = AudioRetentionPolicy.decision(
                 optedIn: settings.keepAudioRecordings,
                 encryptionEnabled: appModel.isEncryptionEnabled,
-                transcript: text
+                transcript: heard.text,
+                call: heard.call
             )
             if decision == .keepBecauseTranscriptBlank {
                 // Nothing was transcribed, so the recording may be the only copy
@@ -235,7 +257,7 @@ final class TranscriptionCoordinator: ObservableObject {
                     encryptionEnabled: appModel.isEncryptionEnabled
                 ))
             }
-            try store.saveTranscribedText(text, for: patient, session: session)
+            try store.saveTranscribedText(heard.text, for: patient, session: session)
             integrations.digestScheduler.transcriptSaved(patient: patient, session: session)
             if settings.summarizesAfterRecording {
                 integrations.digestScheduler.noteWanted(patient: patient, session: session)
@@ -248,16 +270,19 @@ final class TranscriptionCoordinator: ObservableObject {
             // encryption being turned off can't leave audio in the clear.
             var audioNotice: String?
             if decision == .discard {
-                audioNotice = Self.discardAudio(store: store, patient: patient, session: session)
+                audioNotice = Self.discardAudio(store: store, patient: patient, session: session, stagingRoot: stagingRoot)
+            } else if decision == .keepBecauseCallNotTranscribed {
+                // The notice says it was kept, so an earlier failed discard must not be retried.
+                OrphanAudioSweep.clearDiscardPending(for: sessionID, stagingRoot: stagingRoot)
             }
+            let oneSidedNotice = AudioRetentionPolicy.oneSidedNotice(
+                for: heard, encryptionEnabled: appModel.isEncryptionEnabled)
             appModel.refreshPatients()
-            await integrations.makeNotifier().post(
-                SessionNotifications.transcriptionComplete(
-                    patientName: patient.name, date: session.date,
-                    policy: .current(showFullName: settings.notificationsShowPatientNames)
-                )
-            )
-            if let audioNotice { return .completedAudioKept(notice: audioNotice) }
+            await postCompletion(patient: patient, session: session, oneSided: oneSidedNotice != nil)
+            if let audioNotice {
+                return .completedAudioKept(notice: [oneSidedNotice, audioNotice].compactMap { $0 }.joined(separator: " "))
+            }
+            if let oneSidedNotice { return .completedOneSided(notice: oneSidedNotice) }
             return .completed
         } catch is CancellationError {
             return .cancelled
@@ -265,6 +290,19 @@ final class TranscriptionCoordinator: ObservableObject {
             return .failed(message: error.localizedDescription)
         }
     }
+
+    /// "Transcript ready", or that only the microphone held speech.
+    private func postCompletion(patient: Patient, session: SessionRecord, oneSided: Bool) async {
+        let policy = PatientLabel.Policy.current(showFullName: settings.notificationsShowPatientNames)
+        let content = oneSided
+            ? SessionNotifications.onlyMicrophoneTranscribed(patientName: patient.name, date: session.date, policy: policy)
+            : SessionNotifications.transcriptionComplete(patientName: patient.name, date: session.date, policy: policy)
+        await integrations.makeNotifier().post(content)
+    }
+
+    static let partNotSavedMessage = "Part of this recording hasn't been saved to the session yet, so it wasn't transcribed. "
+        + "Nothing was deleted. Check that your data folder is available and has free space, then press Transcribe again, "
+        + "or quit and reopen Aletheia."
 }
 
 extension TranscriptionCoordinator {
@@ -276,7 +314,8 @@ extension TranscriptionCoordinator {
         stagingRoot: URL = Store.stagingDirectoryURL
     ) -> String? {
         do {
-            try store.deleteRecordings(for: patient, session: session)
+            // Only what was transcribed. Anything still staged is not in this transcript.
+            try store.deleteRecordings(for: patient, session: session, includingStaged: false)
             OrphanAudioSweep.clearDiscardPending(for: session.id, stagingRoot: stagingRoot)
             return nil
         } catch {

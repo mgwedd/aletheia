@@ -705,7 +705,10 @@ final class Store {
     /// a no-op. Both files are attempted; if either can't be removed this throws
     /// `StoreError.recordingNotDeleted`, so the caller can tell the user the
     /// audio is still on disk.
-    func deleteRecordings(for patient: Patient, session: SessionRecord) throws {
+    ///
+    /// Clearing up after a transcription passes `includingStaged: false`: audio
+    /// still in the staging folder hasn't been in any transcript.
+    func deleteRecordings(for patient: Patient, session: SessionRecord, includingStaged: Bool = true) throws {
         var failed = false
         var removed = false
         for url in [micRecordingURL(for: patient, session: session), callRecordingURL(for: patient, session: session)] {
@@ -713,7 +716,7 @@ final class Store {
             do { try FileManager.default.removeItem(at: url); removed = true } catch { failed = true }
         }
         let staging = Store.stagingDir(for: session.id)
-        if FileManager.default.fileExists(atPath: staging.path) {
+        if includingStaged, FileManager.default.fileExists(atPath: staging.path) {
             do { try FileManager.default.removeItem(at: staging); removed = true } catch { failed = true }
         }
         if removed { onAudit?(.phiDeleted, session.id.uuidString, AuditDetail.audioRecording) }

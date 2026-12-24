@@ -46,6 +46,16 @@ enum SessionNotifications {
         )
     }
 
+    /// The transcript was saved, but only the microphone held speech, so it may
+    /// be missing the other person. Sent instead of "Transcript ready".
+    static func onlyMicrophoneTranscribed(patientName: String, date: Date, policy: PatientLabel.Policy) -> AppNotificationContent {
+        AppNotificationContent(
+            identifier: "transcription-one-sided-\(date.timeIntervalSince1970)",
+            title: "Only your microphone was transcribed",
+            body: "\(sessionPhrase(patientName, date: date, policy)) has a transcript, but with no speech from the call. Open the session to see why."
+        )
+    }
+
     /// The transcript was saved, but the recording that should have been
     /// deleted afterwards is still on disk.
     static func recordingNotDeleted(patientName: String, date: Date, policy: PatientLabel.Policy) -> AppNotificationContent {

@@ -144,7 +144,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/OrphanAudioSweep.swift:135, Sources/App/Services/Crypto/PrivateStaging.swift:74` · `qa: BUILD-11`
 - **REC-052** When the data folder is encrypted and locked at launch, the orphan-audio sweep does not run until it is unlocked, and then runs in the same launch.
   `surface: background` · `evidence: Sources/App/Services/OrphanAudioSweep.swift:34, Sources/App/Services/Shutdown/AppLifecycle.swift:97` · `qa: BUILD-11`
-- **REC-053** When a session is recovered by the launch sweep, has no transcript and "Transcribe automatically when a recording ends" is on, it is transcribed after the launch.
+- **REC-053** When a session is recovered by the launch sweep, has no transcript and "Transcribe automatically when a recording ends" is on, it is transcribed after the launch, unless part of its recording still couldn't be added to the session.
   `surface: background` · `evidence: Sources/App/Services/OrphanAudioSweep.swift:88, Sources/App/Services/Shutdown/AppLifecycle.swift:107` · `qa: RECORD-10`
 - **REC-054** When a call-audio stream fails during a recording while the microphone is still running, the pane shows "Only your microphone is being recorded." with the reason and the recording continues.
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift:294, Sources/App/Views/SessionDetailView.swift:558` · `qa: RECORD-05`
@@ -327,13 +327,13 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/AppLock.swift:156,282, Sources/App/Views/HoverTip.swift:43` · `qa: TRANSCRIBE-04`
 - **TRN-016** When Aletheia is quit while a transcription is running or waiting, that session is recorded as interrupted in a hidden file in the data folder and is transcribed again at the next launch once the sessions can be read.
   `surface: background` · `evidence: Sources/App/Services/TranscriptionCoordinator.swift:246, Sources/App/Services/Shutdown/ShutdownCoordinator.swift:20-70` · `qa: TRANSCRIBE-06`
-- **TRN-017** When a transcription finishes, a notification says it is ready, naming the patient only if notification names are enabled.
+- **TRN-017** When a transcription finishes, a notification says it is ready, naming the patient only if notification names are enabled. When only the microphone held speech, the notification in TRN-095 is sent instead.
   `surface: background` · `evidence: Sources/App/Services/TranscriptionCoordinator.swift, Sources/App/Services/Notifications/SessionNotifications.swift:19` · `qa: NOTIFY-02`
 - **TRN-018** When a transcription fails, an alert titled "Something went wrong" shows the reason on the session screen and a "Transcription needs attention" notification tells the user.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift:1588, Sources/App/Services/TranscriptionCoordinator.swift:92-106` · `qa: TRANSCRIBE-13`
 - **TRN-019** When a transcription finishes successfully, the transcript is saved only if it is complete, never as a partial file.
   `surface: invariant` · `evidence: Sources/App/Services/TranscriptionCoordinator.swift` · `qa: TRANSCRIBE-08`
-- **TRN-020** When a transcription finishes with speech detected, the recording is deleted by default and only the transcript is kept.
+- **TRN-020** When a transcription finishes with speech detected, the recording is deleted by default and only the transcript is kept, unless the call recording had sound but no speech was found in it (TRN-096).
   `surface: background` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift, Sources/App/Services/TranscriptionCoordinator.swift, README.md` · `qa: TRANSCRIBE-08`
 - **TRN-021** When Settings > Keep raw audio after transcription is on and encryption is on, the recording is kept after a successful transcription.
   `surface: background` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift, Sources/App/Views/SettingsView.swift:187` · `qa: TRANSCRIBE-12`
@@ -457,7 +457,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Views/UnsavedTranscriptGuard.swift:40-61` · `qa: TRANSCRIBE-11`
 - **TRN-081** When the user presses ⌘S with unsaved transcript edits, the edits are saved.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift:755-757, Sources/App/Services/ShortcutCatalog.swift:19` · `qa: TRANSCRIBE-10`
-- **TRN-082** When a no-speech or recording-kept notice is showing on the Transcript tab, it has a Dismiss button and is cleared when Transcribe is pressed again.
+- **TRN-082** When a no-speech, recording-kept or only-your-microphone notice is showing on the Transcript tab, it has a Dismiss button and is cleared when Transcribe is pressed again.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift:477-480,707-722` · `qa: TRANSCRIBE-09`
 - **TRN-083** When a transcription finds no speech, a "Transcription needs attention" notification tells the user.
   `surface: background` · `evidence: Sources/App/Services/TranscriptionCoordinator.swift:92-102, Sources/App/Services/Notifications/SessionNotifications.swift:41` · `qa: NOTIFY-03`
@@ -483,6 +483,12 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift` · `qa: TRANSCRIBE-20`
 - **TRN-094** On speakers the call re-enters the microphone. Before cleaning, a microphone segment that repeats the overlapping call speech is dropped, and in a segment that mixes both, any run of four or more words matching call words spoken within 3 seconds of it (one differing word allowed) is cut, keeping the rest. A short shared phrase, or the same words said well after the client, stays.
   `surface: background` · `evidence: Sources/App/Services/SpeakerLeakageFilter.swift, Sources/App/Services/WhisperTranscriber.swift` · `qa: TRANSCRIBE-21`
+- **TRN-095** When a transcription finds speech on the microphone and the call recording is missing or silent throughout, the transcript is saved, the usual retention rule applies to the recording, the Transcript tab shows a dismissible notice: "Only your microphone was recorded, so every line is labeled You. If this was a call, the other person's words may be missing or under You.", and an "Only your microphone was transcribed" notification replaces "Transcript ready".
+  `surface: ui` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift, Sources/App/Services/TranscriptionCoordinator.swift, Sources/App/Services/Notifications/SessionNotifications.swift` · `qa: TRANSCRIBE-22`
+- **TRN-096** When the call recording has audible sound but no speech is found in it, the recordings are kept regardless of the retention setting, and the notice reads "No speech was found in the call audio, so every line is labeled You. The recording was kept. Tap Transcribe to try again, or delete the recording files (mic.caf / call.caf in this session's folder) if you don't need them.", followed by " At-rest encryption is off, so the kept recording is not encrypted." when encryption is off.
+  `surface: ui` · `evidence: Sources/App/Services/AudioRetentionPolicy.swift, Sources/App/Services/WhisperTranscriber.swift` · `qa: TRANSCRIBE-23`
+- **TRN-097** When a transcription starts and part of the session's recording is still in the private staging folder, that part is put into the session first. If it can't be, or the session already has a recording of the same track, the transcription fails with "Part of this recording hasn't been saved to the session yet, so it wasn't transcribed.", what to check, and nothing is deleted. Deleting the recording after a transcription never touches the staging folder.
+  `surface: ui` · `evidence: Sources/App/Services/OrphanAudioSweep.swift, Sources/App/Services/TranscriptionCoordinator.swift, Sources/App/Services/Store.swift` · `qa: TRANSCRIBE-24`
 
 ## Encryption at rest (ENC)
 

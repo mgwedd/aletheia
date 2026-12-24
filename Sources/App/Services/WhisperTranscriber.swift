@@ -49,7 +49,7 @@ final class WhisperTranscriber: Transcribing {
         micURL: URL?,
         callURL: URL?,
         onProgress: @escaping (TranscriptionProgress) -> Void
-    ) async throws -> String {
+    ) async throws -> SessionTranscription {
         // Before any whisper.cpp code runs: on a CPU without AVX2 it would crash.
         if let reason = InferenceCompute.unsupportedReason {
             throw WhisperTranscriberError.unsupportedCPU(reason)
@@ -72,6 +72,7 @@ final class WhisperTranscriber: Transcribing {
         // Progress spans only the tracks that exist, so a single-track
         // session still runs 0-100%.
         var lines: [TranscribedLine] = []
+        var results: [String: TrackResult] = [:]
         let trackCount = tracks.count
         for (index, track) in tracks.enumerated() {
             // Cancelling between tracks must not start the next one.
@@ -84,10 +85,22 @@ final class WhisperTranscriber: Transcribing {
             }
             let found = try await transcribe(url: track.url, source: track.source, stage: track.stage, report: report)
             report(track.stage, 1)
-            lines += found
+            results[track.source] = Self.result(of: found)
+            lines += found ?? []
         }
 
-        return Self.assemble(lines)
+        return SessionTranscription(
+            text: Self.assemble(lines),
+            mic: results["You"] ?? .missing,
+            call: results["Call audio"] ?? .missing
+        )
+    }
+
+    /// What a track that exists held, from its raw segments (nil when it was
+    /// silent). Segments that are only sound tags don't count as speech.
+    static func result(of segments: [TranscribedLine]?) -> TrackResult {
+        guard let segments else { return .silent }
+        return TranscriptCleaner.clean(segments).isEmpty ? .noSpeech : .speech
     }
 
     /// The stored transcript from both tracks' raw segments.
@@ -112,17 +125,18 @@ final class WhisperTranscriber: Transcribing {
         return TranscriptFormatter.format(TranscriptCleaner.clean(lines))
     }
 
+    /// One track's raw segments, or nil when the track is silent.
     private func transcribe(
         url: URL,
         source: String,
         stage: TranscriptionStage,
         report: @escaping (TranscriptionStage, Double) -> Void
-    ) async throws -> [TranscribedLine] {
+    ) async throws -> [TranscribedLine]? {
         report(.preparing, 0)
         let samples = try AudioResampler.loadWhisperSamples(from: url)
         try Task.checkCancellation()
         // Whisper hallucinates tags and filler on silence, so skip it.
-        guard !AudioResampler.isEssentiallySilent(samples) else { return [] }
+        guard !AudioResampler.isEssentiallySilent(samples) else { return nil }
 
         report(stage, 0)
         let segments = try await Self.segments(for: samples, modelPath: modelPath) { report(stage, $0) }
