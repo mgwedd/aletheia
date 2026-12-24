@@ -382,25 +382,40 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertTrue(index.isOpen)
     }
 
-    /// An answer being written when the app locks still holds its text: a word
-    /// in it must be counted, not reported as never mentioned.
-    func testAClosedIndexNeverReadsAsNoMatches() {
+    /// Nothing is searched behind a lock, not even text an answer being written
+    /// still holds, and that is never reported as a word nobody said.
+    func testASearchBehindALockSaysItCouldNotRun() {
         let id = UUID()
         index.mayOpen = { false }
         index.close()
         let text = "[00:01] A: Dana called.\n[00:09] B: About the garden."
         let result = search([doc(text, session: id)], "Dana")
-        XCTAssertEqual(result.totalMentions, 1)
-        XCTAssertEqual(result.hits.first?.line, "[00:01] A: Dana called.")
-        XCTAssertFalse(result.unavailable)
-        XCTAssertEqual(search([doc(text, session: id)], "kayak").totalMentions, 0)
+        XCTAssertEqual(result.totalMentions, 0)
+        XCTAssertTrue(result.hits.isEmpty)
+        XCTAssertTrue(result.unavailable)
         XCTAssertFalse(index.isOpen)
         XCTAssertFalse(FileManager.default.fileExists(atPath: indexFile.path), "nothing is written while closed")
 
         let session = LocalToolSession(
             id: id, tag: "S1", date: now, folderName: "f", transcript: text, digest: nil, notes: "", comments: [])
         let lookup = LocalToolScope(sessions: [session]).execute(LocalToolCall(tool: "search", query: "Dana"))
-        XCTAssertTrue(lookup.output.contains("1 match in 1 of 1 session"), lookup.output)
+        XCTAssertTrue(lookup.output.contains("the search could not run"), lookup.output)
+        XCTAssertFalse(lookup.output.contains("0 matches"), lookup.output)
+    }
+
+    /// A file that can't be used is not a lock: the text is searched in memory.
+    func testAnIndexFileThatCannotBeUsedStillGetsACount() throws {
+        let blocked = root.appendingPathComponent("not-a-folder")
+        try Data("x".utf8).write(to: blocked)
+        let broken = SearchIndex(url: blocked.appendingPathComponent("search.sqlite"))
+        let text = "[00:01] A: Dana called.\n[00:09] B: About the garden."
+        func count(_ question: String) -> SessionSearch.Result {
+            SessionSearch.search([doc(text)], question: question, now: now, calendar: calendar, in: broken)
+        }
+        XCTAssertEqual(count("Dana").totalMentions, 1)
+        XCTAssertEqual(count("Dana").hits.first?.line, "[00:01] A: Dana called.")
+        XCTAssertFalse(count("kayak").unavailable)
+        XCTAssertEqual(count("kayak").totalMentions, 0)
     }
 
     /// When no search could run at all, the model is told that, not a count.
