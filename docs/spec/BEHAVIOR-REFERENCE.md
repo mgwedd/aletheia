@@ -809,8 +809,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/StreamSmoother.swift` · `qa: NOTE-03`
 - **NOT-019** If generation is stopped before any text arrives, or produces an empty result, the previously saved note is restored unchanged.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-05`
-- **NOT-020** If generation fails, the pane returns to the previously saved note and a "Something went wrong" alert is shown rather than leaving a blank or half-written note.
-  `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-09`
+- **NOT-020** If generation fails, before or after some of the note was written, the pane returns to the previously saved note and an alert is shown ("The AI engine hit a problem" with "Try Again" for an engine failure, otherwise "Something went wrong") rather than leaving a blank or half-written note. Nothing is saved and nothing says a note is ready.
+  `surface: ui` · `evidence: Sources/App/Services/SessionAI/SessionNoteModel.swift, Sources/App/Views/ChatStreamRunner.swift` · `qa: NOTE-09`
 - **NOT-021** When a note is requested while the AI is busy, the pane shows a clock status line ("Waiting for another note to finish…", "Waiting for the chat answer to finish…" or "Finishing a background digest, yours will run next.") with a Cancel button, the saved note stays visible, and generation starts when the earlier work finishes.
   `surface: ui` · `evidence: Sources/App/Services/InferenceQueue.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-08`
 - **NOT-022** When a note for the session is already being written or waiting, even after leaving and reopening the session, requesting another shows "A note for this session is already being written."
@@ -859,7 +859,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-14`
 - **NOT-044** When the engine appears not to have read all the material, a stored non-empty note that is not being edited shows "The model may not have read all of the material; try again or lower the length."
   `surface: ui` · `evidence: Sources/App/Models/AIRunStats.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-14`
-- **NOT-045** A note request too long for the Mac's reading capacity is refused with "This session is longer than this Mac can read at once" and advice to shorten the note instructions or comments; nothing is sent or silently cut.
+- **NOT-045** A note request too long for the Mac's reading capacity is refused with "This session is longer than this Mac can read at once" and advice to shorten the note instructions or comments; nothing is sent or silently cut. A note read in parts is refused the same way when the instructions, background and comments leave under 1,000 characters for the session (`LongSessionNote.materialFloor`).
   `surface: ui` · `evidence: Sources/App/Services/ContextBudget.swift, Sources/App/Services/Prompts.swift` · `qa: NOTE-14`
 - **NOT-046** A therapist-written field (background, notes, comments) over about 100 pages (300,000 characters) is refused with "<field> is too long for the assistant to read: the limit is about 100 pages (300,000 characters). Shorten it and try again.", where the field is "The patient background", "The session notes" or "The margin comments".
   `surface: ui` · `evidence: Sources/App/Services/TherapistInput.swift` · `qa: NOTE-14`
@@ -931,8 +931,10 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift` · `qa: NOTE-25`
 - **NOT-087** A Summary prompt ends, after the session and the therapist's material, by asking for a summary of the whole session in the model's own words, not a copy of the material, with the depth's length target (`AnswerDepth.target`): about 80–150, 150–300 or 300–600 words. Sectioned notes don't add it; their headings anchor them and a tight budget keeps the room for risk lines. A small model given the target only before a long session wrote about the same length at every depth.
   `surface: background` · `evidence: Sources/App/Services/Prompts.swift` · `qa: NOTE-26`
-- **NOT-088** A Summary longer than its depth's ceiling (`AnswerDepth.summaryWordCeiling`: 150, 300 or 600 words) keeps its leading whole sentences within the ceiling, then every later sentence with a risk phrase; nothing is cut mid-sentence and the first sentence always stays. The trim applies to every snapshot as the note writes and to the saved note. Sectioned notes are not trimmed. A small model told the target still wrote about the same length at every depth.
+- **NOT-088** A Summary longer than its depth's ceiling (`AnswerDepth.summaryWordCeiling`: 150, 300 or 600 words) keeps its leading whole sentences within the ceiling, then every later sentence with a risk phrase; nothing is cut mid-sentence and the first sentence always stays. The trim applies to every snapshot as the note writes and to the saved note. When sentences were left out, the coverage line ends "Shortened to about N words; what came after, often follow-ups, was left out." Sectioned notes, and Summaries written to the user's own instructions, are not trimmed. A small model told the target still wrote about the same length at every depth.
   `surface: background` · `evidence: Sources/App/Services/Digest/SummaryLength.swift, Sources/App/Services/Digest/LongSessionNote.swift` · `qa: NOTE-27`
+- **NOT-096** A note the engine reports it stopped at the reply limit (`ContextBudget.replyHeadroomTokens`), rather than finished, is saved with its coverage line ending "The note reached its length limit and is cut off at the end. Regenerate it at a shorter Depth, or finish it by hand." A Focus check's correction cut off the same way is not taken, and the draft is kept as for any incomplete result.
+  `surface: ui` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift, Sources/App/Services/Integrations/AssistantService.swift` · `qa: NOTE-38`
 
 ## Digests (DIG)
 
@@ -1195,6 +1197,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Services/Prompts.swift, Sources/App/Services/AppSettings.swift` · `qa: CHAT-38`
 - **CHT-096** Compact quotes the conversation since the last summary in its instruction and asks for one bullet per question (the question, then its answer or conclusion) plus anything left open, without writing out the session transcript; the conversation is not also sent as chat turns.
   `surface: invariant` · `evidence: Sources/App/Services/Prompts.swift, Sources/App/Services/Integrations/AssistantService.swift` · `qa: CHAT-39`
+- **CHT-106** An answer the engine stopped at the reply limit, or that failed after some text, is kept and saved, and the notices above the question box say "The answer stopped before it was finished. Ask again, or choose a shorter Depth." while it is the last message. An answer the user stopped has no such line.
+  `surface: ui` · `evidence: Sources/App/Views/ChatStreamRunner.swift, Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift` · `qa: CHAT-48`
 
 ## AI engine & models (AIE)
 

@@ -294,6 +294,8 @@ final class SessionNoteModel: ObservableObject {
             label: jobLabel,
             readTitle: "Reading the session",
             writeTitle: "Writing the note",
+            // Half a note must not replace a saved one, or stand as this session's.
+            keepsPartialOnFailure: false,
             makeStream: { [self] in
                 // The job has started: drop the old note so the pane can show
                 // progress until the first token.

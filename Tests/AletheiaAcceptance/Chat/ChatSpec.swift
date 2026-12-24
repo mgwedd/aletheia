@@ -648,4 +648,32 @@ final class ChatSpec: AcceptanceCase {
             notTheTranscript: "The quiet in the new flat keeps me up.")
         then(ask.pane).showsCompactedCardReplacingEarlier()
     }
+
+    func test_CHAT_48() async throws {
+        let desk = given.assistantDesk()
+        let jane = try await given.patient(named: "Jane Doe")
+        let session = try desk.session(of: jane, transcript: AssistantDesk.transcript(minutes: 10, about: "sleep"))
+        desk.model.fallback("She said it was poor.")
+        desk.model.runsOutOfRoom(whenAsked: "Question: What about sleep?", after: "She sleeps badly when")
+        desk.model.breaksOff(whenAsked: "Question: What about work?", after: "Work has been")
+        let ask = desk.askTab(of: session)
+        let chat = desk.patientChat(of: jane)
+
+        for question in ["What about sleep?", "What about work?"] {
+            ask.ask(question)
+            try await ask.waitUntilIdle()
+            try await ask.waitForANotice(startingWith: Copy.answerStoppedEarly)
+            then(ask.pane).saysTheAnswerStoppedEarly()
+            chat.ask(question)
+            try await chat.waitUntilIdle()
+            try await chat.waitForANotice(startingWith: Copy.answerStoppedEarly)
+            then(chat.pane).saysTheAnswerStoppedEarly()
+        }
+        then(ask.pane).keepsAnswerSoFar("Work has been")
+
+        ask.ask("How did the week go?")
+        try await ask.waitUntilIdle()
+        then(ask.pane).showsAnswer("She said it was poor.")
+        then(ask.pane).saysNothingAboutStoppingEarly()
+    }
 }

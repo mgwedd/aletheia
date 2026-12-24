@@ -8,6 +8,7 @@ extension Copy {
     static let newChatTitle = "New chat"
     static let readLead = "Read:"
     static let sourcesLead = "Sources:"
+    static let answerStoppedEarly = "The answer stopped before it was finished."
     static let patientGone = "This patient is no longer available."
 }
 

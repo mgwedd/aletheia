@@ -145,7 +145,8 @@ Before you start: a session with a transcript, the AI model downloaded, and a co
 - **NOTE-24** With **Write the summary after recording** off, record a session and let it transcribe → no summary is written and no "Summary ready" notification arrives.
 - **NOTE-25** Generate a Summary at Focus on a session over 30 minutes when the check sends back transcript lines instead of a note → the note keeps its draft with no transcript lines, and the coverage line says the check returned the session material.
 - **NOTE-26** Generate a Summary at Concise, Natural or Detailed → after the session, the AI is asked last for a summary of the whole session at that depth's length (about 80–150, 150–300 or 300–600 words).
-- **NOTE-27** Generate a Summary at Concise when the AI writes more than 150 words → the note keeps its whole sentences up to 150 words and ends on a full sentence, and a later sentence with a risk phrase stays in.
+- **NOTE-27** Generate a Summary at Concise when the AI writes more than 150 words → the note keeps its whole sentences up to 150 words and ends on a full sentence, a later sentence with a risk phrase stays in, and the line under the note says it was shortened.
+- **NOTE-38** Generate a SOAP note when the AI reaches the most it may write before finishing → the text written stays, and the line under the note says it reached its length limit and is cut off at the end.
 
 ## 8. Chat and Q&A (CHAT)
 Before you start: a patient with at least two sessions that have transcripts, and the AI model downloaded.
@@ -188,6 +189,7 @@ Before you start: a patient with at least two sessions that have transcripts, an
 - **CHAT-37** Click **Compact** and the AI model runs out of room before it finishes the summary → the summary is thrown away, the conversation stays as it was, and a message says "The summary didn't finish, so the conversation was kept as it was. Try Compact again, or name what to keep, like /compact medication."
 - **CHAT-38** Ask questions at a chosen depth, including late in a long conversation → each answer follows that depth, speaks to you as "you", makes each point once without restating a list, and suggests no action items unless they were agreed in the session or you asked for them.
 - **CHAT-39** Ask a question about a session, then click **Compact** → the "Conversation compacted" card sums up your questions and the answers you got, not the session itself; the transcript is not written out again.
+- **CHAT-48** Ask a question when the AI runs out of room, or fails, part-way through its answer → the answer so far stays, with a line under it saying it stopped before it was finished.
 
 ## 9. Summaries prepared in the background (DIGEST)
 Before you start: a patient whose sessions have transcripts too long for this Mac to read at once, and the AI model downloaded.

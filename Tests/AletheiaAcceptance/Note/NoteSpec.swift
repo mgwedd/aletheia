@@ -310,6 +310,24 @@ final class NoteSpec: AcceptanceCase {
         try await notes.generate(.concise, at: .normal)
 
         then(notes.pane).keepsWholeSentences(upTo: 150, andTheRiskSentence: Copy.riskSentence)
+        then(notes.pane).saysItWasShortened()
+    }
+
+    func test_NOTE_38() async throws {
+        let desk = given.assistantDesk()
+        let session = try desk.session(of: try await given.patient(named: "Jane Doe"), saying: [.you("Hello."), .client("Hi.")])
+        desk.model.runsOutOfRoom(whenAsked: Copy.soapRequest, after: "## Subjective\nThe client said the week was")
+        let notes = desk.notesTab(of: session)
+        notes.pick(.soap)
+
+        try await notes.generate(.detailed, at: .normal)
+
+        then(notes.pane).keepsTheTextWrittenSoFar("The client said the week was")
+        then(notes.pane).saysItIsCutOff()
+
+        let reopened = desk.notesTab(of: session)
+        reopened.pick(.soap)
+        then(reopened.pane).saysItIsCutOff()
     }
 
     func test_NOTE_21() async throws {
