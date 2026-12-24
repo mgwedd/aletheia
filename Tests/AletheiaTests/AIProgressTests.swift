@@ -551,6 +551,39 @@ final class AIProgressTests: XCTestCase {
         XCTAssertFalse(runner.endedEarly)
     }
 
+    /// An abandoned run, waiting or writing, reports nothing more to its caller
+    /// and leaves the queue to the next job.
+    @MainActor
+    func testAbandonedRunsReportNothing() async {
+        let queue = InferenceQueue()
+        let writing = ChatStreamRunner()
+        let waiting = ChatStreamRunner()
+        var shown = ""
+        var reports: [String] = []
+        writing.start(
+            queue: queue, kind: .sessionChat, label: "first",
+            makeStream: { AsyncThrowingStream { $0.yield("so far") } },
+            onReveal: { shown = $0 }, onError: { _ in reports.append("error") },
+            onFinish: { _ in reports.append("finish") }, onCancelledWhileQueued: { reports.append("cancelled") })
+        waiting.start(
+            queue: queue, kind: .sessionChat, label: "second",
+            makeStream: { AsyncThrowingStream { $0.finish() } },
+            onReveal: { _ in reports.append("reveal") }, onError: { _ in reports.append("error") },
+            onFinish: { _ in reports.append("finish") }, onCancelledWhileQueued: { reports.append("cancelled") })
+        for _ in 0..<400 where shown != "so far" { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(shown, "so far")
+
+        waiting.abandon()
+        writing.abandon()
+        for _ in 0..<400 where queue.running != nil { try? await Task.sleep(nanoseconds: 5_000_000) }
+
+        XCTAssertNil(queue.running)
+        XCTAssertTrue(queue.waiting.isEmpty)
+        XCTAssertFalse(writing.isStreaming || writing.isQueued || waiting.isStreaming || waiting.isQueued)
+        XCTAssertEqual(shown, "so far")
+        XCTAssertEqual(reports, [])
+    }
+
     func testCompactionErrorDiscardsPartialText() {
         let error: Error = CompactionError.cutOff
         XCTAssertTrue(error is DiscardsPartialReply)

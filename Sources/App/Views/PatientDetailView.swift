@@ -195,6 +195,7 @@ struct PatientDetailView: View {
                 SessionDetailView(
                     patient: patient,
                     session: selectedSession,
+                    chats: integrations.chats,
                     onSessionUpdated: refresh,
                     editGuard: editGuard,
                     initialTab: target?.initialTab ?? .transcript,

@@ -198,6 +198,7 @@ Before you start: a patient with at least two sessions that have transcripts, an
 - **CHAT-38** Ask questions at a chosen depth, including late in a long conversation → each answer follows that depth, speaks to you as "you", makes each point once without restating a list, and suggests no action items unless they were agreed in the session or you asked for them.
 - **CHAT-39** Ask a question about a session, then click **Compact** → the "Conversation compacted" card sums up your questions and the answers you got, not the session itself; the transcript is not written out again.
 - **CHAT-48** Ask a question when the AI runs out of room, or fails, part-way through its answer → the answer so far stays, with a line under it saying it stopped before it was finished.
+- **CHAT-49** Ask a question, open something else (or close the **Ask about this patient** window) before the answer is done, then come back → the question is there with its answer still coming, and once it is done it stays in the conversation with whatever you ask next.
 
 ## 9. Summaries prepared in the background (DIGEST)
 Before you start: a patient whose sessions have transcripts too long for this Mac to read at once, and the AI model downloaded.

@@ -630,6 +630,30 @@ final class PatientChatContextTests: XCTestCase {
         assertToolTagsMatch(context, patient)
     }
 
+    /// A question can wait behind other work. A session that gets its first
+    /// transcript meanwhile must not renumber the ones already in the context.
+    func testToolTagsStayWithTheirSessionsWhenANewerSessionComesUp() throws {
+        let patient = try store.createPatient(name: "Jane Doe")
+        let january = try store.createSession(for: patient, on: date(2026, 1, 5))
+        try store.saveTranscript(filler(lines: 90) + "\n[59:59] Patient: The garden.", for: patient, session: january)
+        let march = try store.createSession(for: patient, on: date(2026, 3, 5))
+        try store.saveTranscript(filler(lines: 90), for: patient, session: march)
+
+        // Sent whole, and too long to be.
+        let whole = store.gatherCitedPatientContext(for: patient, relevantTo: "garden", characterBudget: 60_000)
+        let zoomed = store.gatherCitedPatientContext(for: patient, relevantTo: "garden", characterBudget: Self.tight)
+        XCTAssertTrue(whole.coverage.wholeTranscripts)
+        XCTAssertTrue(zoomed.coverage.layered)
+        let april = try store.createSession(for: patient, on: date(2026, 4, 5))
+        try store.saveTranscript("We talked about the new job.", for: patient, session: april)
+
+        for context in [whole, zoomed] {
+            let scope = store.localToolScope(for: patient, keeping: context.sessionTags)
+            let tags = Dictionary(uniqueKeysWithValues: scope.sessions.map { ($0.id, $0.tag) })
+            XCTAssertEqual(tags, [march.id: "S1", january.id: "S2", april.id: "S3"])
+        }
+    }
+
     // MARK: - Zoom levels
 
     /// The parts search points at come with their summaries; the summaries of

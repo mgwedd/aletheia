@@ -1237,6 +1237,10 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: Sources/App/Services/Prompts.swift, Sources/App/Services/Integrations/AssistantService.swift` · `qa: CHAT-39`
 - **CHT-106** An answer the engine stopped at the reply limit, or that failed after some text, is kept and saved, and the notices above the question box say "The answer stopped before it was finished. Ask again, or choose a shorter Depth." while it is the last message. An answer the user stopped has no such line.
   `surface: ui` · `evidence: Sources/App/Views/ChatStreamRunner.swift, Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift` · `qa: CHAT-48`
+- **CHT-107** When a session is left, or the patient chat window closed, while a question is waiting or being answered, the run goes on; opening it again shows the same conversation with the answer still coming (its Depth as chosen), and both are saved when it ends. A question whose answer failed meanwhile is saved without one. The chat is kept in memory only while it has a question under way.
+  `surface: ui` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift` · `qa: CHAT-49`
+- **CHT-108** When an encrypted data folder locks, or another data folder is opened, while a question is waiting or being answered, the run ends and the question is saved without an answer; the part of the answer already written is not kept.
+  `surface: invariant` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/AppModel.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: CHAT-49`
 
 ## AI engine & models (AIE)
 

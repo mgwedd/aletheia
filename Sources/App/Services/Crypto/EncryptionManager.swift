@@ -75,6 +75,9 @@ final class EncryptionManager: ObservableObject {
     /// whenever the key or on/off state changes.
     var onProtectionChanged: (() -> Void)?
 
+    /// Called just before a lock drops the key, the last moment the folder can be written.
+    var onWillLock: (() -> Void)?
+
     /// Set by `AppModel` to write key and key-storage changes to the activity
     /// log. Notes are fixed text; nothing about the key itself is passed.
     var recordAudit: (AuditAction, AuditDetail) -> Void = { _, _ in }
@@ -520,6 +523,7 @@ final class EncryptionManager: ObservableObject {
     /// "Lock when hidden" is on.
     func lock() {
         guard dek != nil else { return }
+        onWillLock?()
         dek = nil
         state = .lockedNeedsPassphrase
         TranscriptCompactor.clearCache()

@@ -10,6 +10,7 @@ struct PatientChatWindow: View {
     let patientID: UUID?
 
     @EnvironmentObject private var appModel: AppModel
+    @EnvironmentObject private var integrations: Integrations
 
     /// The patient this window was opened for, looked up live so edits show and a
     /// deleted patient falls through to the "no longer available" view.
@@ -23,7 +24,7 @@ struct PatientChatWindow: View {
     var body: some View {
         Group {
             if let patient {
-                PatientChatView(patient: patient) { NSApp.keyWindow?.performClose(nil) }
+                PatientChatView(patient: patient, chats: integrations.chats) { NSApp.keyWindow?.performClose(nil) }
                     // Another data folder may hold the same patient: start over from it.
                     .id(appModel.lastDataRootPath)
                     .patientWindowTitle(ChatWords.windowTitle(patientName: patient.name))

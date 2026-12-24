@@ -266,6 +266,20 @@ final class ChatUITests: AcceptanceCase {
         then(tab).showsText("The answer stopped before it was finished.")
     }
 
+    func test_CHAT_49_theAnswerIsStillComingAfterTheSessionWasClosedAndOpenedAgain() {
+        given.aSessionToAskAbout(replies: ["Sleep is the main concern."], stageMs: 20, holdsOpen: true)
+        let tab = when.openAskTab()
+        when.ask("What did she say about insomnia?", on: tab)
+        then(tab).showsText("Sleep is the main concern.")
+
+        when.closeAndReopenTheSession()
+        let reopened = when.openAskTab()
+
+        then(reopened).showsText("What did she say about insomnia?")
+        then(reopened).showsText("Sleep is the main concern.")
+        then(reopened).showsStop()
+    }
+
     func test_CHAT_27_deleteAllChatsEmptiesTheChatsList() {
         given.aSessionToAskAbout(replies: ["She said it has been poor."])
         let window = when.openPatientChat()
