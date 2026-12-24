@@ -12,6 +12,12 @@ final class HelperFetcher {
     /// revocation list is capped at 256 KB by its contract).
     static let maxDataBytes = 256 * 1024
 
+    /// A continued download starts at a whole number of these steps, never past
+    /// the last. The byte it starts from is the one thing in a request that the
+    /// app decides, so it is kept to a small step number whatever the app hands over.
+    static let resumeStep: UInt64 = 16 * 1024 * 1024
+    static let maxResumeSteps: UInt64 = 2048   // 32 GiB, more than any pinned file
+
     private let configuration: URLSessionConfiguration
 
     /// `configuration` is injectable so tests can register a stub URLProtocol.
@@ -65,7 +71,8 @@ final class HelperFetcher {
         return url
     }
 
-    /// Streams `asset` into `handle`, from the position `handle` is at.
+    /// Streams `asset` into `handle`, from the last whole step at or before the
+    /// position `handle` is at. The bytes after that step are written again.
     func download(
         _ asset: HelperAsset,
         into handle: FileHandle,
@@ -77,7 +84,15 @@ final class HelperFetcher {
         } else {
             url = try await resolveUpdateArchiveURL()
         }
+        let position = try handle.offset()
+        let start = Self.resumeOffset(from: position)
+        if start != position { try handle.seek(toOffset: start) }
         try await stream(from: url, into: handle, progress: progress)
+    }
+
+    /// Where a download continues when `position` bytes of the file are here.
+    static func resumeOffset(from position: UInt64) -> UInt64 {
+        min(position / resumeStep, maxResumeSteps) * resumeStep
     }
 
     // MARK: - Transfers

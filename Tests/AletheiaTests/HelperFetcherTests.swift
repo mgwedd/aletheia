@@ -255,6 +255,36 @@ final class HelperFetcherTests: XCTestCase {
         }
     }
 
+    /// The app decides where a file stands, so the server is only ever told a
+    /// small step number, and the bytes after that step are written again.
+    func testAContinuedAssetStartsAtAWholeStep() async throws {
+        let step = Int(HelperFetcher.resumeStep)
+        StubProtocol.reset { _ in .partial(Data("world".utf8), range: "bytes \(step)-\(step + 4)/\(step + 5)") }
+        let (handle, file) = try tempHandle()
+        defer { try? FileManager.default.removeItem(at: file) }
+        try handle.seek(toOffset: UInt64(step))
+        try handle.write(contentsOf: Data("wor".utf8))
+        try await makeFetcher().download(.whisperBaseEn, into: handle) { _, _ in }
+        try handle.close()
+        XCTAssertEqual(StubProtocol.seen.map { $0.value(forHTTPHeaderField: "Range") }, ["bytes=\(step)-"])
+        let written = try Data(contentsOf: file)
+        XCTAssertEqual(written.count, step + 5)
+        XCTAssertEqual(Data(written.suffix(5)), Data("world".utf8))
+    }
+
+    func testResumeOffsetsAreWholeStepsUpToALimit() {
+        let step = HelperFetcher.resumeStep
+        XCTAssertEqual(HelperFetcher.resumeOffset(from: 0), 0)
+        XCTAssertEqual(HelperFetcher.resumeOffset(from: step - 1), 0)
+        XCTAssertEqual(HelperFetcher.resumeOffset(from: step), step)
+        XCTAssertEqual(HelperFetcher.resumeOffset(from: 3 * step + 7), 3 * step)
+        let last = HelperFetcher.maxResumeSteps * step
+        XCTAssertEqual(HelperFetcher.resumeOffset(from: UInt64.max), last)
+        for model in LlamaModel.allCases {
+            XCTAssertLessThan(UInt64(model.expectedBytes), last, "\(model) could not be continued to its end")
+        }
+    }
+
     func testAMissingFileIsStillReportedAsSuchWhenContinuing() async throws {
         StubProtocol.reset { _ in .status(404) }
         let (handle, file) = try openFile(after: "hello ")

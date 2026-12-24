@@ -52,7 +52,10 @@ access; the app hands it a write-only file handle for each download.
 - **How it is asked**: the app sends an integer asset ID. No URL, string or
   data crosses the connection. A model download that was interrupted continues
   from the position of the open file the app hands over, so that request also
-  tells the server how many bytes of the model are already here.
+  tells the server roughly how much of the model is already here. The helper
+  rounds that position down to a whole 16 MiB step and caps it at 32 GiB, so
+  whatever position it is handed, only one of about 2,000 step numbers can
+  reach the server.
 - **Limits**: https only, on GitHub, Hugging Face and astrealabs.com hosts (and
   the CDNs they redirect to); plain GET with no body, cookies, cache or credentials
   (a continued download adds the byte to start from); a redirect that leaves the
@@ -61,7 +64,7 @@ access; the app hands it a write-only file handle for each download.
 | Threat | What happens |
 | --- | --- |
 | The app (or a bug in it) asks for an arbitrary address | It cannot; there is no way to name one. |
-| The helper is abused to read or leak data | It has nothing to read and no way to send anything but the fixed GET requests above. |
+| The helper is abused to read or leak data | It has nothing to read and no way to send anything but the fixed GET requests above; the only part of them the app decides is which item, and the step a continued download starts from. |
 | A feed or redirect points at an attacker's host | Refused by the host list and the release-asset path check. |
 
 ### Model files and updates

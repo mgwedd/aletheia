@@ -29,7 +29,7 @@ protocol NetworkHelping: Sendable {
 protocol NetworkHelperConnection: Sendable {
     func checkForUpdates() async throws -> Data
     func fetchRevocations() async throws -> Data
-    /// Writes from the position `file` is at, and throws
+    /// Writes from the position `file` is at, or a little before it, and throws
     /// `NetworkHelperClientError.cannotResume`, with nothing written, when the
     /// server has no answer that continues from there.
     func download(
@@ -95,8 +95,8 @@ struct NetworkHelperClient: NetworkHelping {
                 do {
                     try await transfer(asset, into: staging, onProgress: onProgress)
                 } catch NetworkHelperClientError.cannotResume {
-                    // Checked all the same: the whole file is here when the app
-                    // quit during the check.
+                    // Checked all the same: the whole file may be here, when the
+                    // app quit during the check.
                 }
                 onProgress(1)
                 do {
