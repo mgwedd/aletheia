@@ -82,7 +82,7 @@ final class LockStateTests: XCTestCase {
         settings.appLockEnabled = false
         settings.idleAutoLockMinutes = 5
         let m = manager(defaults: defaults())
-        try m.enable(passphrase: "test-passphrase-1", iterations: iterations)
+        try await m.enable(passphrase: "test-passphrase-1", iterations: iterations)
         let lock = AppLock(
             settings: settings, canAuthenticate: { true }, lockRequired: { m.requiresAppLock },
             lockRequirementChanges: m.objectWillChange.eraseToAnyPublisher())
