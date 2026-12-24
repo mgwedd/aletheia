@@ -436,6 +436,7 @@ struct RecoveryKeyActions: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .dismissOnLock { RecoveryKeyDocument.closePrintSheet() }
     }
 }
 

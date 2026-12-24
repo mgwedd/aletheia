@@ -127,4 +127,19 @@ final class RecoveryKeyDocumentTests: XCTestCase {
         XCTAssertTrue(types.contains(PHIPasteboard.concealed))
         XCTAssertTrue(types.contains(PHIPasteboard.transient))
     }
+
+    /// A print panel on its own would stay up, preview and all, over the app lock;
+    /// a sheet is hidden with the window it belongs to.
+    func testPrintingUsesASheetTheLockCanHide() throws {
+        let repo = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(
+            contentsOf: repo.appendingPathComponent("Sources/App/Services/Crypto/RecoveryKeyDocument.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("op.runModal(for: window"))
+        XCTAssertFalse(source.contains(".run()"))
+        XCTAssertTrue(WindowSharingPolicy.hidesWhileLocked(isSheet: true, isPopover: false, isFilePanel: false))
+        let actions = try String(
+            contentsOf: repo.appendingPathComponent("Sources/App/Views/EncryptionSettingsView.swift"), encoding: .utf8)
+        XCTAssertTrue(actions.contains("RecoveryKeyDocument.closePrintSheet()"))
+    }
 }

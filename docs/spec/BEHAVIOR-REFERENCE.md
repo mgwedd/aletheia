@@ -526,7 +526,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/RecoveryKeyDocument.swift` · `qa: ENCRYPT-03`
 - **ENC-020** When the user taps "Copy Words" on the recovery key, the words go to this Mac's clipboard only, clipboard managers are asked not to keep them, and the button reads "Copied to clipboard".
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/PHIPasteboard.swift` · `qa: ENCRYPT-03`
-- **ENC-021** When the user chooses "Save as PDF…" or "Print…" for the recovery key, the document is titled "Aletheia — Emergency Recovery Key".
+- **ENC-021** When the user chooses "Save as PDF…" or "Print…" for the recovery key, the document is titled "Aletheia — Emergency Recovery Key"; the print panel is a sheet, which is covered and closed when the app locks.
   `surface: ui` · `evidence: Sources/App/Services/Crypto/RecoveryKeyDocument.swift, Sources/App/Views/EncryptionSettingsView.swift` · `qa: ENCRYPT-03`
 - **ENC-022** When the user must confirm the recovery key during setup, "Encrypt my data" stays unavailable until they tick "I have saved or printed my emergency recovery key and stored it safely." and "I understand my data can't be recovered if I lose my passphrase and emergency recovery key.".
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift` · `qa: ENCRYPT-04`
