@@ -176,8 +176,9 @@ final class LockedNoteTests: XCTestCase {
         }
     }
 
-    /// Even a copy of the folder, with the same session in it, isn't the folder it was written for.
-    func testANoteIsNeverSavedIntoAnotherFolder() async throws {
+    /// Even a copy of the folder, with the same session in it, isn't the folder it
+    /// was written for. The text isn't kept behind the other folder's records either.
+    func testOpeningAnotherFolderDropsTheNoteAndSaysSo() async throws {
         try FileManager.default.copyItem(at: root, to: other)
         let pane = try await startWriting()
         encryption.lock()
@@ -185,17 +186,20 @@ final class LockedNoteTests: XCTestCase {
 
         settings.dataRootURL = other
         appModel.rebuildStore()
+        try await wait("the note to be dropped") { self.integrations.lockedNotes.count == 0 }
+        XCTAssertEqual(appModel.errorMessage, LockedNoteKeeper.folderChangedMessage)
+
         try encryption.unlock(passphrase: Self.passphrase)
         try await settle()
         XCTAssertEqual(appModel.patients.map(\.id), [patient.id], "the copy is open")
-        XCTAssertNil(try note())
-        XCTAssertEqual(integrations.lockedNotes.count, 1, "it waits for its own folder")
+        XCTAssertNil(try note(), "nothing is saved in the copy")
 
         settings.dataRootURL = root
         appModel.rebuildStore()
         try encryption.unlock(passphrase: Self.passphrase)
-        try await wait("the note to be saved") { self.integrations.lockedNotes.count == 0 }
-        XCTAssertEqual(try note()?.contains(Self.sentence), true)
+        try await settle()
+        XCTAssertNil(try note())
+        XCTAssertNil(integrations.noteReady.notice)
     }
 
     func testANoteForADeletedSessionIsDropped() async throws {
