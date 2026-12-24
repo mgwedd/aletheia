@@ -40,6 +40,7 @@ Before you start: setup finished, a data folder chosen, and the disk encrypted w
 - **PATIENT-13** Drag the line between the patients sidebar and the page (a visible, easy-to-grab strip, as wide as every pane divider) → the sidebar widens or narrows with the drag, stopping between its narrowest and widest usable width; dragged far past its narrowest, it collapses, as **View > Hide Sidebar** does, and dragging from the window's left edge brings it back.
 - **PATIENT-14** Drag the sidebar's edge, or hide it with **View > Hide Sidebar** (⌃⌘S), then quit and reopen Aletheia → the sidebar comes back as it was left: showing the patients list at the width it was dragged to, or hidden until shown again.
 - **PATIENT-15** Delete a patient while one of their sessions is being recorded or transcribed → an "Unable to delete patient" alert asks you to stop the recording, or to wait for or cancel the transcription, and nothing is deleted.
+- **PATIENT-16** Click **Save changes** in the profile editor when the patient's folder can't be written to → "Unable to save changes" says why, and the editor stays open with everything you typed.
 
 ## 3. Start a session (SESSION)
 Before you start: a patient with no sessions.

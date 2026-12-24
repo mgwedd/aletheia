@@ -73,10 +73,19 @@ final class ProfileEditing {
         draft.medications[index].dose = dose
     }
 
+    /// What the "Unable to save changes" alert says after a save that didn't go
+    /// through; the editor then stays open. Nil once a save closed it.
+    private(set) var saveProblem: String?
+
     func save() {
         guard draft.canSave else { return }
         let draft = draft
-        app.appModel.updatePatient(id: id) { draft.apply(to: &$0) }
+        do {
+            try app.appModel.savePatient(id: id) { draft.apply(to: &$0) }
+            saveProblem = nil
+        } catch {
+            saveProblem = error.localizedDescription
+        }
     }
 
     /// Cancel or close: with unsaved changes the editor asks first.
@@ -137,6 +146,13 @@ extension Given {
             $0.notes = notes
             $0.medications = medications.map { Medication(name: $0.name, dose: $0.dose) }
         }
+    }
+
+    /// Makes the patient's folder read-only, or writable again.
+    func folder(of patient: Patient, isWritable: Bool) throws {
+        let store = try XCTUnwrap(app.appModel.store)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: isWritable ? 0o700 : 0o500], ofItemAtPath: store.patientDir(for: patient).path)
     }
 
     func folder(of patient: Patient) throws -> DataLocation {
@@ -296,6 +312,13 @@ extension Then where Subject == Patient {
 
 @MainActor
 extension Then where Subject == ProfileEditing {
+    func staysOpen(withNotes notes: String) {
+        expect(subject.saveProblem?.isEmpty == false, "expected the editor to say the changes weren't saved")
+        expectEqual(subject.draft.notes, notes, "the notes still in the editor")
+    }
+    func closed() {
+        expect(subject.saveProblem == nil, "expected the save to go through, the editor said: \(subject.saveProblem ?? "")")
+    }
     func cannotSave(because problem: String) {
         expect(!subject.canSave, "expected Save changes to be disabled")
         expectEqual(subject.nameProblem, problem, "the problem shown under the name")

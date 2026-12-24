@@ -1412,6 +1412,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: PATIENT-08`
 - **PAT-053** When a recording stops and its session's folder is gone (for example deleted in Finder), no new folder is made: the audio stays in private staging, the user is told, and the next launch adds it to the session if it is back or sets it aside.
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/Services/OrphanAudioSweep.swift` · `qa: RECORD-11`
+- **PAT-054** When the profile editor's changes can't be saved, an "Unable to save changes" alert gives the reason and the editor stays open with what was typed.
+  `surface: ui` · `evidence: Sources/App/Views/PatientProfileEditor.swift, Sources/App/Services/AppModel.swift` · `qa: PATIENT-16`
 - **PAT-024** When a patient is stored on disk, their folder is named by the patient's UUID rather than the patient's name, with the details in patient.json inside it (sealed when encryption is on).
   `surface: invariant` · `evidence: Sources/App/Services/Store.swift, README.md, docs/DATA-SAFETY.md` · `qa: BACKUP-05`
 - **PAT-025** When an older install has patient folders named after the patient, they are migrated to UUID names after a JSON-only pre-image backup is kept; folders with an unreadable patient.json are skipped, a failed migration is rolled back, and a migration that cannot yet read sealed files waits and retries on the next open.

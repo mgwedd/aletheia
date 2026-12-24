@@ -647,6 +647,16 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Like `updatePatient(id:_:)`, for a screen that shows the error itself and
+    /// keeps what was typed: throws when the change wasn't saved.
+    func savePatient(id: UUID, _ mutate: (inout Patient) -> Void) throws {
+        guard let store else { throw StoreError.noDataRoot }
+        guard var current = patients.first(where: { $0.id == id }) else { throw StoreError.patientNotFound }
+        mutate(&current)
+        try store.save(current)
+        refreshPatients()
+    }
+
     /// Applies a field-level change to the *current* stored copy of a patient
     /// (looked up by id) and saves it. Views hold a snapshot of the patient that
     /// can be older than what's on disk; saving that snapshot whole would roll
