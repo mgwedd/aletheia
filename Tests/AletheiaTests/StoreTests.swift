@@ -402,6 +402,41 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(store.damagedStoredFiles, store.unreadableEntries, "the sidebar's list, without reading the database")
     }
 
+    /// Every save of My Notes looks its session up by id, so finding it again
+    /// must not list every patient's sessions.
+    func testASessionFoundOnceIsFoundAgainWithoutListingEveryPatient() throws {
+        let first = try store.createPatient(name: "Aaron Early")
+        let patient = try store.createPatient(name: "Jane Doe")
+        let session = try store.createSession(for: patient)
+        XCTAssertEqual(store.locateSession(id: session.id)?.patient.id, patient.id)
+
+        // A folder made by hand gets its identity file when its patient's sessions are listed.
+        let byHand = store.patientDir(for: first).appendingPathComponent("2020-01-01_Session", isDirectory: true)
+        let identity = byHand.appendingPathComponent("session.json")
+        try FileManager.default.createDirectory(at: byHand, withIntermediateDirectories: true)
+        try store.saveTranscript("[00:01] You: Hello.", for: patient, session: session)
+        var renamed = patient
+        renamed.name = "Jane Roe"
+        try store.save(renamed)
+
+        let again = try XCTUnwrap(store.locateSession(id: session.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: identity.path), "the other patients weren't listed")
+        XCTAssertEqual(again.patient.name, "Jane Roe", "the records are read as they are now")
+        XCTAssertTrue(again.session.hasTranscript)
+
+        // The folder it was in is only a hint: moved, it is found where it is; another session there isn't taken for it.
+        let old = store.sessionDir(for: patient, session: session)
+        let moved = old.deletingLastPathComponent().appendingPathComponent("2021-05-05_Session", isDirectory: true)
+        try FileManager.default.moveItem(at: old, to: moved)
+        let other = try store.createSession(for: patient, on: session.date)
+        XCTAssertEqual(other.folderName, session.folderName)
+        XCTAssertEqual(store.locateSession(id: session.id)?.session.folderName, "2021-05-05_Session")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: identity.path), "found by listing this time")
+
+        try FileManager.default.removeItem(at: moved)
+        XCTAssertNil(store.locateSession(id: session.id))
+    }
+
     func testLoadSessionRejectsTraversal() throws {
         let patient = try store.createPatient(name: "Jane Doe")
         let other = try store.createPatient(name: "John Roe")

@@ -146,6 +146,9 @@ final class Store {
     /// `refreshSearchMaterial`), so a burst of saves queues one refresh.
     private let refreshLock = NSLock()
     private var queuedRefreshes = Set<UUID>()
+    /// The folder each session was last found in by its id, so the next lookup
+    /// needn't list every patient (`locateSession`). Guarded by `refreshLock`.
+    private var knownFolders: [UUID: URL] = [:]
     private let dateFolderFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
@@ -1240,14 +1243,35 @@ final class Store {
         return unsure ? .unsure : .absent
     }
 
-    /// The patient and session with this id, by listing the data folder.
+    /// The patient and session with this id: in the folder it was last found in,
+    /// if it is still there, else by listing the data folder. My Notes saves on
+    /// every edit, and each save looks its session up here.
     func locateSession(id: UUID) -> (patient: Patient, session: SessionRecord)? {
+        refreshLock.lock()
+        let known = knownFolders[id]
+        refreshLock.unlock()
+        if let known, let found = sessionStillThere(id: id, in: known) { return found }
         for patient in (try? listPatients()) ?? [] {
             if let session = ((try? listSessions(for: patient)) ?? []).first(where: { $0.id == id }) {
+                refreshLock.lock()
+                knownFolders[id] = sessionDir(for: patient, session: session)
+                refreshLock.unlock()
                 return (patient: patient, session: session)
             }
         }
         return nil
+    }
+
+    /// The session in `folder` and its patient, both read again now; nil unless
+    /// the folder still holds the session with this id.
+    private func sessionStillThere(id: UUID, in folder: URL) -> (patient: Patient, session: SessionRecord)? {
+        let patientFolder = folder.deletingLastPathComponent()
+        guard fileManager.fileExists(atPath: sessionMetadataURL(for: folder).path),
+              let data = (try? protector.dataIfPresent(at: patientFolder.appendingPathComponent("patient.json"))) ?? nil,
+              let stored = try? JSONDecoder.aletheia.decode(Patient.self, from: data) else { return nil }
+        let patient = Store.locatedIn(patientFolder, stored)
+        guard let session = try? makeSessionRecord(for: patient, folder: folder), session.id == id else { return nil }
+        return (patient: patient, session: session)
     }
 
     func summary(for patient: Patient, session: SessionRecord) -> String? {
