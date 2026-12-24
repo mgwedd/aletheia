@@ -7,9 +7,15 @@ enum ModelDiskSpace {
     static let headroomMB = 512
 
     /// Free bytes on the volume holding `url`, or `nil` if the filesystem doesn't report it.
+    /// A folder that isn't made yet (before a first download) is read from its nearest parent.
     static func availableBytes(at url: URL) -> Int64? {
+        var url = url
+        while !FileManager.default.fileExists(atPath: url.path), url.pathComponents.count > 1 {
+            url.deleteLastPathComponent()
+        }
+        // Zero is what a volume that doesn't support this reading reports.
         if let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
-           let available = values.volumeAvailableCapacityForImportantUsage {
+           let available = values.volumeAvailableCapacityForImportantUsage, available > 0 {
             return available
         }
         if let attrs = try? FileManager.default.attributesOfFileSystem(forPath: url.path),

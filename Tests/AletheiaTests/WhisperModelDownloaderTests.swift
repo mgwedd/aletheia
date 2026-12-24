@@ -143,6 +143,13 @@ final class WhisperModelDownloaderTests: XCTestCase {
         XCTAssertEqual(helper.downloads, 0)
     }
 
+    /// Before the first download the models folder doesn't exist; the space is still known.
+    func testFreeSpaceIsReadForAFolderNotMadeYet() throws {
+        let missing = dir.appendingPathComponent("Aletheia/Models", isDirectory: true)
+        XCTAssertGreaterThan(try XCTUnwrap(ModelDiskSpace.availableBytes(at: missing)), 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: missing.path))
+    }
+
     // MARK: - Leftovers of an interrupted download
 
     func testSweepRemovesOnlyThePartialFilesOfKnownModels() throws {
