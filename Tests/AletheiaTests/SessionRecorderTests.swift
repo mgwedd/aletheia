@@ -287,6 +287,30 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destMic), Data("earlier take".utf8), "A failed start must not clear an earlier recording")
     }
 
+    func testASessionThatHasARecordingIsNotRecordedIntoAgain() async throws {
+        for encrypted in [false, true] {
+            let (recorder, tempRoot, stagingRoot, dest) = makeStagingRecorder()
+            defer { try? FileManager.default.removeItem(at: tempRoot) }
+            let protector: FileProtector = encrypted ? FileProtector(key: SymmetricKey(size: .bits256)) : .passthrough
+            let id = UUID()
+            let destMic = dest.appendingPathComponent("mic.caf")
+            let leftover = stagingRoot.appendingPathComponent(id.uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
+            try Data("earlier take".utf8).write(to: leftover.appendingPathComponent("mic.caf"))
+
+            let refusal = await recorder.start(
+                micURL: destMic, callURL: dest.appendingPathComponent("call.caf"), context: context(id), protector: protector)
+            await recorder.stop()
+
+            XCTAssertEqual(refusal, SessionRecorder.alreadyRecordedMessage)
+            XCTAssertNil(recorder.stagingSessionID)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path), "nothing may stay behind unencrypted")
+            let readable = try protector.decryptedCopyOfLargeFile(at: destMic)
+            defer { if readable.isTemporary { try? FileManager.default.removeItem(at: readable.url) } }
+            XCTAssertEqual(try Data(contentsOf: readable.url), Data("earlier take".utf8), "encrypted: \(encrypted)")
+        }
+    }
+
     // MARK: Quitting and failed starts
 
     func testQuittingMidRecordingKeepsTheAudioAndDoesNotStartTranscription() async {

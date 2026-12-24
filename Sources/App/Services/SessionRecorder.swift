@@ -208,6 +208,8 @@ final class SessionRecorder: ObservableObject {
     /// until its files are finalized), for the launch sweep to skip.
     private(set) var stagingSessionID: UUID?
 
+    static let alreadyRecordedMessage = "This session already has a recording. Start a new session to record more."
+
     /// Injected hook for testing recording start without real audio hardware.
     var audioCaptureStartOverride: ((_ stagingMicURL: URL, _ stagingCallURL: URL) async throws -> Void)?
 
@@ -276,6 +278,13 @@ final class SessionRecorder: ObservableObject {
             // put it in place first, so this start can't overwrite or clear it.
             for (stage, dest) in [(stageMic, micURL), (stageCall, callURL)] {
                 try protector.sealLargeFile(from: stage, to: dest)
+                try? FileManager.default.removeItem(at: stage)
+            }
+            // A session holds one recording. Stopping a second one would replace it.
+            if [micURL, callURL].contains(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+                try? FileManager.default.removeItem(at: stagingDir)
+                stagingSessionID = nil
+                return Self.alreadyRecordedMessage
             }
             try PrivateStaging.ensurePrivateDirectory(stagingDir)
             try? PrivateStaging.ensureBackupExcludedRoot(stagingDirectoryURL)

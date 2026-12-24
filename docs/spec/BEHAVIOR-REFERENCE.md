@@ -190,7 +190,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:84` · `qa: MENUBAR-06`
 - **REC-075** When a recording is paused, the menu bar timer holds still rather than counting wall-clock time.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift:195, Sources/App/Services/SessionRecorder.swift:593` · `qa: MENUBAR-05`
-- **REC-076** When a new recording starts for a session that still has an earlier unsealed recording in staging, the earlier recording is put into the session first and is not overwritten.
+- **REC-076** When Record is pressed for a session that still has an earlier unsealed recording in staging, the earlier recording is put into the session. A session that has a recording, that one included, is not recorded into again: no recording starts and the reason reads "This session already has a recording. Start a new session to record more."
   `surface: background` · `evidence: Sources/App/Services/SessionRecorder.swift:246` · `qa: RECORD-09`
 - **REC-077** When the user first presses Record, the system asks for microphone permission.
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift:280, Sources/App/Services/MicRecorder.swift:59` · `qa: RECORD-01`
