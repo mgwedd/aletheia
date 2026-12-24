@@ -194,6 +194,13 @@ final class SpeakerLeakageFilterTests: XCTestCase {
         XCTAssertEqual(result.map(\.text), ["Mm, okay, go on."])
     }
 
+    /// Whisper can put the echo and the therapist's reply to it in one segment.
+    func testAReflectionRightAfterTheEchoInOneLineIsKept() {
+        let mixed = line("You", "I don't want to be here anymore. You don't want to be here anymore?", from: 10, to: 15.5)
+        let call = line("Call audio", "I don't want to be here anymore.", from: 10, to: 12.5)
+        XCTAssertEqual(SpeakerLeakageFilter.removeLeakage(mic: [mixed], call: [call]).map(\.text), ["You don't want to be here anymore?"])
+    }
+
     func testOneDifferingWordDoesNotBreakAnEchoedRun() {
         let mixed = line("You", "Right, take a breath. It is October 12, 2026 and the deadline moved", from: 0, to: 6)
         let call = line("Call audio", "It is October 12th, 2026 and the deadline moved", from: 2, to: 6)

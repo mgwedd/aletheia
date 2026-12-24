@@ -132,14 +132,23 @@ enum SpeakerLeakageFilter {
 
         var removed = IndexSet()
         var i = 0
+        // What the call says once is echoed once: words already matched to an
+        // echo don't also match the therapist repeating them right after it.
+        var nextCall = 0
         while i < micWords.count {
             var best = 0
-            for j in callWords.indices where couldEcho(micWords[i], callWords[j]) {
-                best = max(best, runLength(micWords, from: i, callWords, from: j, minRun: minRun))
+            var bestCall = nextCall
+            for j in nextCall..<callWords.count where couldEcho(micWords[i], callWords[j]) {
+                let length = runLength(micWords, from: i, callWords, from: j, minRun: minRun)
+                if length > best {
+                    best = length
+                    bestCall = j
+                }
             }
             if best > 0 {
                 removed.insert(integersIn: micWords[i].piece...micWords[i + best - 1].piece)
                 i += best
+                nextCall = bestCall + best
             } else {
                 i += 1
             }
@@ -169,7 +178,7 @@ enum SpeakerLeakageFilter {
         let time: TimeInterval
     }
 
-    private static func pieces(of text: String) -> [String] {
+    private static func splitPieces(of text: String) -> [String] {
         text.split(whereSeparator: \.isWhitespace).map(String.init)
     }
 
