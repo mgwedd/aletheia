@@ -1112,7 +1112,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Models/AnswerEffort.swift, Sources/App/Services/Digest/LocalToolLoop.swift` · `qa: CHAT-12`
 - **CHT-022** When material is too long to send whole, Fast reads at most about 7,500 characters for a session chat and 12,000 for a patient chat, while Normal and Focus may read as much as this Mac can hold.
   `surface: background` · `evidence: Sources/App/Models/AnswerEffort.swift` · `qa: CHAT-12`
-- **CHT-023** When a session is too long to read at once, the session chat answers from the session summary and matching passages, plus follow-up lookups at Normal and Focus.
+- **CHT-023** When a session is too long to read at once, the session chat answers from the session summary and passages in the session's order, plus follow-up lookups at Normal and Focus. The passages are the lines with a risk phrase and their neighbours, whatever is asked, in at most half the room, then the lines matching the question, or the start of the session when none do. The AI is told so, and to say when an answer isn't in the parts it was given.
   `surface: background` · `evidence: Sources/App/Services/Digest/LocalToolLoop.swift` · `qa: CHAT-12`
 - **CHT-024** When a follow-up lookup runs, it is read-only and limited to the current patient or session.
   `surface: invariant` · `evidence: Sources/App/Services/Digest/LocalToolLoop.swift:249-262` · `qa: CHAT-12`

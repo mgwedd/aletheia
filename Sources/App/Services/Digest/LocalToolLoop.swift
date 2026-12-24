@@ -932,12 +932,14 @@ enum LocalToolLoop {
 /// Answers a chat question about a single session when its transcript exceeds
 /// the context budget. Short sessions that fit are passed straight through to
 /// `service.streamAnswerAboutSession`. Overflow sessions use the session digest,
-/// question-matched transcript passages, and (at `Normal` / `Focus`) the bounded
+/// the transcript's lines about risk and those matching the question, and (at `Normal` / `Focus`) the bounded
 /// `LocalToolLoop`.
 @MainActor
 enum LongSessionChat {
     static let headerReserve = 1_200
     static let digestShare = 2_500
+    /// The most of the session's start that goes in when no line matches the question.
+    static let openingLimit = 1_800
     /// Said with an answer whose session summary is `incomplete`.
     static let unfinishedSummaryNotice =
         "Part of this session's summary didn't finish, so something may be missing; check the transcript."
@@ -951,6 +953,7 @@ enum LongSessionChat {
         question: String,
         effort: AnswerEffort = .default,
         depth: AnswerDepth = .default,
+        riskPhrases: [String] = LongSessionNote.defaultRiskPhrases,
         sessionID: UUID,
         sessionDate: Date = Date(),
         folderName: String = "",
@@ -1053,42 +1056,36 @@ enum LongSessionChat {
                     )
                     let searchResult = SessionSearch.search(
                         [doc], question: question, characterBudget: passageLimit, filtersByDate: false)
-                    var passageBlocks: [String] = []
-                    var usedPassageChars = 0
-                    var passageLineCount = 0
-                    for hit in searchResult.hits {
-                        let block = hit.context.joined(separator: "\n")
-                        if usedPassageChars + block.count + 6 > passageLimit { break }
-                        passageBlocks.append(block)
-                        usedPassageChars += block.count + 6
-                        passageLineCount += hit.context.count
-                    }
-                    if passageBlocks.isEmpty {
-                        let lines = LongSessionNote.nonBlankLines(transcript).map(String.init)
-                        var fallback: [String] = []
+                    var blocks = searchResult.hits.map { LongSessionNote.LineBlock($0) }
+                    if blocks.isEmpty {
+                        // Nothing matches: the start of the session, line by line.
                         var chars = 0
-                        let cap = min(passageLimit, 1_800)
-                        for line in lines {
-                            if chars + line.count + 1 > cap { break }
-                            fallback.append(line)
+                        for (index, line) in transcript.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
                             chars += line.count + 1
-                        }
-                        if !fallback.isEmpty {
-                            passageBlocks = [fallback.joined(separator: "\n")]
-                            passageLineCount = fallback.count
+                            if chars > openingLimit { break }
+                            blocks.append(LongSessionNote.LineBlock(start: index, lines: [String(line)]))
                         }
                     }
+                    // Lines about risk are in every answer's passages, as `longSessionChatPreface`
+                    // says, in at most half the room, so the question keeps the other half.
+                    let candidates = blocks
+                    let found = await LongSessionNote.offMain {
+                        LongSessionNote.passages(
+                            in: transcript, blocks: [candidates], limit: passageLimit, strongCap: passageLimit / 3,
+                            riskLimit: passageLimit / 6, phrases: riskPhrases)
+                    }
+                    try Task.checkCancellation()
 
-                    let passagesText = passageBlocks.joined(separator: "\n[…]\n")
                     let searchStage = searchResult.unavailable
                         ? "Search could not run"
                         : "Searched session · \(searchResult.hits.count) matching passage\(searchResult.hits.count == 1 ? "" : "s")"
                     live(nil) { $0.recordCompletedStage(searchStage) }
 
-                    let baseMaterial = Prompts.sessionMaterial(.excerpts(digest: digestText, passages: passagesText))
+                    let baseMaterial = Prompts.sessionMaterial(
+                        .excerpts(digest: digestText, passages: found.text), preface: Prompts.longSessionChatPreface)
                     let totalLines = LongSessionNote.nonBlankLines(transcript).count
                     func makeCoverageLabel(toolLookups: Int) -> String {
-                        var text = "Read: a summary of the whole session (\(digest.sections.count) part\(digest.sections.count == 1 ? "" : "s")) plus \(passageLineCount) of \(totalLines) transcript lines"
+                        var text = "Read: a summary of the whole session (\(digest.sections.count) part\(digest.sections.count == 1 ? "" : "s")) plus \(found.lineCount) of \(totalLines) transcript lines"
                         if toolLookups > 0 {
                             text += " and \(toolLookups) follow-up lookup\(toolLookups == 1 ? "" : "s")"
                         }
@@ -1134,7 +1131,7 @@ enum LongSessionChat {
                     }
 
                     var chatService = service
-                    chatService.systemPrompt = makeSystem(.excerpts(digest: digestText, passages: passagesText, followUps: followUps))
+                    chatService.systemPrompt = makeSystem(.excerpts(digest: digestText, passages: found.text, followUps: followUps))
                     _ = try await builder.runStage(
                         prompt,
                         turns: turns,

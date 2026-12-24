@@ -466,7 +466,7 @@ enum LongSessionNote {
     }
 
     /// Runs `work` off the main actor; cancelling the caller cancels it too.
-    private static func offMain<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    static func offMain<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
         let task = Task.detached(operation: work)
         return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
@@ -653,18 +653,48 @@ enum LongSessionNote {
         return out
     }
 
-    /// Passages of `transcript` up to `limit` characters. Risk lines come first:
-    /// every line with one of `phrases` (spread over the session if they don't
-    /// all fit; one too long for the room is cut around its phrase, with a
-    /// marker), then the neighbours of those that fit, from `riskLimit` only. Then each note topic's
-    /// best matches, the topics taking turns; each hit brings its neighbouring
-    /// lines. The result is in transcript order with `[…]` between gaps;
-    /// `lineCount` counts the non-blank lines it holds and `droppedRisk` the
-    /// risk lines that did not fit or were cut short. Topic search is the app's own
-    /// `SessionSearch`. Stops early (returning nothing) if its task is cancelled.
+    /// Lines of a transcript that go in together: a search hit and its neighbours.
+    struct LineBlock {
+        let start: Int
+        let lines: [String]
+
+        init(start: Int, lines: [String]) {
+            self.start = start
+            self.lines = lines
+        }
+
+        init(_ hit: SessionSearch.Hit) { self.init(start: hit.contextStart, lines: hit.context) }
+    }
+
+    /// Passages of `transcript` for a note, up to `limit` characters: the risk
+    /// lines (up to two thirds of the room or `strongBudget`, whichever is more),
+    /// then each note topic's best matches, the topics taking turns. Topic search
+    /// is the app's own `SessionSearch`.
     nonisolated static func passages(
         in transcript: String, format: ProgressNoteFormat, limit: Int, riskLimit: Int,
         phrases: [String], strongBudget: Int = 0
+    ) -> (text: String, lineCount: Int, droppedRisk: Int) {
+        let document = SessionSearch.Document(date: Date(), tag: "S1", kind: .transcript, text: transcript)
+        var topicBlocks: [[LineBlock]] = []
+        for topic in topics(for: format) where limit > 0 {
+            if Task.isCancelled { return ("", 0, 0) }
+            topicBlocks.append(SessionSearch.search([document], question: topic).hits.map { LineBlock($0) })
+        }
+        return passages(
+            in: transcript, blocks: topicBlocks, limit: limit, strongCap: max(limit * 2 / 3, strongBudget),
+            riskLimit: riskLimit, phrases: phrases)
+    }
+
+    /// Passages of `transcript` up to `limit` characters. Risk lines come first:
+    /// every line with one of `phrases`, up to `strongCap` (spread over the
+    /// session if they don't all fit; one too long for the room is cut around its
+    /// phrase, with a marker), then the neighbours of those that fit, from
+    /// `riskLimit` only. Then `blocks`, best first, its groups taking turns. The
+    /// result is in transcript order with `[…]` between gaps; `lineCount` counts
+    /// the non-blank lines it holds and `droppedRisk` the risk lines that did not
+    /// fit or were cut short. Stops early (returning nothing) if its task is cancelled.
+    nonisolated static func passages(
+        in transcript: String, blocks: [[LineBlock]], limit: Int, strongCap: Int, riskLimit: Int, phrases: [String]
     ) -> (text: String, lineCount: Int, droppedRisk: Int) {
         let lines = transcript.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         var chosen: [Int: String] = [:]
@@ -686,10 +716,8 @@ enum LongSessionNote {
         let matches = Dictionary(flagged.map { ($0.line, $0.match) }, uniquingKeysWith: { first, _ in first })
         let strong = spread(flagged.map(\.line))
         guard limit > 0 else { return ("", 0, strong.count) }
-        // Each risk line on its own, before anything else: up to what `stream` set
-        // aside for them (`strongBudget`) or two thirds of the room, whichever is
-        // more, and never past the room itself.
-        let strongCap = min(limit, max(limit * 2 / 3, strongBudget))
+        // Each risk line on its own, before anything else, and never past the room itself.
+        let strongCap = min(limit, strongCap)
         var shortened = 0
         for line in strong where chosen[line] == nil {
             let room = strongCap - used
@@ -716,19 +744,13 @@ enum LongSessionNote {
             if line + 1 < lines.count { extra(line + 1) }
         }
 
-        // Then the note's own topics, taking turns, until the room is used.
-        let document = SessionSearch.Document(date: Date(), tag: "S1", kind: .transcript, text: transcript)
-        var hits: [[SessionSearch.Hit]] = []
-        for topic in topics(for: format) {
-            if Task.isCancelled { break }
-            hits.append(SessionSearch.search([document], question: topic).hits)
-        }
-        var next = Array(repeating: 0, count: hits.count)
-        while used < limit, !Task.isCancelled, hits.indices.contains(where: { next[$0] < hits[$0].count }) {
-            for topic in hits.indices where next[topic] < hits[topic].count {
-                let hit = hits[topic][next[topic]]
-                next[topic] += 1
-                take(hit.context.enumerated().map { (hit.contextStart + $0.offset, $0.element) }, cap: limit)
+        // Then the blocks, their groups taking turns, until the room is used.
+        var next = Array(repeating: 0, count: blocks.count)
+        while used < limit, !Task.isCancelled, blocks.indices.contains(where: { next[$0] < blocks[$0].count }) {
+            for group in blocks.indices where next[group] < blocks[group].count {
+                let block = blocks[group][next[group]]
+                next[group] += 1
+                take(block.lines.enumerated().map { (block.start + $0.offset, $0.element) }, cap: limit)
             }
         }
         if Task.isCancelled { return ("", 0, 0) }

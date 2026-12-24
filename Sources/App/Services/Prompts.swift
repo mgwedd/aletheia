@@ -333,13 +333,13 @@ enum Prompts {
         with their own notes and margin comments when they're provided — their \
         notes and comments are their clinical judgment and should be given \
         weight. If the answer isn't in any of that material, say you don't see \
-        it in this session. Never speculate.
+        it in \(material.isWhole ? "this session" : "the parts of this session you were given"). Never speculate.
 
         \(materialRule)
 
         \(legend(clientName: clientName))
         \(backgroundMaterial(patientBackground))
-        \(sessionMaterial(material))
+        \(sessionMaterial(material, preface: longSessionChatPreface))
         \(therapistMaterial(notes: notes, comments: comments))
         \(earlierConversation(history))
         """
@@ -379,15 +379,25 @@ enum Prompts {
     from the passages. Do not add detail that neither contains.
     """
 
-    /// The session's material in its tags: the whole transcript, or the
-    /// long-session preface (an instruction, so outside the tags), the digest
-    /// and the passages, then any follow-up lookups.
-    static func sessionMaterial(_ material: SessionMaterial) -> String {
+    /// The same for a question about the session (`LongSessionChat`).
+    static let longSessionChatPreface = """
+    This session is too long to include in full. Below is a digest of the whole \
+    session, then passages from the original transcript, in order: lines with \
+    explicit risk wording, as many as fit, and lines that match the question (or, \
+    if none do, the start of the session); […] marks skipped lines. Use the digest \
+    for the overall picture. Take quotes, risk statements and denials only from \
+    the passages. Do not add detail that neither contains.
+    """
+
+    /// The session's material in its tags: the whole transcript, or `preface`
+    /// (an instruction, so outside the tags; `longSessionPreface` for a note),
+    /// the digest and the passages, then any follow-up lookups.
+    static func sessionMaterial(_ material: SessionMaterial, preface: String = longSessionPreface) -> String {
         switch material {
         case .transcript(let transcript):
             return "Transcript:\n" + UntrustedText(.transcript, TranscriptCompactor.compact(transcript)).rendered
         case .excerpts(let digest, let passages, let followUps):
-            var parts = [longSessionPreface]
+            var parts = [preface]
             if !digest.isEmpty { parts.append(longSessionDigest(digest)) }
             parts.append(
                 "Passages from the original transcript:\n"
@@ -543,4 +553,10 @@ enum SessionMaterial: Equatable {
     /// fit), passages of the transcript, and any follow-up lookups as
     /// rendered by `LocalToolLoop.refine` (already in their tags).
     case excerpts(digest: String, passages: String, followUps: String = "")
+
+    /// Whether every word of the session is in it.
+    var isWhole: Bool {
+        if case .transcript = self { return true }
+        return false
+    }
 }

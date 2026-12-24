@@ -3,6 +3,7 @@ import XCTest
 
 private final class ToolLoopStubAssistant: Assistant, @unchecked Sendable {
     var prompts: [String] = []
+    var systems: [String] = []
     var recordedCalls: [(task: AITask, grammar: LocalLLMGrammar?)] = []
     var planReplies: [String] = []
     var answerReply = "FINAL ANSWER"
@@ -13,6 +14,7 @@ private final class ToolLoopStubAssistant: Assistant, @unchecked Sendable {
     func hasModel(_ name: String) async -> Bool { true }
     func generate(model: String, system: String, prompt: String) async throws -> String {
         prompts.append(prompt)
+        systems.append(system)
         if prompt.contains("Transcript section") {
             return "section digest"
         }
@@ -519,6 +521,56 @@ final class LocalToolLoopTests: XCTestCase {
             XCTAssertTrue(progress.completedStages.contains("Searched session · 1 matching passage"),
                           "\(question): \(progress.completedStages)")
         }
+    }
+
+    /// A long session's answer gets the lines with risk wording whatever is asked,
+    /// in the session's order, and the prompt says what the passages are.
+    func testLongSessionChatReadsTheRiskLinesInOrder() async throws {
+        let lines = (0..<360).map { i -> String in
+            let stamp = String(format: "[%02d:%02d]", (i * 20) / 60, (i * 20) % 60)
+            switch i {
+            case 100: return "\(stamp) Call audio: Nothing about risk or safety here."
+            case 240: return "\(stamp) You: Any thoughts of hurting yourself?"
+            case 241: return "\(stamp) Call audio: No, not since the spring."
+            case 300: return "\(stamp) Call audio: The risk at work is the deadline, a safety audit."
+            default: return "\(stamp) You: Tell me more about topic \(i) and how the week went with work and family."
+            }
+        }.joined(separator: "\n")
+        let stored = SessionDigest(
+            model: "m", promptVersion: Prompts.digestVersion, transcriptFingerprint: NoteFreshness.fingerprint(of: lines),
+            sections: [.init(start: 0, end: 7200, digest: "part 1")],
+            sessionDigest: "[00:00–120:00] Family.", createdAt: Date())
+
+        func system(_ question: String, phrases: [String]) async throws -> String {
+            let stub = ToolLoopStubAssistant()
+            var service = AssistantService(assistant: stub, model: "m")
+            service.budget = ContextBudget(tokens: 8_192)
+            let stream = LongSessionChat.stream(
+                transcript: lines, history: [], question: question, effort: .fast, riskPhrases: phrases, sessionID: UUID(),
+                service: service, builder: DigestBuilder(queue: InferenceQueue()),
+                loadDigest: { stored }, saveDigest: { _ in }, live: { _, _ in }, coverage: { _ in })
+            for try await _ in stream {}
+            return try XCTUnwrap(stub.systems.last)
+        }
+
+        let asked = try await system("Were there any risk or safety concerns?", phrases: LongSessionNote.defaultRiskPhrases)
+        let first = try XCTUnwrap(asked.range(of: "Nothing about risk or safety here."))
+        let question = try XCTUnwrap(asked.range(of: "Any thoughts of hurting yourself?"))
+        let denial = try XCTUnwrap(asked.range(of: "No, not since the spring."))
+        let last = try XCTUnwrap(asked.range(of: "a safety audit."))
+        XCTAssertLessThan(first.lowerBound, question.lowerBound)
+        XCTAssertLessThan(question.lowerBound, denial.lowerBound)
+        XCTAssertLessThan(denial.lowerBound, last.lowerBound)
+        XCTAssertTrue(asked.contains(Prompts.longSessionChatPreface))
+        XCTAssertFalse(asked.contains(Prompts.longSessionPreface))
+        XCTAssertTrue(asked.contains("say you don't see it in the parts of this session you were given"))
+
+        // Nothing matches: the start of the session, and the risk lines still.
+        let unmatched = try await system("Zeppelin?", phrases: LongSessionNote.defaultRiskPhrases)
+        XCTAssertTrue(unmatched.contains("Tell me more about topic 0 and"))
+        XCTAssertTrue(unmatched.contains("Any thoughts of hurting yourself?"))
+        let cleared = try await system("Zeppelin?", phrases: [])
+        XCTAssertFalse(cleared.contains("Any thoughts of hurting yourself?"), "the therapist's own list decides")
     }
 
     /// A long-session chat that builds the digest inline keeps each section

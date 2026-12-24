@@ -172,6 +172,7 @@ final class SessionChatModel: ObservableObject {
         let patientBackground = settings.includePatientBackground ? patient.aiBackgroundBlock : ""
         let history = messages
         let effort = settings.sessionChatEffort
+        let riskPhrases = settings.riskPhrases
         let depth = self.depth
         let model = service.model
         let session = session!
@@ -192,6 +193,7 @@ final class SessionChatModel: ObservableObject {
                     question: question,
                     effort: effort,
                     depth: depth,
+                    riskPhrases: riskPhrases,
                     sessionID: session.id,
                     sessionDate: session.date,
                     folderName: session.folderName,
