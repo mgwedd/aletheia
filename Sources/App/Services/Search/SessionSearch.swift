@@ -347,8 +347,8 @@ enum SessionSearch {
     /// Closes the index's database connection so no indexed text stays in
     /// SQLite's memory while the app or data folder is locked. Nothing reopens
     /// it (global search finds nothing, writes are dropped) until `openIndex()`; the
-    /// unlock sweep brings it up to date again. An answer already being written
-    /// searches the text it holds in memory (see `search`).
+    /// unlock sweep brings it up to date again. An answer already being written is
+    /// told that the search could not run (see `search`).
     static func closeIndex() { index.close() }
 
     /// Lets the index open again, if neither lock is still engaged.
@@ -502,10 +502,10 @@ enum SessionSearch {
     /// stream past, without being copied out of SQLite, and only the best
     /// the best `hitLimit(forCharacterBudget:)` of each kind are built into hits.
     /// `searchIndex` is the index to run against; the app's own when nil. When
-    /// it can't answer (closed by a lock, disk full), the same documents, which
-    /// the caller already holds, are searched in `fallback`, an index in memory
-    /// that goes away with this call; nothing is written to disk. If that fails
-    /// too, the result says so (`Result.unavailable`), never "no matches".
+    /// its file can't be used (disk full, damaged), the same documents, which the
+    /// caller already holds, are searched in `fallback`, an index in memory that
+    /// goes away with this call. If that fails too, or a lock holds the index
+    /// shut, the result says so (`Result.unavailable`), never "no matches".
     static func search(
         _ documents: [Document], question: String, characterBudget: Int = 0, now: Date = Date(), calendar: Calendar = .current,
         filtersByDate: Bool = true, in searchIndex: SearchIndex? = nil, fallback: () -> SearchIndex = { SearchIndex() }
@@ -544,10 +544,14 @@ enum SessionSearch {
         var transcriptHitCount = 0
         var offsetsByRow: [Int64: [Int]] = [:]
         // One retry: a database that turned out corrupt was reset, and storing the documents again refills it.
-        // Then the in-memory index, which needs neither the file nor an open lock.
+        // Then the in-memory index, which doesn't need the file.
         var found: (docs: [Int64: [Int]], info: Scanner?)?
         for attempt in 0..<3 where found == nil {
-            if attempt == 2 { current = fallback() }
+            if attempt == 2 {
+                // Behind a lock nothing is searched, not even text the caller still holds.
+                if current.isBlocked { break }
+                current = fallback()
+            }
             chosen = []; sessions = []; transcriptHitCount = 0; offsetsByRow = [:]
             exact = exact.map { _ in 0 }; similar = exact
             found = current.query(

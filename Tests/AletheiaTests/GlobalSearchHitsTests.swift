@@ -205,8 +205,8 @@ final class GlobalSearchHitsTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/App/Services/Search/GlobalSearchModel.swift")
         let source = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertFalse(source.contains("= store.globalSearch("))
+        XCTAssertFalse(source.contains("results = store.globalSearch("))
         XCTAssertFalse(source.contains("store.searchHits("), "the file-by-file scan is only the fallback")
-        XCTAssertTrue(source.contains("Task.detached(priority: .userInitiated) {\n            store.globalSearch(query: typed, limits: limits, shouldContinue: { !Task.isCancelled })"))
+        XCTAssertTrue(source.contains("Task.detached(priority: .userInitiated) { () -> GlobalSearchResults? in\n            let found = store.globalSearch(query: typed, limits: limits, shouldContinue: { !Task.isCancelled })"))
     }
 }
