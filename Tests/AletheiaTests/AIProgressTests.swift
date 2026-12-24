@@ -483,12 +483,14 @@ final class AIProgressTests: XCTestCase {
     private struct Broke: Error {}
 
     @MainActor
-    private func endOfRun(failingWith error: Error) async -> (finished: [String], errors: [Error]) {
+    private func endOfRun(
+        failingWith error: Error, keepsPartial: Bool = true
+    ) async -> (finished: [String], errors: [Error], endedEarly: Bool) {
         let runner = ChatStreamRunner()
         var finished: [String] = []
         var errors: [Error] = []
         runner.start(
-            queue: InferenceQueue(), kind: .note, label: "run",
+            queue: InferenceQueue(), kind: .note, label: "run", keepsPartialOnFailure: keepsPartial,
             makeStream: {
                 AsyncThrowingStream { continuation in
                     continuation.yield("half a sum")
@@ -500,7 +502,7 @@ final class AIProgressTests: XCTestCase {
             onFinish: { finished.append($0) }
         )
         for _ in 0..<400 where finished.isEmpty && errors.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
-        return (finished, errors)
+        return (finished, errors, runner.endedEarly)
     }
 
     /// A failure that discards what was written ends in the error, never as a
@@ -519,6 +521,34 @@ final class AIProgressTests: XCTestCase {
         let end = await endOfRun(failingWith: Broke())
         XCTAssertEqual(end.finished, ["half a sum"])
         XCTAssertTrue(end.errors.isEmpty)
+        XCTAssertTrue(end.endedEarly, "the kept text is known not to be the whole reply")
+    }
+
+    /// A run whose partial text must not stand in for a whole reply (a note).
+    @MainActor
+    func testARunThatKeepsNoPartialTextEndsInTheError() async {
+        let end = await endOfRun(failingWith: Broke(), keepsPartial: false)
+        XCTAssertEqual(end.finished, [])
+        XCTAssertEqual(end.errors.count, 1)
+        XCTAssertFalse(end.endedEarly)
+    }
+
+    /// Stop still keeps the text, whatever the run does on a failure.
+    @MainActor
+    func testStopKeepsTheTextOfARunThatKeepsNothingOnFailure() async {
+        let runner = ChatStreamRunner()
+        var finished: [String] = []
+        var shown = ""
+        runner.start(
+            queue: InferenceQueue(), kind: .note, label: "run", keepsPartialOnFailure: false,
+            makeStream: { AsyncThrowingStream { $0.yield("so far") } },
+            onReveal: { shown = $0 }, onError: { _ in XCTFail("Stop is not a failure") },
+            onFinish: { finished.append($0) })
+        for _ in 0..<400 where shown.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+        runner.stop()
+        for _ in 0..<400 where finished.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(finished, ["so far"])
+        XCTAssertFalse(runner.endedEarly)
     }
 
     func testCompactionErrorDiscardsPartialText() {

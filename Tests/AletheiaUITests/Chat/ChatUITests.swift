@@ -255,6 +255,17 @@ final class ChatUITests: AcceptanceCase {
         then(reopened).doesNotShowText("Earlier: sleep was")
     }
 
+    func test_CHAT_48_anAnswerCutOffAtTheReplyLimitSaysSo() {
+        given.aSessionToAskAbout(
+            rules: [.init(whenPromptContains: "Question: What about sleep?", reply: "She sleeps badly when", reachesReplyLimit: true)])
+        let tab = when.openAskTab()
+
+        when.ask("What about sleep?", on: tab)
+
+        then(tab).showsText("She sleeps badly when")
+        then(tab).showsText("The answer stopped before it was finished.")
+    }
+
     func test_CHAT_27_deleteAllChatsEmptiesTheChatsList() {
         given.aSessionToAskAbout(replies: ["She said it has been poor."])
         let window = when.openPatientChat()

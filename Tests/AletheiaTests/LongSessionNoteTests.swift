@@ -17,6 +17,10 @@ private final class StubModel: Assistant, @unchecked Sendable {
     /// Lookup planning prompts, kept apart from `prompts`, and what they get back.
     var plans: [String] = []
     var planResponse = #"{"calls":[]}"#
+    /// What a note's own call returns.
+    var draft = "DRAFT NOTE"
+    /// A reply to a prompt holding this is reported as stopped at the reply limit.
+    var cutOffWhenAsked: String?
 
     func isReachable() async -> Bool { true }
     func listModels() async throws -> [String] { [] }
@@ -37,7 +41,7 @@ private final class StubModel: Assistant, @unchecked Sendable {
             if failCheck { throw URLError(.cannotConnectToHost) }
             return checkResponse
         }
-        return "DRAFT NOTE"
+        return draft
     }
     func stream(
         model: String,
@@ -48,7 +52,22 @@ private final class StubModel: Assistant, @unchecked Sendable {
         onStats: (@Sendable (AIRunStats) -> Void)?
     ) -> AsyncThrowingStream<String, Error> {
         recordedCalls.append((task, grammar))
-        return stream(model: model, system: system, prompt: prompt, task: task, onStats: onStats)
+        let whole = stream(model: model, system: system, prompt: prompt, task: task, onStats: onStats)
+        guard let marker = cutOffWhenAsked, prompt.contains(marker) else { return whole }
+        return AsyncThrowingStream { continuation in
+            let work = Task {
+                do {
+                    for try await text in whole { continuation.yield(text) }
+                    var stats = AIRunStats()
+                    stats.reachedReplyLimit = true
+                    onStats?(stats)
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in work.cancel() }
+        }
     }
     func pullModel(_ name: String, onProgress: @escaping (Double, String) -> Void) async throws {}
 }
@@ -90,7 +109,7 @@ final class LongSessionNoteTests: XCTestCase {
     private func run(
         transcript: String, effort: AnswerEffort = .normal, stored: SessionDigest? = nil, tokens: Int = 8192,
         format: ProgressNoteFormat = .soap, phrases: [String] = defaultPhrases, sectionCache: SectionCacheAccess? = nil,
-        notes: String = "", depth: AnswerDepth = .default, readsLong: Bool = false,
+        notes: String = "", depth: AnswerDepth = .default, instructions: String? = nil, readsLong: Bool = false,
         configure: (StubModel) -> Void = { _ in }
     ) async throws -> Run {
         let stub = StubModel()
@@ -100,8 +119,8 @@ final class LongSessionNoteTests: XCTestCase {
         service.readsLongTranscripts = readsLong
         var coverage: [String] = []
         let stream = LongSessionNote.stream(
-            format: format, transcript: transcript, notes: notes, depth: depth, effort: effort,
-            riskPhrases: phrases, service: service,
+            format: format, transcript: transcript, notes: notes, depth: depth, instructions: instructions,
+            effort: effort, riskPhrases: phrases, service: service,
             builder: DigestBuilder(queue: InferenceQueue()), sessionID: UUID(),
             loadDigest: { stored }, saveDigest: { _ in }, sectionCache: sectionCache,
             live: { _, _ in }, coverage: { coverage.append($0) })
@@ -223,12 +242,12 @@ final class LongSessionNoteTests: XCTestCase {
         lines[510] = "[170:00] Client: I have been thinking about ending my life."
         let text = lines.joined(separator: "\n")
         for effort in [AnswerEffort.normal, .focus] {
-            let result = try await run(transcript: text, effort: effort, stored: storedDigest(for: text), tokens: 4600)
+            let result = try await run(transcript: text, effort: effort, stored: storedDigest(for: text), tokens: 5000)
             let final = try XCTUnwrap(result.prompts.first)
             XCTAssertTrue(final.contains("don't want to be here anymore"), "\(effort)")
             XCTAssertTrue(final.contains("thinking about ending my life"), "\(effort)")
             var service = AssistantService(assistant: StubModel(), model: "m")
-            service.budget = ContextBudget(tokens: 4600)
+            service.budget = ContextBudget(tokens: 5000)
             XCTAssertTrue(service.fits(prompt: final), "\(effort)")
         }
     }
@@ -239,7 +258,7 @@ final class LongSessionNoteTests: XCTestCase {
         var lines = (0..<600).map { String(format: "[%02d:%02d] You: Tell me more about topic number %d and how the week went.", $0 / 3, ($0 % 3) * 20, $0) }
         lines[500] = "[166:40] Client: I felt anxious and could not sleep."
         let text = lines.joined(separator: "\n")
-        let result = try await run(transcript: text, effort: .focus, stored: storedDigest(for: text), tokens: 4600)
+        let result = try await run(transcript: text, effort: .focus, stored: storedDigest(for: text), tokens: 5000)
         XCTAssertEqual(result.prompts.count, 1, "no check call")
         XCTAssertTrue(try XCTUnwrap(result.coverage.last).contains("Not checked: not enough room"))
         XCTAssertGreaterThan(try XCTUnwrap(result.prompts.first).count, 3_000)
@@ -255,6 +274,74 @@ final class LongSessionNoteTests: XCTestCase {
         XCTAssertTrue(final.contains("[digest shortened]"))
         XCTAssertTrue(try XCTUnwrap(result.coverage.first).contains("shortened to fit"))
         XCTAssertFalse(ContextBudgetError(minutes: 5).localizedDescription.contains("coming"))
+    }
+
+    /// Instructions that use the whole budget would leave a note written from no session.
+    func testANoteWithNoRoomForTheSessionIsRefusedNotSent() async throws {
+        let text = syntheticTranscript(minutes: 120)
+        var stub: StubModel?
+        do {
+            _ = try await run(
+                transcript: text, stored: storedDigest(for: text),
+                instructions: String(repeating: "Write it my way. ", count: 700)
+            ) { stub = $0 }
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertTrue(error is ContextBudgetError, "\(error)")
+        }
+        XCTAssertEqual(stub?.prompts, [], "nothing was sent")
+    }
+
+    // MARK: - What the finished note leaves out
+
+    func testANoteStoppedAtTheReplyLimitSaysItIsCutOff() async throws {
+        for minutes in [5, 120] {
+            let text = syntheticTranscript(minutes: minutes)
+            let result = try await run(transcript: text, stored: storedDigest(for: text)) {
+                $0.cutOffWhenAsked = "in the SOAP note format"
+            }
+            XCTAssertEqual(result.snapshots.last, "DRAFT NOTE")
+            let line = try XCTUnwrap(result.coverage.last)
+            XCTAssertTrue(line.hasPrefix("Read: "), "what was read still leads: \(line)")
+            XCTAssertTrue(line.hasSuffix(LongSessionNote.cutOffText), line)
+        }
+    }
+
+    /// A correction that is itself cut off is not taken, however complete it looks.
+    func testACheckStoppedAtTheReplyLimitKeepsTheDraft() async throws {
+        let text = syntheticTranscript(minutes: 120)
+        let result = try await run(transcript: text, effort: .focus) {
+            $0.checkResponse = String(repeating: "CHECKED NOTE ", count: 3)
+            $0.cutOffWhenAsked = "Below are a draft clinical note"
+        }
+        XCTAssertEqual(result.snapshots, ["DRAFT NOTE"])
+        let line = try XCTUnwrap(result.coverage.last)
+        XCTAssertTrue(line.contains("looked incomplete"), line)
+        XCTAssertFalse(line.contains(LongSessionNote.cutOffText), "the draft itself was finished")
+    }
+
+    func testAShortenedSummarySaysSoAndOneToTheTherapistsInstructionsIsNotShortened() async throws {
+        let text = syntheticTranscript(minutes: 5)
+        let long = (1...80).map { "Point \($0) was talked about." }.joined(separator: " ")   // 400 words
+
+        let shortened = try await run(transcript: text, format: .narrative, depth: .natural) { $0.draft = long }
+        XCTAssertLessThan(try XCTUnwrap(shortened.snapshots.last).count, long.count)
+        XCTAssertTrue(try XCTUnwrap(shortened.coverage.last).hasSuffix(LongSessionNote.shortenedText(.natural)))
+
+        let own = try await run(
+            transcript: text, format: .narrative, depth: .natural, instructions: "Write a full account."
+        ) { $0.draft = long }
+        XCTAssertEqual(own.snapshots.last, long)
+        XCTAssertFalse(try XCTUnwrap(own.coverage.last).contains("Shortened"))
+    }
+
+    /// A digest with a part the model never finished is used, and said to be so.
+    func testAnIncompleteDigestIsSaidInTheCoverageLine() async throws {
+        let text = syntheticTranscript(minutes: 120)
+        let result = try await run(transcript: text) { $0.cutOffWhenAsked = "Transcript section" }
+        XCTAssertTrue(try XCTUnwrap(result.coverage.last).contains("Part of that summary didn't finish"))
+        let whole = try await run(transcript: text)
+        XCTAssertFalse(try XCTUnwrap(whole.coverage.last).contains("didn't finish"))
     }
 
     // MARK: - Focus check

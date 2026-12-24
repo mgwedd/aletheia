@@ -18,6 +18,8 @@ final class SessionChatModel: ObservableObject {
 
     var alert: (AIAlert) -> Void = { _ in }
 
+    /// The answer the last run wrote, so a notice about it shows only under it.
+    private var lastAnswerID: UUID?
     private var bag = Set<AnyCancellable>()
     private var appModel: AppModel!
     private var integrations: Integrations!
@@ -55,6 +57,9 @@ final class SessionChatModel: ObservableObject {
         if runner.progress.stats?.possiblyTruncated == true && !isSending {
             list.append(AIRunStats.truncationNotice)
         }
+        if runner.endedEarly && !isSending, let lastAnswerID, messages.last?.id == lastAnswerID {
+            list.append(AIRunStats.endedEarlyNotice)
+        }
         return list
     }
 
@@ -81,6 +86,7 @@ final class SessionChatModel: ObservableObject {
         messages.append(userMessage)
         isSending = true
         let assistantID = UUID()
+        lastAnswerID = assistantID
         // Snapshot the inputs now; the request itself is only made when the
         // queue starts this job (it may be waiting behind the note).
         let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
@@ -170,6 +176,7 @@ final class SessionChatModel: ObservableObject {
     func compact(_ focus: String, then next: (() -> Void)? = nil, otherwise abandoned: (() -> Void)? = nil) {
         guard let store = appModel.store, !messages.isEmpty else { return }
         isSending = true
+        lastAnswerID = nil
         let summaryID = UUID()
         let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
         let history = messages

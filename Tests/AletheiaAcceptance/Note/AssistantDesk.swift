@@ -582,6 +582,14 @@ final class AskTab {
         return alerts[alerts.count - 1]
     }
 
+    /// Waits for a caveat starting with `text` under the answer: the engine's
+    /// report lands just after the answer's last words.
+    func waitForANotice(startingWith text: String) async throws {
+        try await desk.waitFor("a notice starting \"\(text)\"") {
+            self.pane.notices.contains { $0.hasPrefix(text) }
+        }
+    }
+
     func waitUntilShowing(_ text: String) async throws {
         try await desk.waitFor("the conversation to show \"\(text)\"", describe: describePane) {
             self.model.messages.contains { $0.text.contains(text) }
@@ -658,6 +666,14 @@ final class PatientChatTab {
     func waitUntilIdle() async throws {
         try await desk.waitFor("the answer to finish", within: 30) {
             !self.model.isSending && !self.model.runner.isStreaming && !self.model.runner.isQueued
+        }
+    }
+
+    /// Waits for a caveat starting with `text` under the answer: the engine's
+    /// report lands just after the answer's last words.
+    func waitForANotice(startingWith text: String) async throws {
+        try await desk.waitFor("a notice starting \"\(text)\"") {
+            self.pane.notices.contains { $0.hasPrefix(text) }
         }
     }
 

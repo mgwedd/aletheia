@@ -4,16 +4,20 @@ import Foundation
 /// the target they are given, so a Summary longer than `AnswerDepth.summaryWordCeiling`
 /// keeps its whole sentences up to the ceiling, plus every later sentence with a
 /// risk phrase: a risk statement or denial is never dropped to make the length.
-/// No sentence is cut part-way.
+/// No sentence is cut part-way. A note written to the therapist's own
+/// instructions is not trimmed (`LongSessionNote`).
 enum SummaryLength {
     /// `text`, or its leading whole sentences within `ceiling` words followed by
     /// any later sentence holding one of `phrases`.
     nonisolated static func trimmed(_ text: String, ceiling: Int, phrases: [String]) -> String {
-        trimmed(text, ceiling: ceiling, matcher: RiskPhraseMatcher(phrases))
+        fitted(text, ceiling: ceiling, matcher: RiskPhraseMatcher(phrases)).text
     }
 
-    private nonisolated static func trimmed(_ text: String, ceiling: Int, matcher: RiskPhraseMatcher) -> String {
-        guard words(in: text[...]) > ceiling else { return text }
+    /// The trimmed text, and whether any sentence was left out of it.
+    private nonisolated static func fitted(
+        _ text: String, ceiling: Int, matcher: RiskPhraseMatcher
+    ) -> (text: String, leftOut: Bool) {
+        guard words(in: text[...]) > ceiling else { return (text, false) }
         let ranges = sentenceRanges(text)
         var count = 0
         var cut = text.startIndex
@@ -31,19 +35,27 @@ enum SummaryLength {
         let risk = ranges[rest...].map { String(text[$0]).trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { matcher.firstMatch(in: $0) != nil }
         let kept = String(text[..<cut]).trimmingCharacters(in: .whitespacesAndNewlines)
-        return ([kept] + risk).joined(separator: " ")
+        return (([kept] + risk).joined(separator: " "), risk.count < ranges.count - rest)
     }
 
     /// `written` (the growing note) with every snapshot trimmed the same way,
-    /// so the pane and the saved note never run past the ceiling.
+    /// so the pane and the saved note never run past the ceiling. `onLeftOut` is
+    /// called before the end if the finished note had sentences left out.
     nonisolated static func held(
-        _ written: AsyncThrowingStream<String, Error>, ceiling: Int, phrases: [String]
+        _ written: AsyncThrowingStream<String, Error>, ceiling: Int, phrases: [String],
+        onLeftOut: (@Sendable () -> Void)? = nil
     ) -> AsyncThrowingStream<String, Error> {
         let matcher = RiskPhraseMatcher(phrases)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    for try await text in written { continuation.yield(trimmed(text, ceiling: ceiling, matcher: matcher)) }
+                    var leftOut = false
+                    for try await text in written {
+                        let kept = fitted(text, ceiling: ceiling, matcher: matcher)
+                        leftOut = kept.leftOut
+                        continuation.yield(kept.text)
+                    }
+                    if leftOut { onLeftOut?() }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

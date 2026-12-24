@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Writes a progress note for a session too long to send whole (#286). When the
 /// transcript and prompt fit the budget, the note is written exactly as before.
@@ -21,6 +22,8 @@ enum LongSessionNote {
     static let headerReserve = 1_500
     /// Characters of passages set aside for risk lines before anything else.
     static let riskReserve = 3_000
+    /// The least room for material, in characters: with less, the note is refused.
+    static let materialFloor = 1_000
     /// Below this many characters of passages, Focus skips its check instead.
     static let passageFloor = 4_000
     /// The most of the material room the digest may take.
@@ -82,6 +85,15 @@ enum LongSessionNote {
     /// Added to the coverage line when the user stopped while the note was being written.
     static let stoppedEarlyText = "Stopped early: this note is only what was written before you stopped."
 
+    /// Added to the coverage line when the note reached the most a reply may have.
+    nonisolated static let cutOffText = "The note reached its length limit and is cut off at the end. "
+        + "Regenerate it at a shorter Depth, or finish it by hand."
+
+    /// Added to the coverage line when sentences past the depth's word ceiling were left out.
+    nonisolated static func shortenedText(_ depth: AnswerDepth) -> String {
+        "Shortened to about \(depth.summaryWordCeiling) words; what came after, often follow-ups, was left out."
+    }
+
     /// The check stage's reading title; `NoteProgress` places the bar by it.
     static let checkTitle = "Checking"
 
@@ -109,10 +121,22 @@ enum LongSessionNote {
         coverage: @escaping (String) -> Void
     ) -> AsyncThrowingStream<String, Error> {
         let notes = AIContextPolicy.notes(notes, for: .noteGeneration)
-        // A Summary keeps to its depth's word range.
+        let ending = NoteEnding()
+        func say(_ line: String) {
+            ending.coverage = line
+            coverage(line)
+        }
+        // A Summary keeps to its depth's word range, unless the therapist's own
+        // instructions say what to write. Either way the coverage line ends with
+        // what the finished note leaves out.
         func held(_ written: AsyncThrowingStream<String, Error>) -> AsyncThrowingStream<String, Error> {
-            guard format.sections.isEmpty else { return written }
-            return SummaryLength.held(written, ceiling: depth.summaryWordCeiling, phrases: riskPhrases)
+            guard format.sections.isEmpty, instructions == nil else {
+                return disclosing(written, ending: ending, depth: depth, coverage: coverage)
+            }
+            let trimmed = SummaryLength.held(
+                written, ceiling: depth.summaryWordCeiling, phrases: riskPhrases,
+                onLeftOut: { ending.markShortened() })
+            return disclosing(trimmed, ending: ending, depth: depth, coverage: coverage)
         }
         let fields: TherapistFields
         do {
@@ -131,20 +155,26 @@ enum LongSessionNote {
         let sectionLimit = TranscriptSections.maxCharacters(
             for: service.budget, systemPrompt: service.systemPrompt, clientName: service.clientName)
         // Room for material, after the instructions, the note's own wrapper and headings,
-        // in characters of this transcript's script.
-        let total = ContextBudget.characters(
-            fitting: service.budget.availableCharacters(
-                reserving: ContextBudget.weightedLength(of: service.systemPrompt)
-                    + ContextBudget.weightedLength(of: prompt(.transcript(""))) + headerReserve),
-            like: transcript)
+        // then in characters of this transcript's script.
+        let available = service.budget.availableCharacters(
+            reserving: ContextBudget.weightedLength(of: service.systemPrompt)
+                + ContextBudget.weightedLength(of: prompt(.transcript(""))) + headerReserve)
+        let total = ContextBudget.characters(fitting: available, like: transcript)
         let plan = readPlan(
             sections: TranscriptSections.split(transcript, maxCharacters: sectionLimit).count,
             fitsWhole: service.fits(prompt: prompt(.transcript(transcript))), room: total,
             readsLongTranscripts: service.readsLongTranscripts, effort: effort)
         guard case .digest(let planRoom) = plan else {
-            coverage(([wholeCoverageLabel(totalLines: nonBlankLines(transcript).count, effort: effort)]
+            say(([wholeCoverageLabel(totalLines: nonBlankLines(transcript).count, effort: effort)]
                 + [fields.coverageNote].compactMap { $0 }).joined(separator: " "))
-            return held(service.streamDigest(prompt: prompt(.transcript(transcript)), task: .note, grammar: format.grammar))
+            return held(service.watched(by: ending.draft).streamDigest(
+                prompt: prompt(.transcript(transcript)), task: .note, grammar: format.grammar))
+        }
+        // The instructions, background and comments have used the budget: a note
+        // written now would rest on them and not on the session.
+        guard available >= materialFloor else {
+            let error = ContextBudgetError(minutes: service.budget.approximateMinutes)
+            return AsyncThrowingStream { $0.finish(throwing: error) }
         }
 
         return held(AsyncThrowingStream { continuation in
@@ -195,10 +225,11 @@ enum LongSessionNote {
                         coverageLabel(
                             digestParts: digest.sections.count, digestShortened: shortened, digestOmitted: omitted,
                             passageLines: found.lineCount, totalLines: totalLines, effort: effort,
-                            lookups: lookups, droppedRisk: found.droppedRisk, check: check)
+                            lookups: lookups, droppedRisk: found.droppedRisk,
+                            digestIncomplete: digest.incomplete == true, check: check)
                             + (fields.coverageNote.map { " " + $0 } ?? "")
                     }
-                    coverage(label(plannedCheck))
+                    say(label(plannedCheck))
 
                     // Detailed or Focus: with every part's summary and the risk lines in, the
                     // model reads parts in full, in the room left over. The risk scan stays fixed.
@@ -223,15 +254,15 @@ enum LongSessionNote {
                         if !refinement.additionalContext.isEmpty {
                             followUps = refinement.additionalContext
                             lookups = refinement.outcomes.filter { !$0.isError }.count
-                            coverage(label(plannedCheck))
+                            say(label(plannedCheck))
                         }
                     }
                     let material = SessionMaterial.excerpts(digest: digestText, passages: found.text, followUps: followUps)
 
                     // The draft, streamed into the pane as it is written.
                     let draftStats = StatsBox()
-                    var drafter = service
-                    let outer = service.report
+                    var drafter = service.watched(by: ending.draft)
+                    let outer = drafter.report
                     drafter.report = { event in
                         if case .finished(let stats) = event { draftStats.value = stats }
                         outer?(event)
@@ -249,7 +280,7 @@ enum LongSessionNote {
                         // The truncation notice judges the note's own read, not the check's. A new
                         // start time makes any late event from the check stage drop.
                         live(nil) { $0.stats = draftStats.value; $0.startedAt = Date() }
-                        coverage(label(outcome))
+                        say(label(outcome))
                     }
                     continuation.finish()
                 } catch is CancellationError {
@@ -262,6 +293,47 @@ enum LongSessionNote {
         })
     }
 
+    /// What is known of a note once it is written that its coverage line, said
+    /// before the writing, can't say yet.
+    private final class NoteEnding: @unchecked Sendable {
+        /// How the draft's own call ended.
+        let draft = ReplyLimitWatch()
+        private let shortened = OSAllocatedUnfairLock(initialState: false)
+        /// The coverage line as last reported. Only touched on the main actor.
+        var coverage = ""
+
+        /// Sentences past the depth's word ceiling were left out.
+        func markShortened() { shortened.withLock { $0 = true } }
+
+        /// The sentence to end the coverage line with, if the note leaves anything out.
+        func disclosure(depth: AnswerDepth) -> String? {
+            if shortened.withLock({ $0 }) { return LongSessionNote.shortenedText(depth) }
+            return draft.reachedLimit ? LongSessionNote.cutOffText : nil
+        }
+    }
+
+    /// Passes `written` on; once it has all arrived, reports the coverage line
+    /// again with what the note leaves out, if anything.
+    private static func disclosing(
+        _ written: AsyncThrowingStream<String, Error>, ending: NoteEnding, depth: AnswerDepth,
+        coverage: @escaping (String) -> Void
+    ) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task { @MainActor in
+                do {
+                    for try await text in written { continuation.yield(text) }
+                    if !Task.isCancelled, let left = ending.disclosure(depth: depth) {
+                        coverage([ending.coverage, left].filter { !$0.isEmpty }.joined(separator: " "))
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     /// One call that corrects `draft` against `material`. The corrected note is
     /// handed to `accept` only if it looks complete; anything else keeps the draft.
     private static func check(
@@ -270,10 +342,13 @@ enum LongSessionNote {
     ) async -> CheckOutcome {
         let prompt = Prompts.noteCheck(draft: draft, material: material, clientName: service.clientName)
         guard service.fits(prompt: prompt) else { return .tooLong }
+        let watch = ReplyLimitWatch()
         do {
             let corrected = try await builder.runStage(
                 prompt, read: checkTitle, write: "Writing corrections", task: .note,
-                grammar: format.grammar, service: service, live: live)
+                grammar: format.grammar, service: service.watched(by: watch), live: live)
+            // Still writing at the reply limit: the end of the correction is missing.
+            if watch.reachedLimit { return .incomplete }
             if let why = rejection(corrected, draft: draft, format: format, phrases: phrases) { return why }
             accept(corrected)
             return .ran
@@ -673,7 +748,8 @@ enum LongSessionNote {
     /// applies (not Focus).
     static func coverageLabel(
         digestParts: Int, digestShortened: Bool = false, digestOmitted: Bool = false, passageLines: Int,
-        totalLines: Int, effort: AnswerEffort, lookups: Int = 0, droppedRisk: Int = 0, check: CheckOutcome?
+        totalLines: Int, effort: AnswerEffort, lookups: Int = 0, droppedRisk: Int = 0,
+        digestIncomplete: Bool = false, check: CheckOutcome?
     ) -> String {
         let summary = digestOmitted
             ? "no session summary (it didn't fit)"
@@ -684,6 +760,9 @@ enum LongSessionNote {
             + "\(followUps) · \(effort.displayName)."
         if droppedRisk > 0 {
             text += " \(droppedRisk) risk-flagged line\(droppedRisk == 1 ? "" : "s") didn't fit or were shortened; check the transcript for risk."
+        }
+        if digestIncomplete {
+            text += " Part of that summary didn't finish, so something may be missing; check the transcript."
         }
         if let check { text += " " + check.text }
         return text

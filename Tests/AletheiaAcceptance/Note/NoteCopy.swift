@@ -30,6 +30,10 @@ extension Copy {
     /// The last sentence within Concise's 150 words, and the first past it.
     static let lastSentenceWithinConcise = "Topic 15 came up"
     static let firstSentencePastConcise = "Topic 16 came up"
+    static let shortenedToConcise = "Shortened to about 150 words"
+    static let noteCutOff = "The note reached its length limit and is cut off at the end."
+    /// Words in every request for a sectioned note.
+    static let soapRequest = "in the SOAP note format"
 }
 
 extension Copy {

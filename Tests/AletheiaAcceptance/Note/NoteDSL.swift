@@ -211,6 +211,16 @@ extension Then where Subject == NotePane {
         expect(coverage.contains(Copy.checkCopiedSource), "the coverage line doesn't say the check copied the session: \"\(coverage)\"")
     }
 
+    func saysItWasShortened() {
+        expect(subject.coverage?.contains(Copy.shortenedToConcise) == true,
+               "nothing says the note was shortened: \(String(describing: subject.coverage))")
+    }
+
+    func saysItIsCutOff() {
+        expect(subject.coverage?.contains(Copy.noteCutOff) == true,
+               "nothing says the note is cut off: \(String(describing: subject.coverage))")
+    }
+
     func keepsTheMarkdown(_ markdown: String) {
         expect(subject.text.contains(markdown), "the saved note lost \"\(markdown)\": it reads \"\(subject.text)\"")
     }

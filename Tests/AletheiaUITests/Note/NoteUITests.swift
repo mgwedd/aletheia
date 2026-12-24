@@ -337,6 +337,20 @@ final class NoteUITests: AcceptanceCase {
         then(tab).showsText(Copy.riskSentence)
         then(tab).showsText(Copy.lastSentenceWithinConcise)
         then(tab).showsNo(Copy.firstSentencePastConcise)
+        then(tab).showsText(Copy.shortenedToConcise)
+    }
+
+    func test_NOTE_38_aNoteCutOffAtTheReplyLimitSaysSo() {
+        given.aSession(transcript: SessionContent.shortTranscript, depth: "natural", replies: ["Asked some other way."],
+                       answers: [.init(whenPromptContains: Copy.soapRequest,
+                                       reply: "## Subjective\nThe client said the week was", reachesReplyLimit: true)])
+        let tab = when.openNotesTab()
+        when.pickFormat("SOAP", on: tab)
+
+        tab.generateButton.click()
+
+        then(tab).showsText("The client said the week was")
+        then(tab).showsText(Copy.noteCutOff)
     }
 
     func test_NOTE_23_summaryIsWrittenAfterRecordingAndAnnounced() {

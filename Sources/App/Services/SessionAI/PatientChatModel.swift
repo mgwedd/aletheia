@@ -28,6 +28,8 @@ final class PatientChatModel: ObservableObject {
 
     var alert: (AIAlert) -> Void = { _ in }
 
+    /// The answer the last run wrote, so a notice about it shows only under it.
+    private var lastAnswerID: UUID?
     private var searchTask: Task<Void, Never>?
     private var searchingMessageID: UUID?
     private var bag = Set<AnyCancellable>()
@@ -58,6 +60,9 @@ final class PatientChatModel: ObservableObject {
         if let coverage { lines.append(coverage) }
         if runner.progress.stats?.possiblyTruncated == true && !isSending {
             lines.append(AIRunStats.truncationNotice)
+        }
+        if runner.endedEarly && !isSending, let lastAnswerID, messages.last?.id == lastAnswerID {
+            lines.append(AIRunStats.endedEarlyNotice)
         }
         return lines
     }
@@ -150,6 +155,7 @@ final class PatientChatModel: ObservableObject {
         isSending = true
         coverage = nil
         let assistantID = UUID()
+        lastAnswerID = assistantID
         // Snapshot everything the prompt needs now; the request itself is only
         // made when the queue starts this job.
         let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
@@ -304,6 +310,7 @@ final class PatientChatModel: ObservableObject {
     func compact(_ focus: String, then next: (() -> Void)? = nil, otherwise abandoned: (() -> Void)? = nil) {
         guard let threadID = selectedThreadID, !messages.isEmpty else { return }
         isSending = true
+        lastAnswerID = nil
         let summaryID = UUID()
         let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
         let history = messages

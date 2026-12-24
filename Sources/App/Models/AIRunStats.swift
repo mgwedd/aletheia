@@ -82,6 +82,8 @@ struct AIRunStats: Equatable {
 
     /// Shown under an answer or note when `possiblyTruncated`.
     static let truncationNotice = "The model may not have read all of the material; try again or lower the length."
+    /// Shown under an answer that ended before the model finished it.
+    static let endedEarlyNotice = "The answer stopped before it was finished. Ask again, or choose a shorter Depth."
 
     private static func rate(tokens: Int?, nanos: Int?, minimumTokens: Int) -> Double? {
         guard let tokens, let nanos, tokens >= minimumTokens, nanos > 0 else { return nil }

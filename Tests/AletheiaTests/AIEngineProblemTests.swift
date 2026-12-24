@@ -207,6 +207,11 @@ final class AIEngineProblemTests: XCTestCase {
         XCTAssertEqual(oom?.actionTitle, "Try Again")
         XCTAssertEqual(oom?.retriesAfterAction, true)
 
+        let unloaded = AIEngineProblem.from(error: LocalLLMEngineError.modelDidNotLoad)
+        XCTAssertEqual(unloaded?.action, .retry, "a good file is not downloaded again")
+        XCTAssertEqual(unloaded?.message.contains("free memory"), true)
+        XCTAssertEqual(unloaded?.message.contains("Re-download"), true, "the other way out stays in reach")
+
         let gen = AIEngineProblem.from(error: LocalLLMEngineError.generationFailed("decode failed"))
         XCTAssertEqual(gen, .erroring("decode failed"))
         XCTAssertEqual(gen?.action, .retry)
