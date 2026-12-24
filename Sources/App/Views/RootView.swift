@@ -118,6 +118,10 @@ struct RootView: View {
                 .environmentObject(encryption)
                 .environmentObject(license)
                 .environmentObject(exports)
+                // The window's own cover is behind this sheet.
+                .overlay {
+                    if encryption.isConverting { EncryptionConversionView().environmentObject(encryption) }
+                }
         }
         .sheet(item: $editingProfile) { patient in
             PatientProfileEditor(
@@ -206,7 +210,7 @@ struct RootView: View {
         let next = PatientSelection.next(
             current: selectedPatient?.id, openPage: navigator.openPage, heldPage: heldPage,
             patientIDs: patients.map(\.id),
-            folderLocked: encryption.state == .lockedNeedsPassphrase || encryption.state == .keystoreMissing)
+            folderLocked: encryption.state.isFolderClosed)
         heldPage = next.heldPage
         let patient = patients.first { $0.id == next.patientID }
         if patient != selectedPatient { selectedPatient = patient }

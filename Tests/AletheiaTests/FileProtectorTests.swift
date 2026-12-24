@@ -98,6 +98,24 @@ final class FileProtectorTests: XCTestCase {
         }
     }
 
+    private final class ReadCounter: @unchecked Sendable {
+        private var count = 0
+        func next() -> Int { count += 1; return count }
+    }
+
+    /// The key goes between the check and the sealing.
+    func testNothingIsReturnedInTheClearWhenTheKeyGoesMidway() {
+        let reference = ProtectionKey(key)
+        let protector = FileProtector(keyReference: reference, requiresKey: true)
+        let reads = ReadCounter()
+        reference.onRead = { [unowned reference] in
+            if reads.next() == 2 { reference.revoke() }
+        }
+        XCTAssertThrowsError(try protector.seal(Data("private note".utf8))) { error in
+            XCTAssertEqual(error as? FileProtector.ProtectorError, .locked)
+        }
+    }
+
     func testFieldDecodeThrowsForBadEnvelopeButAcceptsLegacyPlaintext() throws {
         let protector = FileProtector(key: key)
         let sealed = try FieldCipher.encode("secret", using: protector)

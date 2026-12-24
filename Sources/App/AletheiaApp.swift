@@ -155,9 +155,11 @@ struct AletheiaApp: App {
         _transcription = StateObject(wrappedValue: transcription)
         let recorder = SessionRecorder()
         recorder.licenseRefusal = { [weak license] in license?.newWorkRefusal }
+        recorder.folderRefusal = { [weak encryption] in encryption?.conversionRefusal }
         appModel.newRecordingRefusal = { [weak recorder] in recorder?.newRecordingRefusal }
-        appModel.patientDeletionRefusal = { [weak recorder, weak transcription] patient, sessions in
-            PatientDeletionPolicy.refusal(for: patient, sessions: sessions, recorder: recorder, transcription: transcription)
+        appModel.patientDeletionRefusal = { [weak recorder, weak transcription, weak encryption] patient, sessions in
+            encryption?.conversionRefusal
+                ?? PatientDeletionPolicy.refusal(for: patient, sessions: sessions, recorder: recorder, transcription: transcription)
         }
         appModel.importsAudio = { [weak license] in
             #if DEBUG
@@ -210,18 +212,22 @@ struct AletheiaApp: App {
         }
         appLock.onLock = { [weak encryption] in encryption?.lock() }
         // A recording or transcription keeps the key it started with until it
-        // ends; dropping it mid-way would leave the audio unsealed.
+        // ends; dropping it mid-way would leave the audio unsealed. A conversion of
+        // the folder holds its own, and the folder locks once it is over.
         appLock.observeBackgroundWork(
-            busy: { [weak recorder, weak transcription] in
+            busy: { [weak recorder, weak transcription, weak encryption] in
                 (recorder.map { $0.isBusy || $0.hasOpenRecording } ?? false) || (transcription?.isBusy ?? false)
+                    || (encryption?.isConverting ?? false)
             },
-            changes: recorder.objectWillChange.merge(with: transcription.objectWillChange).eraseToAnyPublisher()
+            changes: recorder.objectWillChange
+                .merge(with: transcription.objectWillChange, encryption.objectWillChange).eraseToAnyPublisher()
         )
-        encryption.isWritingInBackground = { [weak recorder, weak transcription] in
+        encryption.isWritingInBackground = { [weak recorder, weak transcription, weak appModel, weak exports] in
             (recorder.map { $0.isBusy || $0.hasOpenRecording } ?? false) || (transcription?.isBusy ?? false)
+                || (exports?.isRunning ?? false) || (appModel?.isBackingUp ?? false)
         }
-        settings.dataFolderChangeRefusal = { [weak recorder, weak transcription] in
-            DataFolderChange.refusal(
+        settings.dataFolderChangeRefusal = { [weak recorder, weak transcription, weak encryption] in
+            encryption?.conversionRefusal ?? DataFolderChange.refusal(
                 recording: recorder.map { $0.isBusy || $0.hasOpenRecording } ?? false,
                 transcribing: transcription?.isBusy ?? false)
         }
@@ -258,9 +264,9 @@ struct AletheiaApp: App {
                 return DigestScheduler.Context(
                     store: store, patients: appModel.patients, service: integrations.makeAssistantService())
             },
-            activity: { [weak recorder, weak transcription, weak appLock] in
+            activity: { [weak recorder, weak transcription, weak appLock, weak encryption] in
                 DigestActivity(
-                    locked: appLock?.isLocked ?? true,
+                    locked: (appLock?.isLocked ?? true) || (encryption?.isConverting ?? false),
                     recording: recorder?.isBusy ?? false,
                     transcribing: transcription?.isBusy ?? false,
                     lowPowerMode: PowerSource.isLowPowerMode,
@@ -492,6 +498,7 @@ private struct LockCover: ViewModifier {
             encryption: encryption.state
         )
         let interactive = LockCoverPolicy.contentInteractionEnabled(isLocked: appLock.isLocked)
+            && !covers.contains(.converting)
         return content
             .environment(\.lockGeneration, appLock.lockGeneration)
             .environment(\.isPatientContentCovered, !covers.isEmpty)
@@ -520,6 +527,11 @@ private struct LockCover: ViewModifier {
                         .environmentObject(encryption)
                         .environmentObject(settings)
                         .environmentObject(appModel)
+                        .transition(.opacity)
+                }
+                if covers.contains(.converting) {
+                    EncryptionConversionView()
+                        .environmentObject(encryption)
                         .transition(.opacity)
                 }
             }

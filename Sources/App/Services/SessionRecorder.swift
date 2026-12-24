@@ -325,18 +325,22 @@ final class SessionRecorder: ObservableObject {
     /// Why a new recording may not start because of the license, or nil. Set by the app.
     var licenseRefusal: (() -> String?)?
 
+    /// Why the data folder can't take a new recording now, or nil: it is being
+    /// encrypted or decrypted. Set by the app.
+    var folderRefusal: (() -> String?)?
+
     /// Why a new recording, made here or imported from a file, may not start, or nil.
-    var newRecordingRefusal: String? { licenseRefusal?() }
+    var newRecordingRefusal: String? { licenseRefusal?() ?? folderRefusal?() }
 
     /// Files are open (recording, paused, stopped by a capture error, or
     /// still being finalized by a Stop).
     var hasOpenRecording: Bool { stagingMicURL != nil || micURL != nil }
 
-    /// Why `start` would refuse right now (the license, or another recording
-    /// in the way), or nil. Asked before the consent sheet, so a refused start
+    /// Why `start` would refuse right now (the license, the data folder, or another
+    /// recording in the way), or nil. Asked before the consent sheet, so a refused start
     /// saves no consent.
     func startRefusal() -> String? {
-        if let refusal = licenseRefusal?() { return refusal }
+        if let refusal = licenseRefusal?() ?? folderRefusal?() { return refusal }
         return RecordingStartPolicy.refusal(
             isRecording: isRecording, isStarting: isStarting, activePatientName: active?.patientName)
     }
@@ -346,9 +350,9 @@ final class SessionRecorder: ObservableObject {
     /// start (also left in `state`).
     @discardableResult
     func start(micURL: URL, callURL: URL, context: ActiveRecording, protector: FileProtector = .passthrough) async -> String? {
-        // A lapsed license stops a *new* recording only; stopping, transcribing and
-        // reading what exists never ask. Unset (nil) allows everything.
-        if let refusal = licenseRefusal?() { return refusal }
+        // A lapsed license, or a folder being converted, stops a *new* recording only;
+        // stopping, transcribing and reading what exists never ask. Unset (nil) allows everything.
+        if let refusal = licenseRefusal?() ?? folderRefusal?() { return refusal }
         if let refusal = RecordingStartPolicy.refusal(
             isRecording: isRecording, isStarting: isStarting, activePatientName: active?.patientName
         ) {

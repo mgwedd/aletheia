@@ -138,7 +138,7 @@ final class RunningChatsTests: XCTestCase {
     // MARK: The folder locks or changes
 
     func testLockingTheFolderSavesTheQuestionAndLetsTheChatGo() async throws {
-        try encryption.enable(passphrase: passphrase, iterations: 100_000)
+        try await encryption.enable(passphrase: passphrase, iterations: 100_000)
         holdTheAnswer(after: "She is sleeping")
         let chat = openAsk()
         chat.send(question)
@@ -154,7 +154,7 @@ final class RunningChatsTests: XCTestCase {
     }
 
     func testLockingTheFolderSavesAPatientQuestionStillBeingSearchedFor() async throws {
-        try encryption.enable(passphrase: passphrase, iterations: 100_000)
+        try await encryption.enable(passphrase: passphrase, iterations: 100_000)
         let chat = openPatientChat()
         chat.send(question)
 

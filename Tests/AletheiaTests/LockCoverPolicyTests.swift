@@ -96,6 +96,11 @@ final class PatientChatWindowTests: XCTestCase {
         XCTAssertEqual(LockCoverPolicy.cover(appLocked: false, hasDataFolder: false, encryption: .keystoreMissing), [])
     }
 
+    func testAFolderBeingConvertedIsCoveredAndTheAppLockSitsOnTop() {
+        XCTAssertEqual(LockCoverPolicy.cover(appLocked: false, hasDataFolder: true, encryption: .converting), [.converting])
+        XCTAssertEqual(LockCoverPolicy.cover(appLocked: true, hasDataFolder: true, encryption: .converting), [.appLock, .converting])
+    }
+
     func testContentInteractionDisabledWhileLocked() {
         XCTAssertFalse(LockCoverPolicy.contentInteractionEnabled(isLocked: true))
         XCTAssertTrue(LockCoverPolicy.resignsFirstResponder(onLockChangingTo: true))

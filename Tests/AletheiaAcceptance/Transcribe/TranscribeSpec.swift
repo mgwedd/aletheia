@@ -159,7 +159,7 @@ final class TranscribeSpec: AcceptanceCase {
     func test_TRANSCRIBE_12() async throws {
         let desk = try given.transcriptionDesk(speechModel: .ready)
         let session = try desk.recordSession(of: try await given.patient(named: "Jane Doe"))
-        try desk.turnOnEncryption()
+        try await desk.turnOnEncryption()
         desk.keepRawAudioAfterTranscription()
         desk.modelWillHear(intake)
 
@@ -199,7 +199,7 @@ final class TranscribeSpec: AcceptanceCase {
     func test_TRANSCRIBE_15() async throws {
         let desk = try given.transcriptionDesk(speechModel: .ready)
         let session = try desk.recordSession(of: try await given.patient(named: "Jane Doe"))
-        try desk.turnOnEncryption()
+        try await desk.turnOnEncryption()
         desk.modelWillHear(intake)
 
         let result = try await desk.transcribe(session)

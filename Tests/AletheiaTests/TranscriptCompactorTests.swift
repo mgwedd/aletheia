@@ -247,7 +247,7 @@ final class TranscriptCompactorTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let manager = EncryptionManager(dataRootProvider: { root })
-        try manager.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+        try manager.enableAndWait(passphrase: "test-passphrase-1", iterations: 100_000)
         _ = TranscriptCompactor.compactCached(cacheSample)
         XCTAssertGreaterThan(TranscriptCompactor.cacheCount, 0)
         manager.lock()

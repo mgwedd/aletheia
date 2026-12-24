@@ -92,6 +92,19 @@ struct TurnedOffDuringRecording {
     let offAfterTheRecording: Bool
 }
 
+/// What the app does and allows while the data folder is being decrypted.
+struct TurningOff {
+    let cover: LockCoverPolicy.Cover?
+    let progressShown: Double?
+    let patientsShown: [String]
+    let recordingRefusal: String?
+    let backup: BackupOutcome
+    let refusalOfANewSession: String?
+    let refusalOfASecondOne: String?
+    let offAfterwards: Bool
+    let patientsAfterwards: [String]
+}
+
 /// A new recovery key asked for, and the key asked to be kept on this Mac.
 struct AddedWayIn {
     let prompts: Int
@@ -142,9 +155,9 @@ extension Given {
 
     /// Encryption on for the data folder, with a recovery key.
     @discardableResult
-    func encryptionOn() throws -> String {
+    func encryptionOn() async throws -> String {
         let recoveryKey = RecoveryKey.generate()
-        try app.encryption.enable(
+        try await app.encryption.enable(
             passphrase: EncryptionFixtures.passphrase, recoveryKey: recoveryKey,
             iterations: EncryptionFixtures.iterations)
         try app.encryption.rememberOnDevice()
@@ -164,11 +177,11 @@ extension When {
                 isEnabled: app.encryption.isEnabled, moduleInBuild: inBuild))
     }
 
-    func typePassphrase(_ typed: String) -> TypedPassphrase {
+    func typePassphrase(_ typed: String) async -> TypedPassphrase {
         var refused = false
         if !PassphraseStrength.meetsRequirement(typed) {
             do {
-                try app.encryption.enable(passphrase: typed, iterations: EncryptionFixtures.iterations)
+                try await app.encryption.enable(passphrase: typed, iterations: EncryptionFixtures.iterations)
             } catch let error as EncryptionManager.ManagerError {
                 refused = error == .passphraseTooShort
             } catch {}
@@ -207,8 +220,8 @@ extension When {
             savedInsideDataFolder: inside, savedElsewhere: outside)
     }
 
-    func turnOnEncryption() throws {
-        try app.encryption.enable(
+    func turnOnEncryption() async throws {
+        try await app.encryption.enable(
             passphrase: EncryptionFixtures.passphrase, recoveryKey: RecoveryKey.generate(),
             iterations: EncryptionFixtures.iterations)
     }
@@ -276,7 +289,7 @@ extension When {
             secretStillReadable: transcript?.contains(seeded.secret) == true)
     }
 
-    func turnOffEncryption(seeded: SeededSession) throws -> EncryptionTurnedOff {
+    func turnOffEncryption(seeded: SeededSession) async throws -> EncryptionTurnedOff {
         let store = try XCTUnwrap(app.appModel.store)
         let transcriptURL = store.sessionDir(for: seeded.patient, session: seeded.session)
             .appendingPathComponent("transcript.txt")
@@ -286,12 +299,12 @@ extension When {
         try damaged.write(to: transcriptURL)
 
         var refused = false
-        do { try app.encryption.disable() } catch { refused = true }
+        do { try await app.encryption.disable() } catch { refused = true }
         let keystoreKept = Keystore.exists(at: app.root)
         let stillEncrypted = app.encryption.isEnabled
 
         try sealed.write(to: transcriptURL)
-        try app.encryption.disable()
+        try await app.encryption.disable()
         return EncryptionTurnedOff(
             refusedWithUnreadableFile: refused, keyKeptWhileFileUnreadable: keystoreKept,
             stillEncryptedWhileFileUnreadable: stillEncrypted,
@@ -336,17 +349,46 @@ extension When {
         XCTAssertNil(notStarted, "the recording did not start")
 
         var refusal: String?
-        do { try app.encryption.disable() } catch { refusal = error.localizedDescription }
+        do { try await app.encryption.disable() } catch { refusal = error.localizedDescription }
         let transcript = store.sessionDir(for: seeded.patient, session: seeded.session)
             .appendingPathComponent("transcript.txt")
         let readable = try Data(contentsOf: transcript).range(of: Data(seeded.secret.utf8)) != nil
         let keyKept = Keystore.exists(at: app.root)
 
         await recorder.stop()
-        try? app.encryption.disable()
+        try? await app.encryption.disable()
         return TurnedOffDuringRecording(
             refusal: refusal, secretReadableAfterRefusal: readable, keyKeptAfterRefusal: keyKept,
             offAfterTheRecording: !app.encryption.isEnabled)
+    }
+
+    /// Confirms Turn Off, then tries everything else before it has finished.
+    func workWhileEncryptionIsTurnedOff(with seeded: SeededSession) async throws -> TurningOff {
+        let manager = app.encryption, model = app.appModel
+        let recorder = SessionRecorder(stagingDirectoryURL: FileManager.default.temporaryDirectory
+            .appendingPathComponent("aletheia-staging-\(UUID().uuidString)", isDirectory: true))
+        // As the app wires it at launch.
+        recorder.folderRefusal = { manager.conversionRefusal }
+        let turningOff = Task { @MainActor in try await manager.disable() }
+        while manager.conversion == nil, manager.isEnabled { await Task.yield() }
+
+        // The folder opens again on the main actor, so nothing here comes too late.
+        let cover = LockCoverPolicy.topCover(appLocked: false, hasDataFolder: true, encryption: manager.state)
+        let progress = manager.conversion?.fraction
+        let patients = model.patients.map(\.name)
+        let recording = recorder.startRefusal()
+        let backup = await model.backUpNow(to: FileManager.default.temporaryDirectory)
+        _ = model.startNewSession(for: seeded.patient)
+        let session = model.errorMessage
+        model.errorMessage = nil
+        var second: String?
+        do { try await manager.disable() } catch { second = error.localizedDescription }
+
+        try await turningOff.value
+        return TurningOff(
+            cover: cover, progressShown: progress, patientsShown: patients, recordingRefusal: recording,
+            backup: backup, refusalOfANewSession: session, refusalOfASecondOne: second,
+            offAfterwards: !manager.isEnabled, patientsAfterwards: model.patients.map(\.name))
     }
 
     /// Records for a while, the folder locks, then the recording is stopped.

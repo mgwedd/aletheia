@@ -262,7 +262,7 @@ extension When {
         XCTAssertTrue(
             app.appModel.featureRegistry.contains(id: AtRestEncryptionFeatureModule.id),
             "BACKUP-08 needs a build that includes at-rest encryption")
-        try app.encryption.enable(passphrase: "correct horse battery staple 7", iterations: 100_000)
+        try await app.encryption.enable(passphrase: "correct horse battery staple 7", iterations: 100_000)
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("aletheia-backup-target-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

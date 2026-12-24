@@ -52,7 +52,7 @@ final class LockedNoteTests: XCTestCase {
             featureRegistry: .compose(tier: .dev, from: FeatureRegistry.allModules))
         engine = ScriptedModel()
         integrations = Integrations(settings: settings, engine: engine, notifier: NoNotifier())
-        try encryption.enable(passphrase: Self.passphrase, iterations: 100_000)
+        try await encryption.enable(passphrase: Self.passphrase, iterations: 100_000)
         let store = try store()
         patient = try store.createPatient(name: "Dana Cole")
         session = try store.createSession(for: patient)

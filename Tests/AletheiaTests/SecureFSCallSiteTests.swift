@@ -57,7 +57,7 @@ final class SecureFSCallSiteTests: XCTestCase {
 
     func testEnablingEncryptionLeavesOnlyOwnerOnlyFiles() throws {
         let manager = EncryptionManager(dataRootProvider: { self.tempRoot })
-        try manager.enable(passphrase: "recovery phrase", iterations: iterations)
+        try manager.enableAndWait(passphrase: "recovery phrase", iterations: iterations)
         let names = try FileManager.default.contentsOfDirectory(atPath: tempRoot.path)
         XCTAssertGreaterThanOrEqual(names.count, 2, "keystore and marker")
         for name in names {

@@ -43,15 +43,26 @@ enum DataMigrator {
         var converted = 0
         /// What couldn't be converted, as paths inside the data folder.
         var failures: [String] = []
-        var isComplete: Bool { failures.isEmpty }
+        /// The app was quitting, so the pass stopped at the next file.
+        var wasStopped = false
+        var isComplete: Bool { failures.isEmpty && !wasStopped }
     }
 
     @discardableResult
-    static func migrate(root: URL, from: FileProtector, to: FileProtector) -> Result {
+    static func migrate(
+        root: URL, from: FileProtector, to: FileProtector, monitor: ConversionMonitor? = nil
+    ) -> Result {
         let fm = FileManager.default
         var result = Result()
 
-        for item in items(root: root, failures: &result.failures) {
+        let found = items(root: root, failures: &result.failures)
+        var tally = Tally(found, monitor: monitor)
+        for item in found {
+            if monitor?.isStopped == true {
+                result.wasStopped = true
+                return result
+            }
+            defer { tally.finished(item) }
             do {
                 try convert(item, from: from, to: to)
                 result.converted += 1
@@ -134,9 +145,16 @@ enum DataMigrator {
 
     /// The items that don't open with `protector`, as paths inside the data
     /// folder. Reads everything the pass converts and changes nothing.
-    static func unreadableItems(root: URL, using protector: FileProtector) -> [String] {
+    /// Cut short, with what it had found, when `monitor` says the app is quitting.
+    static func unreadableItems(
+        root: URL, using protector: FileProtector, monitor: ConversionMonitor? = nil
+    ) -> [String] {
         var failures: [String] = []
-        for item in items(root: root, failures: &failures) {
+        let found = items(root: root, failures: &failures)
+        var tally = Tally(found, monitor: monitor)
+        for item in found {
+            if monitor?.isStopped == true { return failures }
+            defer { tally.finished(item) }
             do {
                 if item.isAudio {
                     try protector.verifyLargeFile(at: item.url)
@@ -155,18 +173,38 @@ enum DataMigrator {
         return failures
     }
 
+    /// Whether `sealPlaintext` has anything to do: something it converts is still
+    /// readable, or couldn't be looked at. Reads only how each file starts.
+    static func holdsPlaintext(root: URL) -> Bool {
+        var failures: [String] = []
+        let found = items(root: root, includingUnfinishedWrites: true, failures: &failures)
+        guard failures.isEmpty, found.allSatisfy({ (try? isSealed($0.url)) == true }) else { return true }
+        let dbURL = CommentStore.databaseURL(root: root)
+        guard FileManager.default.fileExists(atPath: dbURL.path) else { return false }
+        guard let records = try? SQLitePersistenceCore(url: dbURL)?.readEveryRecord() else { return true }
+        return records.contains { !RecordPayloadCodec.isSealed($0.payload) }
+    }
+
     /// Seals every item that is still plaintext and leaves sealed ones alone.
     /// For a folder that is encrypted but was left partly readable by a pass
     /// that failed or was cut short. Seals nothing with a key that isn't the
     /// folder's, which would split its files between two keys.
-    static func sealPlaintext(root: URL, using protector: FileProtector) -> Result {
+    static func sealPlaintext(
+        root: URL, using protector: FileProtector, monitor: ConversionMonitor? = nil
+    ) -> Result {
         var result = Result()
         let found = items(root: root, includingUnfinishedWrites: true, failures: &result.failures)
         guard fits(protector, found) else {
             result.failures.append(Keystore.fileName)
             return result
         }
+        var tally = Tally(found, monitor: monitor)
         for item in found {
+            if monitor?.isStopped == true {
+                result.wasStopped = true
+                return result
+            }
+            defer { tally.finished(item) }
             do {
                 guard try !isSealed(item.url) else { continue }
                 try convert(item, from: .passthrough, to: protector)
@@ -236,8 +274,10 @@ enum DataMigrator {
             do {
                 guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
                 if try isSealed(url) { scan.sealed.append(label(url, in: base)) }
-            } catch {
+            } catch where fm.fileExists(atPath: url.path) {
                 scan.unchecked.append(label(url, in: base))
+            } catch {
+                continue // gone since it was listed, like the database's own journal
             }
         }
         let own: Set<String> = [
@@ -273,6 +313,17 @@ enum DataMigrator {
     private struct Item {
         let url: URL
         var isAudio = false
+        /// Its size when it was listed, plus something for opening it at all.
+        var weight = 0.0
+
+        /// The same item with its weight, or nil when there is no such file.
+        var ifPresent: Item? {
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            var item = self
+            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            item.weight = Double(size ?? 0) + 4096
+            return item
+        }
     }
 
     /// Every patient, chat-thread and session file under the data folder, and
@@ -286,7 +337,6 @@ enum DataMigrator {
     private static func items(
         root: URL, includingUnfinishedWrites: Bool = false, failures: inout [String]
     ) -> [Item] {
-        let fm = FileManager.default
         let bundlesDir = BackupLayout.directory(.migrations, dataRoot: root)
             .appendingPathComponent(MigrationBackup.filesFolderName, isDirectory: true)
         _ = list(bundlesDir, in: root, failures: &failures)
@@ -314,7 +364,26 @@ enum DataMigrator {
                 if includingUnfinishedWrites { found += unfinished.map { Item(url: $0, isAudio: true) } }
             }
         }
-        return found.filter { fm.fileExists(atPath: $0.url.path) }
+        return found.compactMap(\.ifPresent)
+    }
+
+    /// How far a pass over `items` has come, by size: one long recording takes
+    /// longer than a year of notes. The database comes last and isn't counted.
+    private struct Tally {
+        private let monitor: ConversionMonitor?
+        private let total: Double
+        private var done = 0.0
+
+        init(_ items: [Item], monitor: ConversionMonitor?) {
+            self.monitor = monitor
+            total = monitor == nil ? 0 : items.reduce(0) { $0 + $1.weight }
+        }
+
+        mutating func finished(_ item: Item) {
+            guard let monitor, total > 0 else { return }
+            done += item.weight
+            monitor.report(min(1, done / total))
+        }
     }
 
     /// The contents of `dir`: empty when there is no such folder, and noted in

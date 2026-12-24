@@ -235,8 +235,8 @@ final class TranscriptionDesk {
         try store.saveTranscript(text, for: recorded.patient, session: recorded.session)
     }
 
-    func turnOnEncryption() throws {
-        try app.encryption.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+    func turnOnEncryption() async throws {
+        try await app.encryption.enable(passphrase: "test-passphrase-1", iterations: 100_000)
     }
 
     func keepRawAudioAfterTranscription() { app.settings.keepAudioRecordings = true }

@@ -32,7 +32,7 @@ final class EncryptionManagerTests: XCTestCase {
         var changed = 0
         m.onProtectionChanged = { changed += 1 }
 
-        try m.enable(passphrase: "recovery phrase", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "recovery phrase", iterations: fastIterations)
 
         XCTAssertEqual(m.state, .unlocked)
         XCTAssertTrue(m.isEnabled)
@@ -43,22 +43,22 @@ final class EncryptionManagerTests: XCTestCase {
 
     func testEnableTwiceThrows() throws {
         let m = manager(root: tempRoot)
-        try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
-        XCTAssertThrowsError(try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)) { error in
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
+        XCTAssertThrowsError(try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)) { error in
             XCTAssertEqual(error as? EncryptionManager.ManagerError, .alreadyEnabled)
         }
     }
 
     func testEnableWithoutDataFolderThrows() {
         let m = manager(root: nil)
-        XCTAssertThrowsError(try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)) { error in
+        XCTAssertThrowsError(try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)) { error in
             XCTAssertEqual(error as? EncryptionManager.ManagerError, .noDataFolder)
         }
     }
 
     func testLockThenUnlockRoundTrip() throws {
         let m = manager(root: tempRoot)
-        try m.enable(passphrase: "open sesame please", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "open sesame please", iterations: fastIterations)
 
         m.lock()
         XCTAssertEqual(m.state, .lockedNeedsPassphrase)
@@ -71,7 +71,7 @@ final class EncryptionManagerTests: XCTestCase {
 
     func testProtectorUsedAfterLockThrowsLocked() throws {
         let m = manager(root: tempRoot)
-        try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         let captured = m.protector
         let file = tempRoot.appendingPathComponent("note.txt")
         try captured.write("private", to: file)
@@ -96,7 +96,7 @@ final class EncryptionManagerTests: XCTestCase {
     func testChangingDataFolderRevokesCapturedProtector() throws {
         var selectedRoot: URL? = tempRoot
         let m = EncryptionManager(dataRootProvider: { selectedRoot })
-        try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         let captured = m.protector
 
         selectedRoot = nil
@@ -109,14 +109,14 @@ final class EncryptionManagerTests: XCTestCase {
 
     func testUnlockWithWrongPassphraseThrows() throws {
         let m = manager(root: tempRoot)
-        try m.enable(passphrase: "right passphrase", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "right passphrase", iterations: fastIterations)
         m.lock()
         XCTAssertThrowsError(try m.unlock(passphrase: "wrong"))
         XCTAssertEqual(m.state, .lockedNeedsPassphrase)
     }
 
     func testFreshManagerOnEnabledFolderNeedsPassphrase() throws {
-        try manager(root: tempRoot).enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try manager(root: tempRoot).enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         // Simulate a new launch: a new manager over the same folder.
         let relaunched = manager(root: tempRoot)
         XCTAssertEqual(relaunched.state, .lockedNeedsPassphrase)
@@ -126,7 +126,7 @@ final class EncryptionManagerTests: XCTestCase {
 
     func testAddedRecoveryPassphraseAlsoUnlocks() throws {
         let m = manager(root: tempRoot)
-        try m.enable(passphrase: "first passphrase", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "first passphrase", iterations: fastIterations)
         try m.addRecoveryPassphrase("second", iterations: fastIterations)
 
         let relaunched = manager(root: tempRoot)
@@ -137,7 +137,7 @@ final class EncryptionManagerTests: XCTestCase {
     func testEnableWithRecoveryKeyUnlocksWithBoth() throws {
         let m = manager(root: tempRoot)
         let key = RecoveryKey.generate()
-        try m.enable(passphrase: "my-passphrase", recoveryKey: key, iterations: fastIterations)
+        try m.enableAndWait(passphrase: "my-passphrase", recoveryKey: key, iterations: fastIterations)
         XCTAssertTrue(m.hasRecoveryKey)
 
         m.lock()
@@ -152,7 +152,7 @@ final class EncryptionManagerTests: XCTestCase {
     func testReplaceRecoveryKeyUpdatesSlot() throws {
         let m = manager(root: tempRoot)
         let initialKey = RecoveryKey.generate()
-        try m.enable(passphrase: "test-passphrase-1", recoveryKey: initialKey, iterations: fastIterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", recoveryKey: initialKey, iterations: fastIterations)
 
         let replacementKey = try m.replaceRecoveryKey(iterations: fastIterations)
         XCTAssertNotEqual(replacementKey, initialKey)
@@ -171,7 +171,7 @@ final class EncryptionManagerTests: XCTestCase {
     /// MVP-tier registry and exercises the full unlock-and-read round trip.
     func testUnlockPathIsIndependentOfBuildTier() throws {
         // A prior build already turned encryption on for this folder.
-        try manager(root: tempRoot).enable(passphrase: "already encrypted", iterations: fastIterations)
+        try manager(root: tempRoot).enableAndWait(passphrase: "already encrypted", iterations: fastIterations)
 
         // This build's registry doesn't offer turning encryption on...
         let mvpRegistry = FeatureRegistry.compose(tier: .production, from: FeatureRegistry.allModules)
@@ -209,7 +209,7 @@ final class EncryptionManagerTests: XCTestCase {
     func testMissingKeystoreWithMarkerStaysLocked() throws {
         let defaults = isolatedDefaults()
         let first = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
-        try first.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try first.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         try deleteKeystore()
 
         let relaunched = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
@@ -218,7 +218,7 @@ final class EncryptionManagerTests: XCTestCase {
         XCTAssertTrue(relaunched.isKeystoreMissing)
         XCTAssertTrue(relaunched.protector.requiresProtection)
         XCTAssertFalse(relaunched.protector.isEncrypting)
-        XCTAssertThrowsError(try relaunched.enable(passphrase: "another-passphrase-1", iterations: fastIterations)) {
+        XCTAssertThrowsError(try relaunched.enableAndWait(passphrase: "another-passphrase-1", iterations: fastIterations)) {
             XCTAssertEqual($0 as? EncryptionManager.ManagerError, .keystoreMissing)
         }
         XCTAssertThrowsError(try relaunched.unlock(passphrase: "test-passphrase-1")) {
@@ -228,7 +228,7 @@ final class EncryptionManagerTests: XCTestCase {
 
     func testMarkerFileAloneKeepsAMissingKeystoreLocked() throws {
         let first = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults())
-        try first.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try first.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         try deleteKeystore()
 
         // Fresh defaults: only the file in the folder remembers.
@@ -239,7 +239,7 @@ final class EncryptionManagerTests: XCTestCase {
     func testNewWriteAfterKeystoreDeletionThrowsLocked() throws {
         let defaults = isolatedDefaults()
         let first = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
-        try first.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try first.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         try deleteKeystore()
 
         let relaunched = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
@@ -253,8 +253,8 @@ final class EncryptionManagerTests: XCTestCase {
     func testDisableClearsTheMarker() throws {
         let defaults = isolatedDefaults()
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
-        try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
-        try m.disable()
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try m.disableAndWait()
 
         let relaunched = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
         XCTAssertEqual(relaunched.state, .disabled)
@@ -270,7 +270,7 @@ final class EncryptionManagerTests: XCTestCase {
 
         let defaults = isolatedDefaults()
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
-        try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
 
         // Break the sealed note row so it no longer authenticates.
         let core = try SQLitePersistenceCore(opening: CommentStore.databaseURL(root: tempRoot))
@@ -280,7 +280,7 @@ final class EncryptionManagerTests: XCTestCase {
         record.payload = Data(envelope.base64EncodedString().utf8)
         XCTAssertTrue(core.put(record))
 
-        XCTAssertThrowsError(try m.disable()) { error in
+        XCTAssertThrowsError(try m.disableAndWait()) { error in
             guard case .decryptionIncomplete(let failures)? = error as? EncryptionManager.ManagerError else {
                 return XCTFail("expected decryptionIncomplete, got \(error)")
             }
@@ -321,10 +321,10 @@ final class EncryptionManagerTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(CommentStore(root: tempRoot)).saveNote(sessionID: session.id, text: "private note"))
         let thisMac = isolatedDefaults()
         try EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: thisMac)
-            .enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+            .enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         let otherMac = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults())
         try otherMac.unlock(passphrase: "test-passphrase-1")
-        try otherMac.disable()
+        try otherMac.disableAndWait()
         return (thisMac, store.sessionDir(for: patient, session: session).appendingPathComponent("transcript.txt"))
     }
 
@@ -333,7 +333,7 @@ final class EncryptionManagerTests: XCTestCase {
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
         XCTAssertEqual(m.state, .disabled)
         XCTAssertFalse(m.isEnabled)
-        XCTAssertNoThrow(try m.enable(passphrase: "another-passphrase-1", iterations: fastIterations))
+        XCTAssertNoThrow(try m.enableAndWait(passphrase: "another-passphrase-1", iterations: fastIterations))
     }
 
     func testFolderWithAnySealedFileStaysLockedWithoutItsKeystore() throws {
@@ -373,7 +373,7 @@ final class EncryptionManagerTests: XCTestCase {
     func testCorruptKeystoreSurfacesMalformed() throws {
         let defaults = isolatedDefaults()
         let first = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
-        try first.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try first.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         try Data("{ not json".utf8).write(to: tempRoot.appendingPathComponent(Keystore.fileName))
 
         let relaunched = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: defaults)
@@ -385,22 +385,22 @@ final class EncryptionManagerTests: XCTestCase {
 
     func testEnableRejectsWeakPassphrase() {
         let m = manager(root: tempRoot)
-        XCTAssertThrowsError(try m.enable(passphrase: "pw", iterations: fastIterations)) {
+        XCTAssertThrowsError(try m.enableAndWait(passphrase: "pw", iterations: fastIterations)) {
             XCTAssertEqual($0 as? EncryptionManager.ManagerError, .passphraseTooShort)
         }
-        XCTAssertThrowsError(try m.enable(passphrase: "elevenchars", iterations: fastIterations)) {
+        XCTAssertThrowsError(try m.enableAndWait(passphrase: "elevenchars", iterations: fastIterations)) {
             XCTAssertEqual($0 as? EncryptionManager.ManagerError, .passphraseTooShort)
         }
         XCTAssertFalse(Keystore.exists(at: tempRoot), "a rejected passphrase leaves no keystore")
         XCTAssertEqual(m.state, .disabled)
-        XCTAssertNoThrow(try m.enable(passphrase: "twelve chars", iterations: fastIterations))
+        XCTAssertNoThrow(try m.enableAndWait(passphrase: "twelve chars", iterations: fastIterations))
     }
 
     func testWrongPassphrasesBackOffThroughTheManager() throws {
         var now = Date(timeIntervalSince1970: 1_000)
         let throttle = UnlockThrottle(freeAttempts: 1, baseDelay: 10, maxDelay: 100, now: { now })
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults(), throttle: throttle)
-        try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         m.lock()
 
         XCTAssertThrowsError(try m.unlock(passphrase: "wrong one"))   // free
@@ -422,7 +422,7 @@ final class EncryptionManagerTests: XCTestCase {
         let throttle = UnlockThrottle(freeAttempts: 1, baseDelay: 10, maxDelay: 100, now: { now })
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults(), throttle: throttle)
         let key = RecoveryKey.generate()
-        try m.enable(passphrase: "test-passphrase-1", recoveryKey: key, iterations: fastIterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", recoveryKey: key, iterations: fastIterations)
         m.lock()
 
         let typo = RecoveryKeyTestSupport.badChecksumVariant(of: key)
@@ -450,7 +450,7 @@ final class EncryptionManagerTests: XCTestCase {
     func testRecoveryKeyUnlockReportsMissingKeystore() throws {
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults())
         let key = RecoveryKey.generate()
-        try m.enable(passphrase: "test-passphrase-1", recoveryKey: key, iterations: fastIterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", recoveryKey: key, iterations: fastIterations)
         m.lock()
         try FileManager.default.removeItem(at: tempRoot.appendingPathComponent(Keystore.fileName))
         XCTAssertThrowsError(try m.unlock(recoveryKey: key)) {
@@ -466,7 +466,7 @@ final class EncryptionManagerTests: XCTestCase {
 
     func testRememberOnDeviceFailureIsSurfaced() throws {
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, deviceKeys: FailingDeviceKeys(), defaults: isolatedDefaults())
-        try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         XCTAssertNil(m.rememberError)
         XCTAssertThrowsError(try m.rememberOnDevice())
         XCTAssertTrue(try XCTUnwrap(m.rememberError).contains("-25293"))
@@ -477,7 +477,7 @@ final class EncryptionManagerTests: XCTestCase {
     func testChangePassphraseSwitchesPassphraseAndKeepsRecoveryKey() throws {
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults())
         let key = RecoveryKey.generate()
-        try m.enable(passphrase: "old-passphrase-1", recoveryKey: key, iterations: fastIterations)
+        try m.enableAndWait(passphrase: "old-passphrase-1", recoveryKey: key, iterations: fastIterations)
         let sealed = try m.protector.seal(Data("note".utf8))
 
         try m.changePassphrase(current: "old-passphrase-1", new: "new-passphrase-2", iterations: fastIterations)
@@ -497,7 +497,7 @@ final class EncryptionManagerTests: XCTestCase {
         var now = Date(timeIntervalSince1970: 1_000)
         let throttle = UnlockThrottle(freeAttempts: 1, baseDelay: 10, maxDelay: 100, now: { now })
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults(), throttle: throttle)
-        try m.enable(passphrase: "old-passphrase-1", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "old-passphrase-1", iterations: fastIterations)
 
         XCTAssertThrowsError(try m.changePassphrase(current: "wrong one", new: "new-passphrase-2", iterations: fastIterations)) {
             XCTAssertEqual($0 as? Keystore.KeystoreError, .wrongPassphrase)
@@ -514,7 +514,7 @@ final class EncryptionManagerTests: XCTestCase {
 
     func testChangePassphraseNotifiesOnlyOnSuccess() throws {
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults())
-        try m.enable(passphrase: "old-passphrase-1", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "old-passphrase-1", iterations: fastIterations)
         var changes = 0
         m.onPassphraseChanged = { changes += 1 }
 
@@ -530,7 +530,7 @@ final class EncryptionManagerTests: XCTestCase {
 
     func testChangePassphraseRefusesShortNewPassphrase() throws {
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults())
-        try m.enable(passphrase: "old-passphrase-1", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "old-passphrase-1", iterations: fastIterations)
         let before = Keystore.load(from: tempRoot)
         XCTAssertThrowsError(try m.changePassphrase(current: "old-passphrase-1", new: "short", iterations: fastIterations)) {
             XCTAssertEqual($0 as? EncryptionManager.ManagerError, .passphraseTooShort)
@@ -543,7 +543,7 @@ final class EncryptionManagerTests: XCTestCase {
         struct Interrupted: Error {}
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults())
         let key = RecoveryKey.generate()
-        try m.enable(passphrase: "old-passphrase-1", recoveryKey: key, iterations: fastIterations)
+        try m.enableAndWait(passphrase: "old-passphrase-1", recoveryKey: key, iterations: fastIterations)
         let before = Keystore.load(from: tempRoot)
 
         XCTAssertThrowsError(try m.changePassphrase(
@@ -564,7 +564,7 @@ final class EncryptionManagerTests: XCTestCase {
 
     func testChangePassphraseRequiresUnlockedFolder() throws {
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults())
-        try m.enable(passphrase: "old-passphrase-1", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "old-passphrase-1", iterations: fastIterations)
         m.lock()
         XCTAssertThrowsError(try m.changePassphrase(current: "old-passphrase-1", new: "new-passphrase-2", iterations: fastIterations)) {
             XCTAssertEqual($0 as? EncryptionManager.ManagerError, .locked)
@@ -574,7 +574,7 @@ final class EncryptionManagerTests: XCTestCase {
     /// The key file may hold what this version doesn't know, so it isn't written again.
     func testAFolderFromANewerVersionKeepsItsKeyFile() throws {
         let m = EncryptionManager(dataRootProvider: { [tempRoot] in tempRoot }, defaults: isolatedDefaults())
-        try m.enable(passphrase: "old-passphrase-1", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "old-passphrase-1", iterations: fastIterations)
         let keyFile = tempRoot.appendingPathComponent(Keystore.fileName)
         let before = try Data(contentsOf: keyFile)
         let stamp = tempRoot.appendingPathComponent(DataSchema.metadataFileName)

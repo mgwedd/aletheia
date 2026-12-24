@@ -196,16 +196,16 @@ extension Given {
 
     /// Turns encryption on and lets this Mac remember the key, so unlocking the
     /// app opens the folder as it does for a user who kept that setting.
-    func encryptedFolderRememberedOnThisMac() throws {
-        try app.encryption.enable(passphrase: "correct horse battery staple", iterations: 100_000)
+    func encryptedFolderRememberedOnThisMac() async throws {
+        try await app.encryption.enable(passphrase: "correct horse battery staple", iterations: 100_000)
         try app.encryption.rememberOnDevice()
     }
 
     func appLockSavedAsOff() { app.settings.appLockEnabled = false }
 
     /// Encryption on, with the key not kept on this Mac.
-    func encryptedFolderNotRememberedOnThisMac() throws {
-        try app.encryption.enable(passphrase: "correct horse battery staple", iterations: 100_000)
+    func encryptedFolderNotRememberedOnThisMac() async throws {
+        try await app.encryption.enable(passphrase: "correct horse battery staple", iterations: 100_000)
     }
 
     func autoLockAfter(minutes: Int) { app.settings.idleAutoLockMinutes = minutes }

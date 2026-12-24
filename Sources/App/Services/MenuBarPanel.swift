@@ -22,6 +22,7 @@ enum MenuBarPanel {
         static let resume = "Resume"
         static let stopAndSave = "Stop and save"
         static let noPatients = "Add a patient in the main window first."
+        static let converting = "Your data folder is being encrypted or decrypted. You can record once that has finished."
     }
 
     enum State: Equatable {

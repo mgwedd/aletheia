@@ -11,6 +11,8 @@ enum LockCoverPolicy {
         case passphrase
         /// The folder was encrypted but its keystore is gone.
         case keystoreMissing
+        /// The folder is being encrypted or decrypted.
+        case converting
     }
 
     /// Which covers apply, highest-priority (topmost) first. The app lock wins;
@@ -25,6 +27,7 @@ enum LockCoverPolicy {
         if appLocked { covers.append(.appLock) }
         if hasDataFolder && encryption == .lockedNeedsPassphrase { covers.append(.passphrase) }
         if hasDataFolder && encryption == .keystoreMissing { covers.append(.keystoreMissing) }
+        if hasDataFolder && encryption == .converting { covers.append(.converting) }
         return covers
     }
 

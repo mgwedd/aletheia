@@ -273,7 +273,7 @@ final class BackupRestoreTests: XCTestCase {
         settings.dataRootURL = dataRoot
         let encryption = EncryptionManager(dataRootProvider: { settings.dataRootURL }, deviceKeys: MemoryDeviceKeys(), defaults: defaults)
         let model = AppModel(settings: settings, encryption: encryption, spotlightIndexer: NoopSpotlight())
-        _ = try encryption.enable(passphrase: passphrase, iterations: 100_000)
+        _ = try await encryption.enable(passphrase: passphrase, iterations: 100_000)
 
         let out = try dir("out")
         let made = await model.backUpNow(to: out)

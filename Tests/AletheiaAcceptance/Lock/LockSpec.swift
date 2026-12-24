@@ -77,7 +77,7 @@ final class LockSpec: AcceptanceCase {
     }
 
     func test_LOCK_06() async throws {
-        try given.encryptedFolderRememberedOnThisMac()
+        try await given.encryptedFolderRememberedOnThisMac()
         let mac = launch()
         try await when.unlock(mac)
         given.aRecordingIsRunning(mac)
@@ -105,7 +105,7 @@ final class LockSpec: AcceptanceCase {
     }
 
     func test_LOCK_09() async throws {
-        try given.encryptedFolderRememberedOnThisMac()
+        try await given.encryptedFolderRememberedOnThisMac()
         given.appLockSavedAsOff()
 
         let mac = launch()
@@ -123,7 +123,7 @@ final class LockSpec: AcceptanceCase {
     }
 
     func test_LOCK_11() async throws {
-        try given.encryptedFolderNotRememberedOnThisMac()
+        try await given.encryptedFolderNotRememberedOnThisMac()
         let mac = launch()
         try await when.unlock(mac)
 
@@ -141,7 +141,7 @@ final class LockSpec: AcceptanceCase {
 
     func test_LOCK_12() async throws {
         try await given.patient(named: "Jane Doe")
-        try given.encryptedFolderRememberedOnThisMac()
+        try await given.encryptedFolderRememberedOnThisMac()
         given.appRelaunched()
 
         let mac = launch()
@@ -164,7 +164,7 @@ final class LockSpec: AcceptanceCase {
         try await given.patient(named: "Adam Lee")
         let jane = try await given.patient(named: "Jane Doe")
         let session = try when.clickNewSession(for: jane)
-        try given.encryptedFolderRememberedOnThisMac()
+        try await given.encryptedFolderRememberedOnThisMac()
         let mac = launch()
         try await when.unlock(mac)
         let window = when.openInTheMainWindow(session, of: jane)

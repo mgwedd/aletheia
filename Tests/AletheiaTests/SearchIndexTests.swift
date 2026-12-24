@@ -156,7 +156,7 @@ final class SearchIndexTests: XCTestCase {
         let dataRoot = root.appendingPathComponent("data")
         try FileManager.default.createDirectory(at: dataRoot, withIntermediateDirectories: true)
         let manager = EncryptionManager(dataRootProvider: { dataRoot })
-        try manager.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+        try manager.enableAndWait(passphrase: "test-passphrase-1", iterations: 100_000)
         let store = Store(root: dataRoot, protector: manager.protector, searchIndex: index)
         let patient = try store.createPatient(name: "Test Person")
         let session = try store.createSession(for: patient)
@@ -248,7 +248,7 @@ final class SearchIndexTests: XCTestCase {
         try FileManager.default.createDirectory(at: dataRoot, withIntermediateDirectories: true)
         let keys = FakeKeys()
         let manager = EncryptionManager(dataRootProvider: { dataRoot }, deviceKeys: keys)
-        try manager.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+        try manager.enableAndWait(passphrase: "test-passphrase-1", iterations: 100_000)
         populate()
         XCTAssertTrue(FileManager.default.fileExists(atPath: indexFile.path))
 
@@ -275,13 +275,13 @@ final class SearchIndexTests: XCTestCase {
         let dataRoot = root.appendingPathComponent("data")
         try FileManager.default.createDirectory(at: dataRoot, withIntermediateDirectories: true)
         let manager = EncryptionManager(dataRootProvider: { dataRoot }, deviceKeys: FakeKeys())
-        try manager.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+        try manager.enableAndWait(passphrase: "test-passphrase-1", iterations: 100_000)
         populate()
         SessionSearch.closeIndex()   // the app lock
         XCTAssertTrue(FileManager.default.fileExists(atPath: indexFile.path), "the app lock alone doesn't delete")
         SessionSearch.openIndex()
         XCTAssertEqual(index.counts().docs, 1)
-        try manager.disable()
+        try manager.disableAndWait()
         XCTAssertEqual(index.counts().docs, 0, "deleted, then rebuilt empty")
     }
 
@@ -581,7 +581,7 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: dataIndexFile.path), "built while plaintext")
 
         let manager = EncryptionManager(dataRootProvider: { dataRoot }, defaults: UserDefaults(suiteName: "SearchIndexTests-\(UUID().uuidString)")!)
-        try manager.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+        try manager.enableAndWait(passphrase: "test-passphrase-1", iterations: 100_000)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: dataIndexFile.path))
         XCTAssertEqual(dataIndex.counts().docs, 0)

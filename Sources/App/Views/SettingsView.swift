@@ -40,7 +40,6 @@ struct SettingsView: View {
     @State private var showConsentGuide = false
     @State private var showConsentPolicyPatients = false
     @State private var confirmDisableEncryption = false
-    @State private var isDisablingEncryption = false
     @State private var rememberOnDevice = false
     /// A folder chosen for Export All Records that needs a warning before writing.
     @State private var riskyExportFolder: RiskyExportFolder?
@@ -149,7 +148,7 @@ struct SettingsView: View {
             Button("Turn Off and Decrypt", role: .destructive) { requireAuth(.disableEncryption) { disableEncryption() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your notes, transcripts, summaries, chat, records and recordings will be decrypted back to plain files on disk. FileVault, if on, still protects them.")
+            Text("Your notes, transcripts, summaries, chat, records and recordings will be decrypted back to plain files on disk. FileVault, if on, still protects them. With many recordings this takes a while, and you can't use Aletheia until it has finished.")
         }
         .liveStatusRefresh { authoritative in await runHealthChecks(authoritative: authoritative) }
         .onAppear {
@@ -882,6 +881,8 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
             }
             .themeBanner(.info)
+        case .converting:
+            EmptyView()   // `EncryptionConversionView` covers Settings
         }
         SettingsCard(spacing: 10) {
             Text("AES-256-GCM, passphrase-protected")
@@ -961,17 +962,15 @@ struct SettingsView: View {
                 .padding(.top, 4)
             }
         case .unlocked:
-            HStack(spacing: 8) {
-                if isDisablingEncryption {
-                    ProgressView().controlSize(.small)
-                    SettingsCaption("Decrypting…")
-                } else {
-                    Button("Turn Off Encryption…", role: .destructive) { confirmDisableEncryption = true }
-                        .buttonStyle(.themed)
+            VStack(alignment: .leading, spacing: 8) {
+                Button("Turn Off Encryption…", role: .destructive) { confirmDisableEncryption = true }
+                    .buttonStyle(.themed)
+                if let failure = encryption.turnOffError {
+                    SettingsCaption(failure)
                 }
             }
             .padding(.top, 4)
-        case .lockedNeedsPassphrase, .keystoreMissing:
+        case .lockedNeedsPassphrase, .keystoreMissing, .converting:
             EmptyView()
         }
     }
@@ -1134,14 +1133,14 @@ struct SettingsView: View {
     }
 
     private func disableEncryption() {
-        isDisablingEncryption = true
         Task { @MainActor in
             do {
-                try encryption.disable()
+                try await encryption.disable()
+            } catch is CancellationError {
+                // Aletheia is quitting; the next unlock puts the folder right.
             } catch {
                 errorMessage = error.localizedDescription
             }
-            isDisablingEncryption = false
         }
     }
 

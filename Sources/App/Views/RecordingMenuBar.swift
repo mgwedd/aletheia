@@ -216,7 +216,7 @@ struct RecordingMenuBar: View {
         }
         .accessibilityElement(children: .combine)
         if appModel.patients.isEmpty {
-            Text(MenuBarPanel.Strings.noPatients)
+            Text(appModel.encryption.isConverting ? MenuBarPanel.Strings.converting : MenuBarPanel.Strings.noPatients)
                 .font(Theme.Typography.body)
                 .foregroundStyle(Theme.muted.color)
                 .fixedSize(horizontal: false, vertical: true)

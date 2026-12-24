@@ -199,7 +199,7 @@ final class RecoveryKeyTests: XCTestCase {
         let manager = EncryptionManager(dataRootProvider: { self.tempRoot })
         let recoveryKey = RecoveryKey.generate()
 
-        try manager.enable(passphrase: "master-passphrase", recoveryKey: recoveryKey, iterations: fastIterations)
+        try manager.enableAndWait(passphrase: "master-passphrase", recoveryKey: recoveryKey, iterations: fastIterations)
         XCTAssertEqual(manager.state, .unlocked)
         XCTAssertTrue(manager.hasRecoveryKey)
 
@@ -232,7 +232,7 @@ final class RecoveryKeyTests: XCTestCase {
     /// slot; creating a recovery key adds one without touching the passphrase.
     func testCreatingRecoveryKeyForFolderWithoutOne() throws {
         let manager = EncryptionManager(dataRootProvider: { self.tempRoot })
-        try manager.enable(passphrase: "legacy-passphrase", iterations: fastIterations)
+        try manager.enableAndWait(passphrase: "legacy-passphrase", iterations: fastIterations)
         XCTAssertFalse(manager.hasRecoveryKey)
 
         let key = try manager.replaceRecoveryKey(iterations: fastIterations)

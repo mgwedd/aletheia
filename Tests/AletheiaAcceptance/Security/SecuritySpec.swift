@@ -12,7 +12,7 @@ final class SecuritySpec: AcceptanceCase {
         then(before).marksTheAuditLogOK()
 
         given.appLockIsOn()
-        try given.encryptionOn()
+        try await given.encryptionOn()
         let secured = when.openSecurityPane()
         then(secured).marksAppLockOK()
         then(secured).readsWellProtected()
