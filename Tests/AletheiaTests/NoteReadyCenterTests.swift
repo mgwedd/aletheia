@@ -120,7 +120,7 @@ final class NoteReadyCenterTests: XCTestCase {
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: other) }
         try await openApp { appModel, settings, encryption, center, _ in
-            _ = try encryption.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+            _ = try await encryption.enable(passphrase: "test-passphrase-1", iterations: 100_000)
             encryption.lock()
             try await self.settle()
             XCTAssertNotNil(center.notice, "a locked folder lists nobody")
