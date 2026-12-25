@@ -435,11 +435,13 @@ final class LongSessionNoteTests: XCTestCase {
             "Sam denied wanting to hurt himself.", "She had thought about how she would kill herself.",
             "He denied any plan to take his own life.", "They said they wanted to die.", "She doesn\u{2019}t want to live.",
             "Jane said she cut herself in March.", "He wished he was dead.", "She took all her pills last year.",
-            "Client reported that he hit her.", "Client denies SI.",
+            "Client reported that he hit her.", "Client denies SI.", "She described not wanting to be here anymore.",
+            "She hoped she wouldn\u{2019}t wake up.", "He thought about taking all his pills.", "He planned to kill his neighbor.",
+            "Her ex had beaten her up.", "She starved herself last month.", "Her partner hit her when he drank.",
         ] { XCTAssertNotNil(matcher.firstMatch(in: sentence), sentence) }
         for sentence in [
             "He talked about himself and his work.", "She wants to live closer to her sister.", "They plan to walk more in the evening.",
-            "He took his medication as prescribed.", "Her hopes for the year were discussed.",
+            "He took his medication as prescribed.", "She is not taking her pills with food.", "He beat his best time.", "Her hopes for the year were discussed.",
         ] { XCTAssertNil(matcher.firstMatch(in: sentence), sentence) }
     }
 

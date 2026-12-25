@@ -144,6 +144,17 @@ final class LocalToolLoopTests: XCTestCase {
         XCTAssertTrue(short.text.contains("topic 1 ") && short.text.contains("on day 1"), short.text)
         XCTAssertLessThanOrEqual(DigestShortening.fit(digest, to: 20).text.count, 20)
 
+        // Risk that isn't named as such, and the word that denies it, in the digest's own order.
+        let denied = (["- She denied:", "- wanting to die", "**Themes:**"] + topics).joined(separator: "\n")
+        XCTAssertTrue(DigestShortening.fit(denied, to: 100).text.hasPrefix("- She denied:\n- wanting to die\n**Themes:**\n"))
+        let late = (topics + ["- Said she wanted to kill herself in May [40:00–49:00]", "- Sleep diary"]).joined(separator: "\n")
+        XCTAssertTrue(DigestShortening.fit(late, to: 200).text.contains("…\n- Said she wanted to kill herself in May"))
+        // Written as one paragraph: the part around the risk is kept, and marked at both ends.
+        let paragraph = String(repeating: "They spoke about work. ", count: 20) + "She denied SI. " + String(repeating: "Then the garden. ", count: 20)
+        let part = DigestShortening.fit(paragraph, to: 150)
+        XCTAssertLessThanOrEqual(part.text.count, 150)
+        XCTAssertTrue(part.text.hasPrefix("…") && part.text.contains("She denied SI."), part.text)
+
         // A long-session note or answer shortens the same way.
         let shortened = LongSessionNote.fit(digest, to: 300)
         XCTAssertTrue(shortened.shortened)

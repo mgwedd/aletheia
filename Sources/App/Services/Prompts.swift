@@ -384,11 +384,12 @@ enum Prompts {
     /// The same for a question about the session (`LongSessionChat`).
     static let longSessionChatPreface = """
     This session is too long to include in full. Below is a digest of the whole \
-    session, then passages from the original transcript, in order: lines with \
-    explicit risk wording, as many as fit, and lines that match the question (or, \
-    if none do, the start of the session); […] marks skipped lines. Use the digest \
-    for the overall picture. Take quotes, risk statements and denials only from \
-    the passages. Do not add detail that neither contains.
+    session, then passages from the original transcript, in order: lines with a \
+    phrase on the app's risk list (it can miss other wordings), as many as fit, and \
+    lines that match the question (or, if none do, the start of the session); […] \
+    marks skipped lines. Use the digest for the overall picture. Take quotes, risk \
+    statements and denials only from the passages. Do not add detail that neither \
+    contains.
     """
 
     /// The session's material in its tags: the whole transcript, or `preface`
