@@ -66,7 +66,8 @@ final class ExportRendererTests: XCTestCase {
         for document in documents {
             XCTAssertNotEqual(try document(morning), try document(afternoon))
             let time = DateFormatter.localizedString(from: afternoon, dateStyle: .none, timeStyle: .short)
-            XCTAssertTrue(try document(afternoon).contains(time), try document(afternoon))
+            let written = try document(afternoon)
+            XCTAssertTrue(written.contains(time), written)
         }
         XCTAssertEqual(ExportDate.day(morning), "2026-09-16")
     }
