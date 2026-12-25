@@ -27,7 +27,7 @@ enum AIEngineRecovery {
     ) async throws {
         switch problem.action {
         case .downloadBuiltInModel: try await actions.downloadBuiltInModel(onProgress)
-        case .retry: break
+        case .chooseModel, .retry: break
         }
     }
 }
@@ -75,6 +75,7 @@ final class AIEngineRecoveryController: ObservableObject {
     static func startingStatus(for problem: AIEngineProblem) -> String {
         switch problem.action {
         case .downloadBuiltInModel: return "Downloading the AI model…"
+        case .chooseModel: return ""
         case .retry: return "Trying again…"
         }
     }
@@ -112,6 +113,13 @@ private func copyDetails(_ incident: AIEngineIncident, integrations: Integration
     PHIPasteboard.writeString(text)
 }
 
+/// Opens Settings › AI and models, where another model can be chosen.
+@MainActor
+private func chooseAnotherModel(_ openSettings: OpenSettingsAction) {
+    AppNavigator.shared.requestSettings(.pane(.ai))
+    openSettings()
+}
+
 private struct AIEngineAlert: ViewModifier {
     @Binding var incident: AIEngineIncident?
     let retry: () -> Void
@@ -119,6 +127,10 @@ private struct AIEngineAlert: ViewModifier {
 
     @EnvironmentObject private var integrations: Integrations
     @StateObject private var controller = AIEngineRecoveryController()
+    @Environment(\.openSettings) private var openSettings
+
+    /// The incident as it reads for the selected model.
+    private var shown: AIEngineIncident? { incident?.forModel(integrations.llamaModel) }
 
     /// The problem's message, with the model's license when the fix downloads it.
     private func alertMessage(for incident: AIEngineIncident?) -> String {
@@ -129,14 +141,14 @@ private struct AIEngineAlert: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert(incident?.problem.title ?? "", isPresented: Binding(get: { incident != nil }, set: { if !$0 { incident = nil } })) {
-                if let current = incident {
+            .alert(shown?.problem.title ?? "", isPresented: Binding(get: { incident != nil }, set: { if !$0 { incident = nil } })) {
+                if let current = shown {
                     Button(current.problem.actionTitle) { run(current.problem) }
                     Button("Copy Details") { copyDetails(current, integrations: integrations) }
                     Button("Cancel", role: .cancel) { discard() }
                 }
             } message: {
-                Text(alertMessage(for: incident))
+                Text(alertMessage(for: shown))
             }
             .alert("Couldn't fix the AI engine", isPresented: Binding(get: { controller.failure != nil }, set: { if !$0 { controller.failure = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -157,6 +169,11 @@ private struct AIEngineAlert: ViewModifier {
     }
 
     private func run(_ problem: AIEngineProblem) {
+        if problem.action == .chooseModel {
+            discard()
+            chooseAnotherModel(openSettings)
+            return
+        }
         Task {
             let fixed = await controller.run(problem) { problem, onProgress in
                 try await AIEngineRecovery.perform(problem, actions: .live(integrations: integrations), onProgress: onProgress)
@@ -192,6 +209,7 @@ extension View {
 struct AIEngineBanner: View {
     @EnvironmentObject private var integrations: Integrations
     @StateObject private var controller = AIEngineRecoveryController()
+    @Environment(\.openSettings) private var openSettings
     @State private var problem: AIEngineProblem?
 
     var body: some View {
@@ -275,6 +293,7 @@ struct AIEngineBanner: View {
     }
 
     private func fix(_ current: AIEngineProblem) {
+        if current.action == .chooseModel { return chooseAnotherModel(openSettings) }
         Task {
             _ = await controller.run(current) { problem, onProgress in
                 try await AIEngineRecovery.perform(problem, actions: .live(integrations: integrations), onProgress: onProgress)
@@ -293,6 +312,6 @@ enum AIEngineHealth {
         return AIEngineProbe(
             isBuiltInBackend: integrations.effectiveAssistantBackend == .localLlama,
             builtInModelPresent: { FileManager.default.fileExists(atPath: modelURL.path) }
-        ).problem()
+        ).problem()?.forModel(integrations.llamaModel)
     }
 }

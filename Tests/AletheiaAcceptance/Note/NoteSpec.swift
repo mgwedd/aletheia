@@ -310,6 +310,24 @@ final class NoteSpec: AcceptanceCase {
         try await notes.generate(.concise, at: .normal)
 
         then(notes.pane).keepsWholeSentences(upTo: 150, andTheRiskSentence: Copy.riskSentence)
+        then(notes.pane).saysItWasShortened()
+    }
+
+    func test_NOTE_38() async throws {
+        let desk = given.assistantDesk()
+        let session = try desk.session(of: try await given.patient(named: "Jane Doe"), saying: [.you("Hello."), .client("Hi.")])
+        desk.model.runsOutOfRoom(whenAsked: Copy.soapRequest, after: "## Subjective\nThe client said the week was")
+        let notes = desk.notesTab(of: session)
+        notes.pick(.soap)
+
+        try await notes.generate(.detailed, at: .normal)
+
+        then(notes.pane).keepsTheTextWrittenSoFar("The client said the week was")
+        then(notes.pane).saysItIsCutOff()
+
+        let reopened = desk.notesTab(of: session)
+        reopened.pick(.soap)
+        then(reopened.pane).saysItIsCutOff()
     }
 
     func test_NOTE_21() async throws {
@@ -374,5 +392,104 @@ final class NoteSpec: AcceptanceCase {
         then(result).hasNoSummary()
         then(result).isNotWaitingToBeWritten()
         then(result).announcedNoSummary()
+    }
+
+    func test_NOTE_43() async throws {
+        let summaries = try await given.autoSummaries()
+        summaries.summarizeAfterRecording(true)
+        summaries.theModelGoesMissing()
+        let session = try await summaries.recordAndTranscribe()
+        try await summaries.waitUntilATryHasFailed()
+
+        let reopened = try await summaries.quitAndReopen()
+        try await reopened.waitForTheSummary(of: session)
+        let written = try reopened.result(for: session)
+        then(written).hasAnUnsignedAIDraft()
+        then(written).announcedTheSummaryWithoutTheName("Jane Doe")
+
+        reopened.theModelGoesMissing()
+        let another = try await reopened.recordAndTranscribe()
+        try await reopened.waitUntilTheSummaryIsGivenUp()
+        let unwritten = try reopened.result(for: another)
+        then(unwritten).saysTheSummaryWasNotWrittenWithoutTheName("Jane Doe")
+        then(unwritten).isNotWaitingToBeWritten()
+    }
+
+    func test_NOTE_31() async throws {
+        let desk = given.assistantDesk()
+        let session = try desk.session(of: try await given.patient(named: "Jane Doe"), saying: [.you("Hello."), .client("Hi.")])
+        let notes = desk.notesTab(of: session)
+        notes.pick(.soap)
+        notes.edit(to: "Subjective: Saved words.")
+        then(notes).switchesWithoutAsking()
+
+        notes.typeInEditor("Subjective: Words not saved yet.")
+        then(notes).asksBeforeSwitching(Copy.saveNoteEdits)
+
+        notes.leaveWithoutBeingAsked()
+        let reopened = desk.notesTab(of: session)
+        then(reopened).hasInTheEditor("Subjective: Words not saved yet.")
+        then(reopened).asksBeforeSwitching(Copy.saveNoteEdits)
+
+        reopened.pick(.dap)
+        then(reopened).isNotBeingEdited()
+        reopened.pick(.soap)
+        then(reopened).hasInTheEditor("Subjective: Words not saved yet.")
+        then(reopened).hasSaved("Subjective: Saved words.", as: .soap)
+    }
+
+    func test_NOTE_32() async throws {
+        let desk = given.assistantDesk()
+        let session = try desk.session(of: try await given.patient(named: "Jane Doe"), saying: [.you("Hello."), .client("Hi.")])
+        let notes = desk.notesTab(of: session)
+        notes.pick(.soap)
+        notes.edit(to: "Subjective: The client's week was hard.")
+
+        notes.clickSign(transcriptHasUnsavedEdits: true)
+        then(notes).asksAboutTheTranscriptBeforeSigning()
+
+        let settled = desk.notesTab(of: session)
+        settled.clickSign(transcriptHasUnsavedEdits: false)
+        then(settled).asksToConfirmSigning()
+    }
+
+    func test_NOTE_33() async throws {
+        let desk = given.assistantDesk()
+        let session = try desk.session(of: try await given.patient(named: "Jane Doe"), saying: [.you("Hello."), .client("Hi.")])
+        try desk.replaceSavedNote(of: session, with: "Subjective: The client's week was hard.", format: .soap)
+        desk.model.answer(with: .writesThenWaits("Subjective: The client slept well."), once: true)
+        let notes = desk.notesTab(of: session)
+        notes.pick(.soap)
+        notes.generate()
+        try await notes.waitUntilWriting()
+        notes.closeTheSession()
+
+        let reopened = desk.notesTab(of: session)
+        then(reopened).showsTheNoteButNoEditOrSign("Subjective: The client's week was hard.")
+
+        desk.model.release()
+        try await reopened.waitUntilShowing("Subjective: The client slept well.")
+        try await reopened.waitUntilEditAndSignAreOffered()
+
+        try desk.replaceSavedNote(of: session, with: "Subjective: The client felt calm.", format: .soap)
+        reopened.sign()
+        then(reopened).refusedToSignAndShows("Subjective: The client felt calm.")
+
+        reopened.sign()
+        then(reopened).isSigned()
+    }
+
+    func test_NOTE_34() async throws {
+        let desk = given.assistantDesk()
+        let session = try desk.session(of: try await given.patient(named: "Jane Doe"), saying: [.you("Hello."), .client("Hi.")])
+        desk.model.breaksOff(whenAsked: Copy.soapRequest, after: "Subjective: The client said")
+        let notes = desk.notesTab(of: session)
+        notes.pick(.soap)
+        notes.generate()
+        notes.closeTheSession()
+
+        let notice = try await desk.waitForTheNoteReadyNotice()
+        then(notice).names(Copy.noteFailedTitle, for: "Jane Doe")
+        then(try await desk.waitForNotification(titled: Copy.summaryProblemTitle)).namesNoOne(called: "Jane Doe")
     }
 }

@@ -19,12 +19,12 @@ private final class RecordingInstaller: UpdateInstalling {
     @MainActor func install(_ release: ReleaseInfo) { installed.append(release.version) }
 }
 
-private func makeRelease(_ version: String) -> ReleaseInfo {
+private func makeRelease(_ version: String, minimumSystemVersion: String? = "14.0") -> ReleaseInfo {
     ReleaseInfo(
         version: version,
         downloadURL: URL(string: "https://example.com/Aletheia-\(version).dmg")!,
         releaseNotes: "Notes for \(version)",
-        minimumSystemVersion: "14.0",
+        minimumSystemVersion: minimumSystemVersion,
         publishedAt: nil
     )
 }
@@ -43,11 +43,15 @@ final class UpdateServiceTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
     }
 
-    private func makeService(checker: UpdateChecking, installer: UpdateInstalling = RecordingInstaller()) -> UpdateService {
+    private func makeService(
+        checker: UpdateChecking, installer: UpdateInstalling = RecordingInstaller(),
+        macOS: SemanticVersion = SemanticVersion(major: 14, minor: 6, patch: 1)
+    ) -> UpdateService {
         UpdateService(
             checker: checker,
             installer: installer,
             currentVersion: SemanticVersion(major: 1, minor: 0, patch: 0),
+            macOSVersion: macOS,
             defaults: defaults,
             minimumInterval: 1800
         )
@@ -79,6 +83,8 @@ final class UpdateServiceTests: XCTestCase {
 
         await service.checkForUpdates(force: true)
         XCTAssertNil(service.available, "a skipped version should stay suppressed")
+        XCTAssertEqual(service.manualCheckResult, .skipped(version: "1.2.0"), "it isn't up to date")
+        XCTAssertEqual(service.manualCheckResult?.statusText, "v1.2.0 is available. You skipped it.")
     }
 
     func testErrorsAreSwallowed() async {
@@ -118,6 +124,31 @@ final class UpdateServiceTests: XCTestCase {
 
         await service.checkForUpdates(force: true)
         XCTAssertNil(service.available)
+        XCTAssertEqual(service.manualCheckResult, .downloadStarted(version: "1.1.0"), "it isn't up to date")
+        XCTAssertEqual(service.manualCheckResult?.statusText, "v1.1.0 is available. You already started its download.")
+    }
+
+    /// Replacing the app with a copy this Mac can't open would lock the user out.
+    func testAReleaseThatNeedsANewerMacOSIsNotOffered() async {
+        let feed = FakeChecker(.success(makeRelease("1.1.0", minimumSystemVersion: "15.0")))
+        let old = makeService(checker: feed)
+        await old.checkForUpdates(force: true)
+        XCTAssertNil(old.available)
+        XCTAssertEqual(old.manualCheckResult, .needsNewerMacOS(version: "1.1.0", macOS: "15"))
+        XCTAssertEqual(old.manualCheckResult?.statusText, "v1.1.0 needs macOS 15 or newer")
+
+        let new = makeService(checker: feed, macOS: SemanticVersion(major: 15, minor: 0, patch: 0))
+        await new.checkForUpdates(force: true)
+        XCTAssertEqual(new.available?.version, "1.1.0")
+    }
+
+    /// A feed without a usable minimum behaves as before.
+    func testAMissingOrUnreadableMinimumMacOSStillOffersTheRelease() async {
+        for minimum in [nil, "", "Sequoia"] {
+            let service = makeService(checker: FakeChecker(.success(makeRelease("1.1.0", minimumSystemVersion: minimum))))
+            await service.checkForUpdates(force: true)
+            XCTAssertEqual(service.available?.version, "1.1.0", String(describing: minimum))
+        }
     }
 
     func testNewerVersionAfterADownloadIsStillOffered() async {

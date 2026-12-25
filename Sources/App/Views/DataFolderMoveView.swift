@@ -68,11 +68,17 @@ struct DataFolderMoveView: View {
     }
 
     private func move() {
+        if let refusal = settings.dataFolderChangeRefusal() {
+            errorMessage = refusal
+            return
+        }
         guard let source = settings.dataRootURL else { return }
         let target = self.destination
         let usesStandard = alternateDestination == nil
         holdsOriginalAccess = source.startAccessingSecurityScopedResource()
         isMoving = true
+        // Before the copy, so a chat still being answered is saved in it.
+        appModel.folderWillClose?()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 try DataFolderMove.copyAndRebind(source: source, destination: target) { _ in

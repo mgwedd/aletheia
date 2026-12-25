@@ -12,6 +12,8 @@ private final class CompactionBackend: Assistant, @unchecked Sendable {
     /// Whether that report says the run stopped at the reply limit.
     var reachedLimit = false
     var summary = "Compact notes of the conversation."
+    /// Thrown after the summary's text, as when the engine breaks off part-way.
+    var failure: Error?
 
     func isReachable() async -> Bool { true }
     func listModels() async throws -> [String] { ["m"] }
@@ -33,8 +35,13 @@ private final class CompactionBackend: Assistant, @unchecked Sendable {
         let summary = summary
         let outputTokens = outputTokens
         let reachedLimit = reachedLimit
+        let failure = failure
         return AsyncThrowingStream { continuation in
-            continuation.yield(summary)
+            if !summary.isEmpty { continuation.yield(summary) }
+            if let failure {
+                continuation.finish(throwing: failure)
+                return
+            }
             if let outputTokens {
                 var stats = AIRunStats(promptTokens: 400, promptNanos: 1_000_000, outputTokens: outputTokens, outputNanos: 1_000_000)
                 stats.reachedReplyLimit = reachedLimit
@@ -160,6 +167,35 @@ final class CompactionTests: XCTestCase {
             XCTFail("a summary cut off at a smaller limit should fail")
         } catch {
             XCTAssertEqual(error as? CompactionError, .cutOff)
+        }
+    }
+
+    /// A summary that breaks off must not stand in for the conversation.
+    func testSummaryThatBreaksOffPartWayIsDiscarded() async {
+        let backend = CompactionBackend()
+        backend.failure = LocalLLMEngineError.generationFailed("It broke off.")
+        let service = AssistantService(assistant: backend, model: "m")
+        do {
+            _ = try await run(service, history: [question, answer], focus: "")
+            XCTFail("a summary that broke off should fail")
+        } catch {
+            XCTAssertTrue(error is DiscardsPartialReply)
+            XCTAssertEqual(error as? CompactionError, .failed("It broke off."))
+            XCTAssertTrue(error.localizedDescription.contains("the conversation was kept as it was"))
+        }
+    }
+
+    /// A failure before any text keeps its own message (no model on this Mac, say).
+    func testAFailureBeforeAnyTextIsPassedOnAsItIs() async {
+        let backend = CompactionBackend()
+        backend.summary = ""
+        backend.failure = LocalLLMEngineError.modelNotDownloaded
+        let service = AssistantService(assistant: backend, model: "m")
+        do {
+            _ = try await run(service, history: [question, answer], focus: "")
+            XCTFail("expected the failure")
+        } catch {
+            XCTAssertEqual(error as? LocalLLMEngineError, .modelNotDownloaded)
         }
     }
 

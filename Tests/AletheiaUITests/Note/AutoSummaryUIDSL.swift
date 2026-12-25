@@ -46,7 +46,18 @@ extension Given {
     }
 }
 
+extension Given {
+    /// The AI's model file is not on this Mac, so every request to it fails.
+    func theModelIsMissing() { app.seed { $0.aiModelMissing = true } }
+}
+
 extension When {
+    /// Quits, and opens the app again with the AI's model file back.
+    func quitAndReopenWithTheModelBack() -> AutoSummaryOnScreen {
+        app.quitAndReopen { $0.aiModelMissing = nil }
+        return AutoSummaryOnScreen(driver: app)
+    }
+
     /// Imports a recording and waits for its transcript.
     func importARecordingAndLetItTranscribe() -> AutoSummaryOnScreen {
         importARecording()

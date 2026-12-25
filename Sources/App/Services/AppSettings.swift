@@ -158,6 +158,18 @@ final class AppSettings: ObservableObject {
         didSet { applyBackupExclusion() }
     }
     @Published private(set) var dataRootVerdict: DataFolderPolicy.Verdict = .ok
+    /// The saved data folder couldn't be opened at launch.
+    private var savedDataFolderMissing = false
+    /// A data folder was chosen but can't be reached: its disk isn't connected,
+    /// or the folder was moved. The choice stays saved until another folder is
+    /// chosen; `reconnectDataFolder` tries it again.
+    var dataFolderUnavailable: Bool { dataRootURL == nil && savedDataFolderMissing }
+    /// Why the data folder can't be changed right now, or nil. Set at launch
+    /// (see `DataFolderChange`).
+    var dataFolderChangeRefusal: () -> String? = { nil }
+    /// Called just before another folder is taken up, while this one can still be
+    /// written: choosing a folder gives up the sandbox's access to the one before.
+    var dataFolderWillChange: () -> Void = {}
     @Published var whisperModel: WhisperModel {
         didSet { defaults.set(whisperModel.rawValue, forKey: Keys.whisperModel) }
     }
@@ -505,8 +517,13 @@ final class AppSettings: ObservableObject {
     private convenience init() {
         #if DEBUG
         if FixtureMode.isActive {
+            // Stored, as a choice made in an earlier run would be, so it loads the same way.
+            if let model = FixtureMode.scenario?.llamaModel { FixtureMode.defaults.set(model, forKey: Keys.llamaModel) }
             // Grandfathered stands in for a license; the scenario decides.
             FixtureMode.defaults.set(FixtureMode.scenario?.licenseOn ?? false, forKey: Keys.licenseGrandfathered)
+            if FixtureMode.scenario?.dataFolderDisconnected == true {
+                FixtureMode.defaults.set(Data("a folder on another disk".utf8), forKey: Keys.dataRootBookmark)
+            }
             self.init(
                 defaults: FixtureMode.defaults, hardware: FixtureMode.hardware,
                 isDownloaded: FixtureMode.isDownloaded)
@@ -514,9 +531,7 @@ final class AppSettings: ObservableObject {
             return
         }
         #endif
-        self.init(defaults: Self.sharedDefaults) {
-            FileManager.default.fileExists(atPath: LlamaRuntime.modelURL(for: $0).path)
-        }
+        self.init(defaults: Self.sharedDefaults) { LlamaRuntime.isDownloaded($0) }
     }
 
     /// The store behind `shared`: the app's own preferences, or, while the app
@@ -563,7 +578,14 @@ final class AppSettings: ObservableObject {
         let storedModel = defaults.string(forKey: Keys.llamaModel)
         if let raw = storedModel, let model = LlamaModel(rawValue: raw),
            model.isSupported(on: hardware) {
-            llamaModel = model
+            // A chosen model that can no longer be downloaded and isn't here can't run.
+            if model.isWithdrawn, !isDownloaded(model) {
+                let replacement = LlamaModel.replacement(on: hardware, isDownloaded: isDownloaded)
+                llamaModel = replacement
+                defaults.set(replacement.rawValue, forKey: Keys.llamaModel)
+            } else {
+                llamaModel = model
+            }
         } else if storedModel == nil,
                   let kept = LlamaModel.previousDefault(on: hardware, isDownloaded: isDownloaded) {
             // Never chosen, so it followed the old default: keep the model
@@ -654,6 +676,8 @@ final class AppSettings: ObservableObject {
             dataRootURL = bookmarked
         } else if defaults.bool(forKey: Keys.usesStandardDataRoot) {
             dataRootURL = Self.standardDataRoot
+        } else {
+            savedDataFolderMissing = defaults.data(forKey: Keys.dataRootBookmark) != nil
         }
         if let root = dataRootURL {
             dataRootVerdict = DataFolderPolicy.verdict(for: root)
@@ -678,8 +702,10 @@ final class AppSettings: ObservableObject {
     /// Persists a security-scoped bookmark so the sandboxed app can keep
     /// reading/writing that folder on future launches without re-prompting.
     func setDataRoot(_ url: URL) throws {
+        if let refusal = dataFolderChangeRefusal() { throw DataFolderSelectionError.rejected(refusal) }
         let verdict = DataFolderPolicy.verdict(for: url)
         guard verdict == .ok else { throw DataFolderSelectionError.rejected(verdict.explanation) }
+        if url.standardizedFileURL.path != dataRootURL?.standardizedFileURL.path { dataFolderWillChange() }
         try SecurityScopedBookmark.save(url: url, key: Keys.dataRootBookmark, defaults: defaults)
         defaults.set(false, forKey: Keys.usesStandardDataRoot)
         dataRootURL = url
@@ -696,7 +722,19 @@ final class AppSettings: ObservableObject {
             .appendingPathComponent(DebugBuildIsolation.dataFolderName(), isDirectory: true)
     }
 
+    /// Opens the saved data folder again after it couldn't be reached at launch.
+    /// False, with the saved choice untouched, while it still can't.
+    func reconnectDataFolder(operations: SecurityScopedBookmark.Operations = .system) -> Bool {
+        guard dataFolderUnavailable,
+              let url = SecurityScopedBookmark.resolve(
+                key: Keys.dataRootBookmark, defaults: defaults, operations: operations) else { return false }
+        dataRootVerdict = DataFolderPolicy.verdict(for: url)
+        dataRootURL = url
+        return true
+    }
+
     func useStandardDataRoot() throws {
+        if let refusal = dataFolderChangeRefusal() { throw DataFolderSelectionError.rejected(refusal) }
         let root = Self.standardDataRoot
         let verdict = DataFolderPolicy.verdict(for: root)
         guard verdict == .ok else { throw DataFolderSelectionError.rejected(verdict.explanation) }
@@ -749,9 +787,5 @@ final class AppSettings: ObservableObject {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
     }
 
-    var whisperModelPath: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Aletheia", isDirectory: true)
-            .appendingPathComponent(whisperModel.fileName)
-    }
+    var whisperModelPath: URL { WhisperModelFile.url(for: whisperModel) }
 }

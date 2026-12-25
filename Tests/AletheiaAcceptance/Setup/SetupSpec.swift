@@ -130,6 +130,23 @@ final class SetupSpec: AcceptanceCase {
         then(when.openFirstRunGate()).sheetIsGone()
     }
 
+    func test_SETUP_16() async throws {
+        when.agreeToTerms()
+        when.finishSetup()
+        given.theDataFolderDiskIsNotConnected()
+        let choice = when.savedFolderChoice
+
+        then(when.openFirstRunGate()).sheetIsGone()
+        then(when.readUnreachableFolder()).saysTheFolderCannotBeReached()
+        then(when.tryTheDataFolderAgain(diskConnected: false)).keeps(choice)
+
+        let reopened = when.tryTheDataFolderAgain(diskConnected: true)
+
+        then(reopened).opened(app.root)
+        then(reopened).keeps(choice)
+        then(when.openFirstRunGate()).sheetIsGone()
+    }
+
     func test_SETUP_15() async throws {
         let intel = when.setUpFresh(onIntelMac: true, memoryGB: 8)
         then(intel).suggestsWritingTheSummaryAfterRecording()

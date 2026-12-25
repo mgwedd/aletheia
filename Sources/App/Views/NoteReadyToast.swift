@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 /// "SOAP note ready", in the main window's corner whichever screen is open, with
-/// a button that opens the note. Nothing shows until a note finishes.
+/// a button that opens the note; or "SOAP note didn't finish" for one that failed
+/// after its session was closed. Nothing shows until a note ends.
 struct NoteReadyToast: View {
     @ObservedObject var center: NoteReadyCenter
 
@@ -10,19 +11,24 @@ struct NoteReadyToast: View {
         Group {
             if let notice = center.notice {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(notice.title, systemImage: "checkmark.circle.fill")
+                    Label(notice.title, systemImage: notice.isReady ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .font(Theme.Typography.control)
-                        .foregroundStyle(Theme.ok.color)
+                        .foregroundStyle(notice.isReady ? Theme.ok.color : Theme.warn.color)
                         .accessibilityIdentifier("noteReady.title")
                     Text(notice.detail)
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.muted.color)
                         .lineLimit(1)
+                    if !notice.isReady {
+                        Text(NoteReadyCenter.problemMessage)
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(Theme.muted.color)
+                    }
                     HStack {
                         Spacer(minLength: 0)
                         Button(NoteReadyCenter.dismissButton) { center.dismiss() }
                             .buttonStyle(.themed)
-                        Button(NoteReadyCenter.openButton) { center.open() }
+                        Button(notice.isReady ? NoteReadyCenter.openButton : NoteReadyCenter.openSessionButton) { center.open() }
                             .buttonStyle(.themePrimary)
                             .accessibilityIdentifier("noteReady.open")
                     }

@@ -42,7 +42,7 @@ are not fully encrypted. A synced folder can still expose that information.
 
 - One random **DEK** encrypts supported content. The DEK is generated once per
   folder and is wrapped by the passphrase and recovery-key slots. If "Remember on this Mac"
-  is enabled, a copy is also stored in the device-only login Keychain.
+  is enabled, a copy is also stored in the login Keychain.
 - The DEK is wrapped in the **keystore** (`<dataRoot>/.aletheia-keystore.json`),
   which holds **several wrappings of the same DEK** (LUKS-keyslot style):
   - `.passphrase`: the user's primary passphrase.
@@ -85,7 +85,9 @@ Does **not** protect against:
   the passphrase to Unicode NFC so the same text always derives the same key, and
   slows repeated wrong unlock attempts (three free tries, then a delay that
   doubles up to 15 minutes; `UnlockThrottle`), but a short guessable passphrase
-  is still weak. Strength is on the user.
+  is still weak. The delay slows guessing in the running app; for a copied
+  keystore, PBKDF2 and the passphrase itself are the protection. Strength is on
+  the user.
 - **Live recording window** — audio is captured to a private (`0700`) `Staging/`
   folder in Application Support and sealed when the recording stops (see
   Rollout). A crash mid-session leaves that staged file unsealed until the next
@@ -122,17 +124,27 @@ keep identifying detail out of them if that matters.
 Settings → **Encryption** (turning it on is offered in developer builds only). Turning it on sets a passphrase (at least 12 characters), shows the 24-word
 recovery key once, and runs `DataMigrator` to seal the folder's existing PHI; turning it off decrypts
 everything back to plain files first and only then removes the keystore, so a
-failure never leaves data unreadable. If the keystore file goes missing, the
+failure never leaves data unreadable. Before converting anything it checks that
+every item opens, and before removing the keystore it looks through the folder for
+anything still sealed; it waits for a running recording or transcription. A disable
+that fails, or is cut short, leaves the folder encrypted: what had been decrypted is
+sealed again at once, or at the next unlock. Afterwards a database snapshot that
+opens without the key is added to `.backups/snapshots/`; the older ones stay sealed
+with the removed key. If the keystore file goes missing, the
 app keeps the folder locked and says so (an enabled marker file records that
-encryption was on) rather than treating the sealed files as a plain folder. The DEK is held in memory for the running
+encryption was on) rather than treating the sealed files as a plain folder; a
+folder in which nothing is sealed opens normally. The DEK is held in memory for the running
 session; a fresh launch of an encrypted folder prompts for the passphrase once
 (`FolderUnlockView`). Migration is safe to re-run — a keyed protector reads
 plaintext and sealed files alike, so a half-converted folder still works.
 
 **Remember on this Mac (optional).** From the unlock gate or Settings the user
-can store the DEK in the login keychain (`DeviceKeyStore`,
-`WhenUnlockedThisDeviceOnly`, never synced), so the folder auto-unlocks on
-launch instead of asking for the passphrase. Locking the encrypted folder drops
+can store the DEK in the login keychain (`DeviceKeyStore`, never synced to iCloud
+Keychain), so the folder auto-unlocks on
+launch instead of asking for the passphrase. Like everything in the login
+keychain it is protected by the login password, and it goes where that keychain
+goes, including a system backup or a migration to a new Mac. In Settings, turning
+this on asks for Touch ID or the Mac password first, as creating a new recovery key does. Locking the encrypted folder drops
 the in-memory key and revokes store and worker copies; refreshing the folder
 does not reload it. A successful app unlock can explicitly load the remembered
 key again. It's a convenience/security

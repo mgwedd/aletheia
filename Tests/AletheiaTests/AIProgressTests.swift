@@ -483,12 +483,14 @@ final class AIProgressTests: XCTestCase {
     private struct Broke: Error {}
 
     @MainActor
-    private func endOfRun(failingWith error: Error) async -> (finished: [String], errors: [Error]) {
+    private func endOfRun(
+        failingWith error: Error, keepsPartial: Bool = true
+    ) async -> (finished: [String], errors: [Error], endedEarly: Bool) {
         let runner = ChatStreamRunner()
         var finished: [String] = []
         var errors: [Error] = []
         runner.start(
-            queue: InferenceQueue(), kind: .note, label: "run",
+            queue: InferenceQueue(), kind: .note, label: "run", keepsPartialOnFailure: keepsPartial,
             makeStream: {
                 AsyncThrowingStream { continuation in
                     continuation.yield("half a sum")
@@ -500,7 +502,7 @@ final class AIProgressTests: XCTestCase {
             onFinish: { finished.append($0) }
         )
         for _ in 0..<400 where finished.isEmpty && errors.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
-        return (finished, errors)
+        return (finished, errors, runner.endedEarly)
     }
 
     /// A failure that discards what was written ends in the error, never as a
@@ -519,6 +521,67 @@ final class AIProgressTests: XCTestCase {
         let end = await endOfRun(failingWith: Broke())
         XCTAssertEqual(end.finished, ["half a sum"])
         XCTAssertTrue(end.errors.isEmpty)
+        XCTAssertTrue(end.endedEarly, "the kept text is known not to be the whole reply")
+    }
+
+    /// A run whose partial text must not stand in for a whole reply (a note).
+    @MainActor
+    func testARunThatKeepsNoPartialTextEndsInTheError() async {
+        let end = await endOfRun(failingWith: Broke(), keepsPartial: false)
+        XCTAssertEqual(end.finished, [])
+        XCTAssertEqual(end.errors.count, 1)
+        XCTAssertFalse(end.endedEarly)
+    }
+
+    /// Stop still keeps the text, whatever the run does on a failure.
+    @MainActor
+    func testStopKeepsTheTextOfARunThatKeepsNothingOnFailure() async {
+        let runner = ChatStreamRunner()
+        var finished: [String] = []
+        var shown = ""
+        runner.start(
+            queue: InferenceQueue(), kind: .note, label: "run", keepsPartialOnFailure: false,
+            makeStream: { AsyncThrowingStream { $0.yield("so far") } },
+            onReveal: { shown = $0 }, onError: { _ in XCTFail("Stop is not a failure") },
+            onFinish: { finished.append($0) })
+        for _ in 0..<400 where shown.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+        runner.stop()
+        for _ in 0..<400 where finished.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(finished, ["so far"])
+        XCTAssertFalse(runner.endedEarly)
+    }
+
+    /// An abandoned run, waiting or writing, reports nothing more to its caller
+    /// and leaves the queue to the next job.
+    @MainActor
+    func testAbandonedRunsReportNothing() async {
+        let queue = InferenceQueue()
+        let writing = ChatStreamRunner()
+        let waiting = ChatStreamRunner()
+        var shown = ""
+        var reports: [String] = []
+        writing.start(
+            queue: queue, kind: .sessionChat, label: "first",
+            makeStream: { AsyncThrowingStream { $0.yield("so far") } },
+            onReveal: { shown = $0 }, onError: { _ in reports.append("error") },
+            onFinish: { _ in reports.append("finish") }, onCancelledWhileQueued: { reports.append("cancelled") })
+        waiting.start(
+            queue: queue, kind: .sessionChat, label: "second",
+            makeStream: { AsyncThrowingStream { $0.finish() } },
+            onReveal: { _ in reports.append("reveal") }, onError: { _ in reports.append("error") },
+            onFinish: { _ in reports.append("finish") }, onCancelledWhileQueued: { reports.append("cancelled") })
+        for _ in 0..<400 where shown != "so far" { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(shown, "so far")
+
+        waiting.abandon()
+        writing.abandon()
+        for _ in 0..<400 where queue.running != nil { try? await Task.sleep(nanoseconds: 5_000_000) }
+
+        XCTAssertNil(queue.running)
+        XCTAssertTrue(queue.waiting.isEmpty)
+        XCTAssertFalse(writing.isStreaming || writing.isQueued || waiting.isStreaming || waiting.isQueued)
+        XCTAssertEqual(shown, "so far")
+        XCTAssertEqual(reports, [])
     }
 
     func testCompactionErrorDiscardsPartialText() {

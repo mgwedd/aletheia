@@ -24,6 +24,9 @@ enum LocalLLMEngineError: LocalizedError, Equatable {
     case generationFailed(String)
     /// Context allocation failed because the system is out of memory for the requested window.
     case outOfMemory
+    /// The downloaded model file is the right size but the runtime couldn't load
+    /// it: most likely too little free memory, less likely a damaged file.
+    case modelDidNotLoad
     /// The built-in model's weights aren't on this Mac yet: a setup step the
     /// AI-engine alert offers to fix with a Download button.
     case modelNotDownloaded
@@ -34,6 +37,8 @@ enum LocalLLMEngineError: LocalizedError, Equatable {
             return "The AI model isn't downloaded yet. Download it in Settings › AI and models."
         case .outOfMemory:
             return "There isn't enough free memory to run the AI model right now. Close other apps and try again, or choose MedGemma 1.5 4B, which needs less memory, in Settings › AI and models."
+        case .modelDidNotLoad:
+            return "The AI model couldn't be loaded, most likely because this Mac is low on free memory. Close other apps and try again. If it keeps happening, use Re-download or choose another model in Settings › AI and models."
         case .unavailable(let reason),
              .loadFailed(let reason),
              .generationFailed(let reason):

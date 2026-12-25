@@ -272,7 +272,7 @@ enum HarnessRun {
         var texts: [String: String] = [:]
         for (name, url) in [("mic", micURL), ("call", callURL)] {
             let raw = (try? await transcriber.transcribeSession(
-                micURL: name == "mic" ? url : nil, callURL: name == "call" ? url : nil, onProgress: { _ in })) ?? ""
+                micURL: name == "mic" ? url : nil, callURL: name == "call" ? url : nil, onProgress: { _ in }))?.text ?? ""
             texts[name] = HarnessScoring.spoken(raw)
             try? raw.write(to: args.out.appendingPathComponent("\(name)-track.txt"), atomically: true, encoding: .utf8)
         }

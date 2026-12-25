@@ -20,7 +20,7 @@ struct SettingsView: View {
     @EnvironmentObject private var updateService: UpdateService
     @EnvironmentObject private var encryption: EncryptionManager
     @EnvironmentObject private var exports: ExportJobCenter
-    @StateObject private var whisperDownloader = WhisperModelDownloader()
+    @ObservedObject private var whisperDownloader = WhisperModelDownloader.shared
     @ObservedObject private var llamaDownloader = LlamaModelDownloader.shared
     @State private var healthChecks: [ToolHealthCheck] = []
     @State private var isCheckingHealth = false
@@ -269,7 +269,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Data folder").eyebrowStyle()
             HStack(spacing: 8) {
-                Text(DataFolderDisplay.text(for: settings.dataRootURL))
+                Text(DataFolderDisplay.text(for: settings.dataRootURL, unavailable: settings.dataFolderUnavailable))
                     .font(Theme.Typography.body)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -320,7 +320,7 @@ struct SettingsView: View {
                                 .font(Theme.Typography.caption)
                                 .foregroundStyle(Theme.muted.color)
                         } else {
-                            if let status = manualCheckStatusText {
+                            if let status = updateService.manualCheckResult?.statusText {
                                 Text(status)
                                     .font(Theme.Typography.caption)
                                     .foregroundStyle(Theme.muted.color)
@@ -535,6 +535,13 @@ struct SettingsView: View {
                 Button("Re-download", action: download)
                     .buttonStyle(.themed)
             }
+        case .installedWithdrawn:
+            HStack {
+                DownloadedMark()
+                SettingsCaption("This model can no longer be downloaded. Your copy keeps working.")
+            }
+        case .withdrawn:
+            SettingsCaption("This model can no longer be downloaded. Choose another above.")
         }
     }
 
@@ -594,10 +601,13 @@ struct SettingsView: View {
     }
 
     private var builtInModelCard: some View {
-        let installed = FileManager.default.fileExists(atPath: LlamaRuntime.modelURL(for: settings.llamaModel).path)
+        let installed = LlamaRuntime.isDownloaded(settings.llamaModel)
         let card = ModelCardPresentation(
             installed: installed, isDownloading: llamaDownloader.isDownloading,
-            progress: llamaDownloader.progress, sizeMB: settings.llamaModel.approximateSizeMB)
+            progress: llamaDownloader.progress, sizeMB: settings.llamaModel.approximateSizeMB,
+            isWithdrawn: settings.llamaModel.isWithdrawn)
+        let offered = LlamaModel.offered(
+            for: settings.hardware, including: settings.llamaModel, isDownloaded: { LlamaRuntime.isDownloaded($0) })
         return SettingsCard {
             SettingsCardHeader(title: "Built-in model (llama.cpp)") {
                 Chip(card.chip, tone: llamaDownloader.isDownloading ? .info : (installed ? .ok : .warn))
@@ -608,7 +618,7 @@ struct SettingsView: View {
                     row,
                     picker: SettingsRow(title: "Model") {
                         Picker("Model", selection: $settings.llamaModel) {
-                            ForEach(LlamaModel.offered(for: settings.hardware, including: settings.llamaModel)) { model in
+                            ForEach(offered) { model in
                                 Text(model.displayName).tag(model)
                             }
                         }
@@ -640,7 +650,7 @@ struct SettingsView: View {
                 ForEach(LlamaRuntime.unusedDownloadedModels(besides: settings.llamaModel)) { unused in
                     SettingsHairline()
                     HStack {
-                        SettingsCaption("\(unused.shortName) is also on disk (~\(unused.approximateSizeMB) MB).")
+                        SettingsCaption("\(unused.shortName) is also on disk (~\(unused.approximateSizeMB) MB).\(unused.isWithdrawn ? " It can no longer be downloaded." : "")")
                         Spacer()
                         Button("Remove \(unused.shortName)") {
                             do {
@@ -892,18 +902,10 @@ struct SettingsView: View {
                     title: "Unlock automatically on this Mac",
                     detail: "Stores the key in this Mac's login keychain so you don't retype your passphrase each launch. Turn off for maximum security — Aletheia will always ask."
                 ) {
-                    Toggle("Unlock automatically on this Mac", isOn: $rememberOnDevice)
+                    Toggle("Unlock automatically on this Mac", isOn: rememberSelection)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(Theme.accent.color)
-                        .onChange(of: rememberOnDevice) { _, on in
-                            do {
-                                if on { try encryption.rememberOnDevice() } else { encryption.forgetOnDevice() }
-                            } catch {
-                                errorMessage = error.localizedDescription
-                                rememberOnDevice = false
-                            }
-                        }
                 }
                 .padding(.vertical, 12)
                 SettingsHairline()
@@ -923,7 +925,7 @@ struct SettingsView: View {
                     detail: "A 24-word key allows unlocking your data folder if you forget your passphrase. If you misplace your printed key, create a new one to invalidate the old one."
                 ) {
                     Button("Create New Recovery Key…") {
-                        showNewRecoveryKeySheet = true
+                        requireAuth(.replaceRecoveryKey) { showNewRecoveryKeySheet = true }
                     }
                     .buttonStyle(.themed)
                 }
@@ -1008,7 +1010,7 @@ struct SettingsView: View {
     private var exportAllSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Export all records").eyebrowStyle()
-            SettingsCaption("Copies every patient's notes, transcripts and kept recordings (private comments and psychotherapy notes are not included) into a folder of ordinary files that open without Aletheia. This never needs a license key. The copy isn't encrypted by Aletheia, so save it to this Mac with FileVault on or to an encrypted external drive.")
+            SettingsCaption("Copies every patient's notes, transcripts and kept recordings (clinical history, medications, AI conversations, private comments and psychotherapy notes are not included) into a folder of ordinary files that open without Aletheia. This never needs a license key. The copy isn't encrypted by Aletheia, so save it to this Mac with FileVault on or to an encrypted external drive.")
             HStack(spacing: 8) {
                 Button("Export All Records…") { requireAuth(.exportAllRecords) { chooseExportAllFolder() } }
                     .buttonStyle(.themed)
@@ -1144,6 +1146,10 @@ struct SettingsView: View {
     }
 
     private func chooseFolder() {
+        if let refusal = settings.dataFolderChangeRefusal() {
+            errorMessage = refusal
+            return
+        }
         guard let url = FolderPicker.choose() else { return }
         do {
             try settings.setDataRoot(url)
@@ -1201,6 +1207,30 @@ struct SettingsView: View {
         )
     }
 
+    /// Keeping the key on this Mac needs a fresh check; forgetting it is free.
+    private var rememberSelection: Binding<Bool> {
+        Binding(
+            get: { rememberOnDevice },
+            set: { on in
+                if on {
+                    requireAuth(.rememberKey) { setRemembered(true) }
+                } else {
+                    setRemembered(false)
+                }
+            }
+        )
+    }
+
+    private func setRemembered(_ on: Bool) {
+        do {
+            if on { try encryption.rememberOnDevice() } else { encryption.forgetOnDevice() }
+            rememberOnDevice = on
+        } catch {
+            errorMessage = error.localizedDescription
+            rememberOnDevice = false
+        }
+    }
+
     /// Runs `body` only after a fresh Touch ID / password check. On cancel or
     /// failure nothing changes, and the control is redrawn from the stored value.
     private func requireAuth(_ action: SensitiveAction, _ body: @escaping @MainActor () -> Void) {
@@ -1218,20 +1248,6 @@ struct SettingsView: View {
 
     private var appVersionString: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-    }
-
-    private var manualCheckStatusText: String? {
-        guard let result = updateService.manualCheckResult else { return nil }
-        switch result {
-        case .upToDate(let checkedAt):
-            let formatter = DateFormatter()
-            formatter.timeStyle = .short
-            return "You're up to date (checked at \(formatter.string(from: checkedAt)))"
-        case .couldNotCheck:
-            return "Couldn't check for updates"
-        case .updateAvailable(let version):
-            return "v\(version) available"
-        }
     }
 
     private func runHealthChecks(authoritative: Bool = true) async {

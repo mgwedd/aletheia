@@ -45,5 +45,5 @@ struct FixtureTranscriber: Transcribing {
 
     func transcribeSession(
         micURL: URL?, callURL: URL?, onProgress: @escaping (TranscriptionProgress) -> Void
-    ) async throws -> String { transcript }
+    ) async throws -> SessionTranscription { SessionTranscription(text: transcript) }
 }

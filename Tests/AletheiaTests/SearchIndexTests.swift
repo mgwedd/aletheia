@@ -73,6 +73,62 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertNil(index.stamp(session: session.id.uuidString))
     }
 
+    private func fileContains(_ text: String) throws -> Bool {
+        try Data(contentsOf: root.appendingPathComponent("search.sqlite")).range(of: Data(text.utf8)) != nil
+    }
+
+    /// Two patients' transcripts, indexed; "zebraquokka" is only in the first one's.
+    private func indexTwoPatients() throws -> (Store, first: Patient, session: SessionRecord) {
+        let (store, patient, session) = try makeStore()
+        let other = try store.createPatient(name: "Other Person")
+        let theirs = try store.createSession(for: other)
+        try store.saveTranscript("[00:01] A: The zebraquokka in the garden.", for: patient, session: session)
+        try store.saveTranscript("[00:01] A: The garden by the lake.", for: other, session: theirs)
+        index.flush()
+        XCTAssertTrue(try fileContains("braquokk"))
+        return (store, patient, session)
+    }
+
+    func testTheWordsOfADeletedPatientLeaveTheFile() throws {
+        let (store, patient, _) = try indexTwoPatients()
+        try store.deletePatient(patient)
+        index.flush()
+        index.close()
+        XCTAssertFalse(try fileContains("braquokk"))
+
+        index.reopen()
+        XCTAssertEqual(index.counts().docs, 1)
+        XCTAssertEqual(store.globalSearch(query: "garden").section(.transcript)?.total, 1, "other patients stay searchable")
+        XCTAssertEqual(store.globalSearch(query: "lake").section(.transcript)?.total, 1)
+    }
+
+    func testADeleteCutShortBeforeTheIndexLeavesNoWordsOnceItIsFinished() throws {
+        let (store, patient, session) = try indexTwoPatients()
+        let dataRoot = root.appendingPathComponent("data")
+        let comments = try XCTUnwrap(CommentStore(root: dataRoot))
+        XCTAssertTrue(comments.purgePatientRecords(patientID: patient.id, sessionIDs: [session.id]))
+        let folder = store.patientDir(for: patient)
+        try FileManager.default.moveItem(
+            at: folder, to: folder.deletingLastPathComponent().appendingPathComponent(".deleting-\(patient.id.uuidString)"))
+
+        store.finishInterruptedDeletions(stagingRoot: root.appendingPathComponent("staging"))
+        index.flush()
+        index.close()
+        XCTAssertFalse(try fileContains("braquokk"))
+    }
+
+    func testWordsLeftByAnEarlierDeleteLeaveTheFileAtTheNextSweep() async throws {
+        let (store, patient, session) = try indexTwoPatients()
+        // Rows removed and nothing more, as before the file was rewritten after a delete.
+        index.purgePatient(patient.id.uuidString, sessions: [session.id.uuidString])
+        try FileManager.default.removeItem(at: store.patientDir(for: patient))
+        XCTAssertTrue(try fileContains("braquokk"))
+
+        await SearchIndexSweep.run(store: store, index: index, isBusy: { false }, shouldContinue: { true })
+        index.close()
+        XCTAssertFalse(try fileContains("braquokk"))
+    }
+
     func testSweepIndexesChangedSessionsOnceAndDropsOrphans() throws {
         let (store, patient, session) = try makeStore()
         let other = try store.createSession(for: patient, on: Date(timeIntervalSince1970: 86_400 * 400))
@@ -375,11 +431,66 @@ final class SearchIndexTests: XCTestCase {
         index.replace(session: id.uuidString, patient: "p", kinds: [.transcript], items: [item], stamp: "1")
         _ = index.stamp(session: id.uuidString)
         index.drop(sessionsNotIn: [])
-        XCTAssertEqual(search([doc("[00:01] A: Dana called.", session: id)], "Dana").totalMentions, 0)
+        _ = search([doc("[00:01] A: Dana called.", session: id)], "Dana")
         XCTAssertFalse(index.isOpen, "writes, sweeps and searches behind the lock leave it closed")
         index.reopen()
         XCTAssertEqual(search([doc("[00:01] A: Dana called.", session: id)], "Dana").totalMentions, 1)
         XCTAssertTrue(index.isOpen)
+    }
+
+    /// Nothing is searched behind a lock, not even text an answer being written
+    /// still holds, and that is never reported as a word nobody said.
+    func testASearchBehindALockSaysItCouldNotRun() {
+        let id = UUID()
+        index.mayOpen = { false }
+        index.close()
+        let text = "[00:01] A: Dana called.\n[00:09] B: About the garden."
+        let result = search([doc(text, session: id)], "Dana")
+        XCTAssertEqual(result.totalMentions, 0)
+        XCTAssertTrue(result.hits.isEmpty)
+        XCTAssertTrue(result.unavailable)
+        XCTAssertFalse(index.isOpen)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: indexFile.path), "nothing is written while closed")
+
+        let session = LocalToolSession(
+            id: id, tag: "S1", date: now, folderName: "f", transcript: text, digest: nil, notes: "", comments: [])
+        let lookup = LocalToolScope(sessions: [session]).execute(LocalToolCall(tool: "search", query: "Dana"))
+        XCTAssertTrue(lookup.output.contains("the search could not run"), lookup.output)
+        XCTAssertFalse(lookup.output.contains("0 matches"), lookup.output)
+    }
+
+    /// A file that can't be used is not a lock: the text is searched in memory.
+    func testAnIndexFileThatCannotBeUsedStillGetsACount() throws {
+        let blocked = root.appendingPathComponent("not-a-folder")
+        try Data("x".utf8).write(to: blocked)
+        let broken = SearchIndex(url: blocked.appendingPathComponent("search.sqlite"))
+        let text = "[00:01] A: Dana called.\n[00:09] B: About the garden."
+        func count(_ question: String) -> SessionSearch.Result {
+            SessionSearch.search([doc(text)], question: question, now: now, calendar: calendar, in: broken)
+        }
+        XCTAssertEqual(count("Dana").totalMentions, 1)
+        XCTAssertEqual(count("Dana").hits.first?.line, "[00:01] A: Dana called.")
+        XCTAssertFalse(count("kayak").unavailable)
+        XCTAssertEqual(count("kayak").totalMentions, 0)
+    }
+
+    /// When no search could run at all, the model is told that, not a count.
+    func testASearchThatCouldNotRunSaysSo() {
+        let closed = SearchIndex(url: root.appendingPathComponent("closed.sqlite"))
+        closed.mayOpen = { false }
+        let result = SessionSearch.search(
+            [doc("[00:01] A: Dana called.")], question: "Dana", now: now, calendar: calendar, in: closed, fallback: { closed })
+        XCTAssertTrue(result.unavailable)
+        let block = Prompts.searchBlock(result, shown: 0, whole: false, layered: true, unreadableSessions: 0)
+        XCTAssertTrue(block.contains("Search could not run"), block)
+        XCTAssertTrue(block.contains("Do not say anything was not discussed."), block)
+        XCTAssertFalse(block.contains("0 matches"), block)
+
+        var coverage = TranscriptCoverage(transcriptSessions: 1)
+        coverage.layered = true
+        coverage.searchOnlySessions = 1
+        coverage.noteSearch(result)
+        XCTAssertEqual(coverage.label, "Read: nothing from 1 session (search could not run)")
     }
 
     func testOlderSearchDoesNotDeleteNewerSave() {

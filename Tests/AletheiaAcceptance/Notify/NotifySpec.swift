@@ -61,4 +61,45 @@ final class NotifySpec: AcceptanceCase {
 
         then([shown]).namePatientNowhere("Jane Doe")
     }
+
+    func test_NOTIFY_09() async throws {
+        let bench = try given.recordingBench()
+        defer { bench.cleanUp() }
+        let visit = try await given.aPatientWithASession(named: "Jane Doe")
+        await when.pressRecord(on: bench, visit)
+
+        when.recordInSilence(on: bench, seconds: 89)
+        then(bench).warnsOfNothing()
+
+        when.recordInSilence(on: bench, seconds: 60)
+        then(bench).notifiedOnceEach([Copy.notifyNoCallAudio, Copy.notifyNoMicrophoneSound])
+        then(bench.notifications).namePatientNowhere("Jane Doe")
+        then(bench).warnsAlikeInMainWindowAndMenuBar(count: 2)
+
+        when.hearSound(on: bench, mic: 0.3, call: 0.3)
+        then(bench).warnsOfNothing()
+    }
+
+    func test_NOTIFY_10() async throws {
+        let bench = try given.recordingBench()
+        defer { bench.cleanUp() }
+        var visit = try await given.aPatientWithASession(named: "Jane Doe")
+
+        for _ in 1...5 {
+            await when.recordASession(on: bench, visit, withCallAudio: false)
+            visit = try given.anotherSession(for: visit)
+        }
+        let fiveNotices = Array(repeating: Copy.notifyNoCallAudio, count: 5)
+        then(bench).notifiedOnceEach(fiveNotices)
+
+        await when.recordASession(on: bench, visit, withCallAudio: false)
+        then(bench).notifiedOnceEach(fiveNotices)
+        then(bench).warnsAlikeInMainWindowAndMenuBar(count: 1)
+
+        visit = try given.anotherSession(for: visit)
+        await when.recordASession(on: bench, visit, withCallAudio: true)
+        visit = try given.anotherSession(for: visit)
+        await when.recordASession(on: bench, visit, withCallAudio: false)
+        then(bench).notifiedOnceEach(fiveNotices + [Copy.notifyNoCallAudio])
+    }
 }

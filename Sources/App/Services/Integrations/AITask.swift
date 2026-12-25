@@ -16,11 +16,13 @@ enum AITask: String {
     /// or a summary gets all the room the context budget keeps for a reply
     /// (`ContextBudget.replyHeadroomTokens`): a cap below what the prompt asks
     /// for cuts the reply off, and a cut-off summary silently replaces the
-    /// conversation it was meant to keep.
+    /// conversation it was meant to keep. A digest is asked for at most 2,000
+    /// characters plus a time range on every bullet, and small models run past
+    /// that; its cap leaves about twice as much.
     var maxTokens: Int {
         switch self {
         case .note, .chat, .compaction: return ContextBudget.replyHeadroomTokens
-        case .digest: return 768
+        case .digest: return 1_536
         }
     }
 }

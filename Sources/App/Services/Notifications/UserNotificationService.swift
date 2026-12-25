@@ -18,7 +18,7 @@ final class UserNotificationService: AppNotifying {
         let notification = UNMutableNotificationContent()
         notification.title = content.title
         notification.body = content.body
-        notification.sound = .default
+        notification.sound = content.playsSound ? UNNotificationSound.default : nil
         // nil trigger delivers immediately.
         let request = UNNotificationRequest(identifier: content.identifier, content: notification, trigger: nil)
         try? await center.add(request)

@@ -55,8 +55,8 @@ final class LockedApp {
     fileprivate init(lock: AppLock) { self.lock = lock }
 }
 
-/// Whether a search made while locked had anything to answer from.
-struct LockedSearch { let hadAnythingToSearch: Bool }
+/// What a search made while locked found.
+struct LockedSearch { let matches: Int }
 
 /// What Aletheia put in Spotlight.
 final class RecordingSpotlight: SpotlightIndexing {
@@ -193,13 +193,9 @@ extension When {
 
     func unlock(_ locked: LockedApp) async { await locked.lock.unlock() }
 
-    /// Searches while the app is locked, as far as the search itself can tell.
+    /// Runs the app's search while it is locked, as a query left in the box does.
     func searchWhileLocked(for text: String) throws -> LockedSearch {
-        let store = try XCTUnwrap(app.appModel.store)
-        let answer = GlobalSearchEngine.search(
-            GlobalSearchQuery(text), catalog: store.searchCatalog(), index: SessionSearch.index,
-            reader: store.searchReader, limits: GlobalSearchLimits(), calendar: .current, shouldContinue: { true })
-        return LockedSearch(hadAnythingToSearch: answer != nil)
+        LockedSearch(matches: try XCTUnwrap(app.appModel.store).globalSearch(query: text).total)
     }
 
     /// Turns on "Find patients in Spotlight" and lets Aletheia fill Spotlight.
@@ -284,7 +280,8 @@ private struct AlwaysUnlocks: UnlockAuthenticator {
     func saysNoResults() {
         expectEqual(subject.hits.count, 0, "number of results")
         expectEqual(
-            GlobalSearchRow.emptyMessage(query: subject.query, results: subject.results),
+            GlobalSearchRow.emptyMessage(
+                query: subject.query, results: subject.results, isSearching: subject.model.isSearching),
             Copy.noResults(for: subject.query), "what the results say")
     }
 
@@ -348,7 +345,7 @@ extension Then where Subject == OpenedResult {
 }
 
 extension Then where Subject == LockedSearch {
-    func findsNothing() { expect(!subject.hadAnythingToSearch, "the search still had an index to answer from while locked") }
+    func findsNothing() { expectEqual(subject.matches, 0, "matches found while locked") }
 }
 
 extension Then where Subject == SpotlightListing {

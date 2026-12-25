@@ -152,4 +152,57 @@ final class BackupNowTests: XCTestCase {
         XCTAssertEqual(backupRuns(), 0)
         XCTAssertFalse(AppSettings.shared.localEncryptedBackupEnabled)
     }
+
+    /// Every backup carries the key file it needs, so the passphrase and recovery
+    /// key in use today open it, whatever the folder's first backup was made with.
+    func testABackupOpensWithThePassphraseAndRecoveryKeyInUseWhenItWasMade() async throws {
+        try enableEncryption()
+        _ = await appModel.backUpNow(to: destination)
+        try encryption.changePassphrase(current: "test-passphrase-1", new: "test-passphrase-2", iterations: 100_000)
+        let words = try encryption.replaceRecoveryKey(iterations: 100_000)
+
+        let outcome = await appModel.backUpNow(to: destination)
+        guard case let .success(archive) = outcome else { return XCTFail("expected success, got \(outcome)") }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: LocalEncryptedBackupService.keyFile(for: archive).path))
+
+        for (name, secret) in [("by-passphrase", "test-passphrase-2"), ("by-words", words)] {
+            let target = base.appendingPathComponent(name, isDirectory: true)
+            try BackupRestore.restore(archive: archive, passphrase: secret, into: target, fallbackKeystoreRoot: nil)
+            XCTAssertTrue(Keystore.exists(at: target), name)
+        }
+        XCTAssertThrowsError(try BackupRestore.restore(
+            archive: archive, passphrase: "not-the-passphrase", into: base.appendingPathComponent("never"),
+            fallbackKeystoreRoot: nil
+        )) { XCTAssertEqual($0 as? BackupRestore.Failure, .wrongPassphrase) }
+    }
+
+    func testABackupWhoseKeyFileCannotBeSavedFails() async throws {
+        try enableEncryption()
+        try Data("{ not json".utf8).write(to: dataRoot.appendingPathComponent(Keystore.fileName))
+        let outcome = await appModel.backUpNow(to: destination)
+        guard case .failed = outcome else { return XCTFail("expected failure, got \(outcome)") }
+        XCTAssertTrue(archives(in: destination).isEmpty)
+        XCTAssertEqual(backupRuns(), 0)
+    }
+
+    func testOldArchivesArePrunedWithTheirKeyFiles() async throws {
+        let (keystore, key) = try Keystore.create(passphrase: "test-passphrase-1", iterations: 100_000)
+        for day in 1...3 {
+            let old = destination.appendingPathComponent("2020010\(day)-000000-manual.\(EncryptedBackupArchive.fileExtension)")
+            try Data("old".utf8).write(to: old)
+            try keystore.write(file: LocalEncryptedBackupService.keyFile(for: old))
+        }
+        let database = base.appendingPathComponent("snap.sqlite")
+        try Data("db".utf8).write(to: database)
+        var service = LocalEncryptedBackupService(root: dataRoot, key: key, keep: 2)
+        service.destinationOverride = destination
+        service.keystore = keystore
+        let outcome = await service.backUpFolder(root: dataRoot, databaseURL: database, reason: "manual")
+        guard case let .success(newest) = outcome else { return XCTFail("expected success, got \(outcome)") }
+
+        let kept = Set(archives(in: destination).map(\.lastPathComponent))
+        XCTAssertEqual(kept, [newest.lastPathComponent, "20200103-000000-manual.\(EncryptedBackupArchive.fileExtension)"])
+        let keyFiles = try FileManager.default.contentsOfDirectory(atPath: destination.path).filter { $0.hasSuffix(".keystore.json") }
+        XCTAssertEqual(Set(keyFiles), Set(kept.map { $0 + ".keystore.json" }))
+    }
 }

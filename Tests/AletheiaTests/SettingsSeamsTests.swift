@@ -18,6 +18,15 @@ final class SettingsSeamsTests: XCTestCase {
         XCTAssertEqual(done.rows, [.picker, .licenseLink, .installed])
     }
 
+    func testAModelThatCanNoLongerBeDownloadedHasNoDownloadRow() {
+        let kept = ModelCardPresentation(installed: true, isDownloading: false, progress: 0, sizeMB: 466, isWithdrawn: true)
+        XCTAssertEqual(kept.chip, "Installed")
+        XCTAssertEqual(kept.rows, [.picker, .licenseLink, .installedWithdrawn])
+        let gone = ModelCardPresentation(installed: false, isDownloading: false, progress: 0, sizeMB: 466, isWithdrawn: true)
+        XCTAssertEqual(gone.chip, "Not downloaded")
+        XCTAssertEqual(gone.rows, [.picker, .licenseLink, .withdrawn])
+    }
+
     func testResetAndClearWaitForConfirmation() {
         let suite = "risk-editor-\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!

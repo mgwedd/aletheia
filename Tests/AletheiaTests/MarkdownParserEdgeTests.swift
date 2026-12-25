@@ -57,6 +57,43 @@ final class MarkdownParserEdgeTests: XCTestCase {
         XCTAssertEqual(parse("1234567890. item"), [.paragraph("1234567890. item")])
     }
 
+    func testANumberThatCouldNotBeShownAsWrittenIsNotAListMarker() {
+        XCTAssertEqual(parse("05. item"), [.paragraph("05. item")])
+        XCTAssertEqual(parse("½. item"), [.paragraph("½. item")])
+    }
+
+    // MARK: Numbers are the ones written
+
+    func testAListKeepsItsNumbersAcrossBulletsBlankLinesAndProse() {
+        XCTAssertEqual(
+            parse("1. a", "   - x", "2. b", "", "3. c", "", "Then:", "", "4. d", "5. e"),
+            [.numbered(["a"]), .bulleted(["x"]), .numbered(["b"], start: 2), .numbered(["c"], start: 3),
+             .paragraph("Then:"), .numbered(["d", "e"], start: 4)])
+    }
+
+    func testNumbersThatDoNotCountUpAreNotRenumbered() {
+        XCTAssertEqual(
+            parse("1998. first", "2003. second"),
+            [.numbered(["first"], start: 1998), .numbered(["second"], start: 2003)])
+        XCTAssertEqual(
+            parse("1. a", "   1. x", "   2. y", "2. b"),
+            [.numbered(["a"]), .numbered(["x", "y"]), .numbered(["b"], start: 2)])
+        XCTAssertEqual(parse("999999999. a"), [.numbered(["a"], start: 999_999_999)])
+    }
+
+    func testAListWrittenAllInOnesCountsUp() {
+        XCTAssertEqual(parse("1. a", "1. b"), [.numbered(["a", "b"])])
+        XCTAssertEqual(parse("1. a", "", "1. b"), [.numbered(["a"]), .numbered(["b"], start: 2)])
+        XCTAssertEqual(
+            parse("1. a", "   - x", "1. b"),
+            [.numbered(["a"]), .bulleted(["x"]), .numbered(["b"], start: 2)])
+        XCTAssertEqual(parse("1. a", "", "Then:", "1. b"), [.numbered(["a"]), .paragraph("Then:"), .numbered(["b"])])
+    }
+
+    func testNumbersSurviveWindowsLineEndings() {
+        XCTAssertEqual(MarkdownParser.parse("1. a\r\n\r\n2. b 😀\r\n"), [.numbered(["a"]), .numbered(["b 😀"], start: 2)])
+    }
+
     func testRulesNeedThreeMatchingCharacters() {
         XCTAssertEqual(parse("--"), [.paragraph("--")])
         XCTAssertEqual(parse("* * *"), [.rule])
@@ -147,7 +184,7 @@ final class MarkdownParserEdgeTests: XCTestCase {
     private static func text(_ block: MarkdownBlock) -> String {
         switch block {
         case let .heading(_, text), let .paragraph(text): return text
-        case let .bulleted(items), let .numbered(items), let .quote(items): return items.joined(separator: " ")
+        case let .bulleted(items), let .numbered(items, _), let .quote(items): return items.joined(separator: " ")
         case let .code(_, code): return code
         case .rule: return ""
         }

@@ -109,6 +109,28 @@ enum DatabaseState: Equatable {
     }
 }
 
+/// A stored note, comment or chat that couldn't be read. Thrown where a save or an
+/// export goes by what was read, so a failure is never taken for "nothing there".
+enum DatabaseReadError: LocalizedError, Equatable {
+    /// The database never opened (see `DatabaseState.unavailable`).
+    case databaseUnavailable
+    /// The database is open but the read failed (locked by another process, a disk error, …).
+    case readFailed
+    /// The record was read, but it is damaged or sealed with another key.
+    case recordUnreadable
+
+    var errorDescription: String? {
+        switch self {
+        case .databaseUnavailable:
+            return "Aletheia's database isn't available, so your private notes, comments and chats can't be read right now."
+        case .readFailed:
+            return "Aletheia's database couldn't be read. The file may be locked by another app, or the disk may have a problem."
+        case .recordUnreadable:
+            return "A saved record in Aletheia's database couldn't be read. It was left as it is."
+        }
+    }
+}
+
 /// A save that did not reach the database. Thrown by the chat-save paths in
 /// `Store` (which used to discard the failure) so callers can surface it.
 enum DatabaseWriteError: LocalizedError, Equatable {

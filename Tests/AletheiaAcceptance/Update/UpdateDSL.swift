@@ -112,6 +112,8 @@ struct UpdateCheckOutcome {
 enum UpdateFeedState {
     case sameVersion
     case newerRelease
+    /// A newer release that runs only on a macOS this Mac doesn't have.
+    case newerReleaseForMacOS99
     case unreachable
 }
 
@@ -127,16 +129,19 @@ extension When {
         switch feed {
         case .sameVersion: return .success(release("1.0.0"))
         case .newerRelease: return .success(release("1.1.0"))
+        case .newerReleaseForMacOS99: return .success(release("1.1.0", minimumSystemVersion: "99.0"))
         case .unreachable: return .failure(URLError(.notConnectedToInternet))
         }
     }
 
-    private static func release(_ version: String, sha256: String? = nil) -> ReleaseInfo {
+    private static func release(
+        _ version: String, sha256: String? = nil, minimumSystemVersion: String = "14.0"
+    ) -> ReleaseInfo {
         ReleaseInfo(
             version: version,
             downloadURL: URL(string: "https://example.com/Aletheia-\(version).dmg")!,
             releaseNotes: "Notes for \(version)",
-            minimumSystemVersion: "14.0",
+            minimumSystemVersion: minimumSystemVersion,
             publishedAt: nil,
             sha256: sha256)
     }
@@ -190,6 +195,12 @@ extension Then where Subject == UpdateCheckOutcome {
     func saysUpToDate() {
         if case .upToDate = subject.result {} else { fail("Settings should say you are up to date, found \(String(describing: subject.result))") }
         expect(subject.offered == nil, "no banner should appear when up to date")
+    }
+
+    /// The words next to Check for Updates in Settings.
+    func says(_ text: String) {
+        expectEqual(subject.result?.statusText, text, "what Settings says after a manual check")
+        expect(subject.offered == nil, "no banner should appear")
     }
 
     func saysCouldNotCheck() {

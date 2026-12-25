@@ -78,7 +78,7 @@ Start with the built-in checks. They are faster than guessing:
 | Symptom | Likely cause and fix |
 |---|---|
 | "The AI model isn't downloaded" | Click **Download Model** in the message, or download it under **Settings → AI and models**. Aletheia retries your request when it finishes. |
-| Model download fails or stalls | The model is large. Keep the Mac awake and online, check free disk space, and retry. It is verified against a pinned checksum, so a partial file is never used. |
+| Model download fails or stalls | The model is large. Keep Aletheia open, the lid up and the Mac online (it won't go to sleep on its own while downloading), check free disk space, and retry. It is verified against a pinned checksum, so a partial file is never used. |
 | The first note after opening the app is slow | The model loads into memory first. Later requests in the same session are faster. |
 | Slow or low-quality answers | The model may be too large for this Mac's memory (slow) or too small (shallow). Pick another under **Settings → AI and models**. |
 | Nothing is generated | The AI model may not be downloaded yet. Download it from the setup checklist or **Settings → AI and models**. |

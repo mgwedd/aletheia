@@ -18,6 +18,8 @@ final class RecordingBench {
     let tempRoot: URL
     private(set) var stopped: [SessionRecorder.ActiveRecording] = []
     private(set) var lastRefusal: String?
+    /// System notifications about the recording, in the order posted.
+    private(set) var notifications: [ShownNotification] = []
     var lastSweep: OrphanAudioSweep.Result?
 
     static let micBytes = Data("mic-audio".utf8)
@@ -39,6 +41,16 @@ final class RecordingBench {
             try Self.callBytes.write(to: call)
         }
         recorder.onStopped = { [weak self] in self?.stopped.append($0) }
+        // As the app wires them.
+        recorder.onNotice = { [weak self] in self?.app.appModel.noteRecordingProblem($0) }
+        recorder.onNoticeCleared = { [weak self] in self?.app.appModel.dismissSecurityAlert($0) }
+        recorder.onUrgentNotice = { [weak self] alert in
+            guard let content = SessionNotifications.recordingProblem(alert) else { return }
+            self?.notifications.append(ShownNotification(content: content))
+        }
+        app.appModel.patientDeletionRefusal = { [weak recorder = self.recorder] patient, sessions in
+            PatientDeletionPolicy.refusal(for: patient, sessions: sessions, recorder: recorder, transcription: nil)
+        }
     }
 
     func cleanUp() {
@@ -167,6 +179,24 @@ extension When {
         for _ in 0..<seconds {
             bench.recorder.updateLevels(dt: 1, rawMicLevel: 0.5, rawCallLevel: 0)
         }
+    }
+
+    /// Records with the microphone muted and nothing playing, one poll a second.
+    func recordInSilence(on bench: RecordingBench, seconds: Int) {
+        for _ in 0..<seconds {
+            bench.recorder.updateLevels(dt: 1, rawMicLevel: 0, rawCallLevel: 0)
+        }
+    }
+
+    /// Records 100 seconds and stops, with or without someone on the call.
+    func recordASession(on bench: RecordingBench, _ visit: PatientSession, withCallAudio: Bool) async {
+        await pressRecord(on: bench, visit)
+        if withCallAudio {
+            hearSound(on: bench, mic: 0.5, call: 0.5)
+        } else {
+            recordWithoutCallAudio(on: bench, seconds: 100)
+        }
+        await bench.recorder.stop()
     }
 
     /// Force-quit: the recorder is dropped with its files still staged, the
@@ -300,6 +330,21 @@ extension When {
 
     func doesNotWarnAboutCallAudio() {
         expect(!subject.recorder.callAudioSilent, "warned about call audio too early")
+    }
+
+    func warnsOfNothing() {
+        expectEqual(subject.recorder.warnings.map(\.message), [], "warnings in the menu bar panel")
+        expectEqual(subject.app.appModel.securityAlerts.map(\.message), [], "warnings in the main window")
+    }
+
+    func notifiedOnceEach(_ titles: [String]) {
+        expectEqual(subject.notifications.map(\.content.title), titles, "the notifications posted")
+    }
+
+    func warnsAlikeInMainWindowAndMenuBar(count: Int) {
+        let menuBar = subject.recorder.warnings.map(\.message)
+        expectEqual(menuBar.count, count, "warnings in the menu bar panel")
+        expectEqual(subject.app.appModel.securityAlerts.map(\.message), menuBar, "warnings in the main window")
     }
 
     func refusedBecauseAnotherIsRecording(_ refusal: String?) {

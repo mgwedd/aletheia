@@ -26,6 +26,14 @@ final class TherapistInputTests: XCTestCase {
         XCTAssertTrue(fitted.text.contains("too long to include whole"))
     }
 
+    /// A date in the question picks sessions, not parts of the background.
+    func testADateInTheQuestionDoesNotHideTheMatchingParts() {
+        let text = (1...500).map { "Paragraph \($0) on routine matters." }.joined(separator: "\n")
+            + "\nThe medication change to sertraline."
+        let fitted = TherapistInput.fit(text, room: 1_000, query: "sertraline in March 2020")
+        XCTAssertTrue(fitted.text.contains("sertraline"))
+    }
+
     func testNoMatchFallsBackToTheOpening() {
         let text = (1...500).map { "Paragraph \($0)." }.joined(separator: "\n")
         let fitted = TherapistInput.fit(text, room: 400, query: "zebra")

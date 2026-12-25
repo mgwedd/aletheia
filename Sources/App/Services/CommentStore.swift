@@ -106,9 +106,8 @@ final class CommentStore {
         }
     }
 
-    /// Every record kind this store's data lives under, for operations (only
-    /// `reencrypt`, today) that must walk everything regardless of which
-    /// repository owns it.
+    /// Every record kind this store's data lives under, for operations that
+    /// must walk everything regardless of which repository owns it.
     private static let allKinds = ["comment", AnnotationRepository.noteKind, AnnotationRepository.legacyNoteKind, "sessionChat", "chatThread"]
 
     /// The database file for a given data folder — the single SQLite store all
@@ -128,21 +127,28 @@ final class CommentStore {
     }
 
     /// Opens the database in `root`, or throws a `DatabaseOpenFailure` (newer
-    /// schema, refused/failed migration, corrupt or locked file, …).
+    /// schema, refused/failed migration, corrupt or locked file, …). In a folder a
+    /// newer version wrote it is only read: every save returns false.
     init(opening root: URL, protector: FileProtector = .passthrough) throws {
-        let core = try SQLitePersistenceCore(opening: Self.databaseURL(root: root))
+        let readOnly = DataSchema.isFromNewerApp(root: root)
+        let core = try SQLitePersistenceCore(opening: Self.databaseURL(root: root), readOnly: readOnly)
         self.root = root
         self.core = core
         self.protector = protector
         self.annotations = AnnotationRepository(core: core, protector: protector)
         self.chats = ChatRepository(core: core, protector: protector)
-        annotations.migrateLegacyNotes()
+        if !readOnly { annotations.migrateLegacyNotes() }
     }
 
     // MARK: - Comments
 
     func comments(sessionID: UUID) -> [SessionComment] {
         annotations.comments(sessionID: sessionID)
+    }
+
+    /// The session's comments, or an error when any of them can't be read.
+    func readComments(sessionID: UUID) throws -> [SessionComment] {
+        try annotations.readComments(sessionID: sessionID)
     }
 
     /// Comments for one specific note format, or transcript comments when `format == nil`.
@@ -216,9 +222,16 @@ final class CommentStore {
         annotations.note(sessionID: sessionID)
     }
 
+    /// The note, empty only when there is none; throws when it can't be read.
+    func readNote(sessionID: UUID) throws -> String {
+        try annotations.readNote(sessionID: sessionID)
+    }
+
+    /// `previous`: the text the caller last read or saved. A stored note that
+    /// differs from it is kept, and this returns false.
     @discardableResult
-    func saveNote(sessionID: UUID, text: String, now: Date = Date()) -> Bool {
-        let saved = annotations.saveNote(sessionID: sessionID, text: text, now: now)
+    func saveNote(sessionID: UUID, text: String, replacing previous: String? = nil, now: Date = Date()) -> Bool {
+        let saved = annotations.saveNote(sessionID: sessionID, text: text, replacing: previous, now: now)
         if saved {
             onSessionAnnotationsChanged?(sessionID)
             if noteAuditDue(for: sessionID, now: now) {
@@ -252,6 +265,11 @@ final class CommentStore {
         chats.chatThreads(patientID: patientID)
     }
 
+    /// Whether the thread is stored; throws when that can't be told or it can't be opened.
+    func hasChatThread(id: UUID) throws -> Bool {
+        try chats.hasChatThread(id: id)
+    }
+
     @discardableResult
     func saveChatThread(_ thread: ChatThread, patientID: UUID) -> Bool {
         chats.saveChatThread(thread, patientID: patientID)
@@ -271,25 +289,48 @@ final class CommentStore {
         chats.sessionChat(sessionID: sessionID)
     }
 
+    /// The conversation, empty only when there is none; throws when it can't be read.
+    func readSessionChat(sessionID: UUID) throws -> [ChatMessage] {
+        try chats.readSessionChat(sessionID: sessionID)
+    }
+
+    /// `previous`: the conversation the caller last read or saved. A stored one
+    /// that differs from it is kept, and this returns false.
     @discardableResult
-    func saveSessionChat(_ messages: [ChatMessage], sessionID: UUID, now: Date = Date()) -> Bool {
-        chats.saveSessionChat(messages, sessionID: sessionID, now: now)
+    func saveSessionChat(
+        _ messages: [ChatMessage], sessionID: UUID, replacing previous: [ChatMessage]? = nil, now: Date = Date()
+    ) -> Bool {
+        chats.saveSessionChat(messages, sessionID: sessionID, replacing: previous, now: now)
     }
 
     // MARK: - Patient purge
 
+    /// The kind of the record that says a patient's rows were purged. It holds
+    /// the patient's random id and nothing else, and goes once their files have.
+    private static let purgeKind = "patientPurge"
+
     /// Purges every database row associated with a patient (all chat threads
     /// owned by the patient, and all comments, notes, and session chats for the
-    /// patient's sessions).
+    /// patient's sessions) and records that it did (`isPurged`), in one
+    /// transaction. On failure returns false with every row still there.
     @discardableResult
     func purgePatientRecords(patientID: UUID, sessionIDs: [UUID]) -> Bool {
-        var ok = core.removeAll(ownerID: patientID)
-        for sessionID in sessionIDs {
-            if !core.removeAll(itemID: sessionID) {
-                ok = false
-            }
-        }
-        return ok
+        core.removeAll(
+            ownerID: patientID, itemIDs: sessionIDs,
+            recording: PersistedRecord(id: patientID.uuidString, kind: Self.purgeKind, payload: Data()))
+    }
+
+    /// Whether the patient's rows were purged and their files may still be
+    /// waiting to be removed; nil when the database couldn't be read.
+    func isPurged(patientID: UUID) -> Bool? {
+        core.contains(kind: Self.purgeKind, id: patientID.uuidString)
+    }
+
+    /// Drops the note that the patient's rows were purged. Returns false when
+    /// the database refused the write.
+    @discardableResult
+    func forgetPurge(patientID: UUID) -> Bool {
+        core.remove(kind: Self.purgeKind, id: patientID.uuidString)
     }
 
     // MARK: - Snapshot
@@ -310,22 +351,36 @@ final class CommentStore {
     /// turning encryption on or off converts the whole database in place — the
     /// same contract this method had over the old bespoke tables, now
     /// implemented as one generic pass over every kind via `PersistenceCore`.
-    /// Returns false on any storage error.
+    /// Returns false on any storage error, including a read that stopped early.
     @discardableResult
     func reencrypt(to newProtector: FileProtector) -> Bool {
+        reseal(to: newProtector) { _ in true }
+    }
+
+    /// Seals the records a conversion left readable. Sealed ones aren't touched.
+    func sealPlaintextRecords() -> Bool {
+        protector.isEncrypting && reseal(to: protector) { !RecordPayloadCodec.isSealed($0.payload) }
+    }
+
+    /// Whether every record can be read, and opened with this store's key.
+    var everyRecordOpens: Bool {
+        guard let records = try? core.readEveryRecord() else { return false }
+        return records.allSatisfy { RecordPayloadCodec.openedText(from: $0.payload, using: protector) != nil }
+    }
+
+    private func reseal(to newProtector: FileProtector, where included: (PersistedRecord) -> Bool) -> Bool {
+        guard let records = try? core.readEveryRecord() else { return false }
         // A row that can't be opened or sealed is left untouched and fails the
         // pass, but the remaining rows are still converted.
         var ok = true
-        for kind in Self.allKinds {
-            for record in core.allRecords(kind: kind) {
-                guard let payload = RecordPayloadCodec.reseal(record.payload, from: protector, to: newProtector) else {
-                    ok = false
-                    continue
-                }
-                var resealed = record
-                resealed.payload = payload
-                guard core.put(resealed) else { return false }
+        for record in records where included(record) {
+            guard let payload = RecordPayloadCodec.reseal(record.payload, from: protector, to: newProtector) else {
+                ok = false
+                continue
             }
+            var resealed = record
+            resealed.payload = payload
+            guard core.put(resealed) else { return false }
         }
         return ok
     }

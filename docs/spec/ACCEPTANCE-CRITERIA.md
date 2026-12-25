@@ -21,6 +21,7 @@ Before you start: a Release build and a throwaway data folder, with no earlier A
 - **SETUP-13** Read the Data folder step → it recommends the standard location on this Mac and says any other folder must be on this Mac, not in iCloud Drive, Dropbox, Google Drive, OneDrive or Box or on a network drive, and on an encrypted disk if external.
 - **SETUP-14** With the terms already accepted, click **Use the standard location** → the sheet stays up and says where client records will be kept until you click **Finish setup**.
 - **SETUP-15** A fresh install on an Intel Mac → the setup sheet suggests "After recording, write the summary automatically", says summaries take a while on this Mac and a notification comes when one is ready, and leaves it off until you turn it on. Apple silicon Macs don't see the suggestion.
+- **SETUP-16** Open Aletheia while the disk holding the data folder is disconnected, then connect the disk and click **Try Again** → it says **Your data folder can't be reached** in place of the setup sheet and keeps the choice of folder, and once the disk is back the same folder opens.
 
 ## 2. Add a patient (PATIENT)
 Before you start: setup finished, a data folder chosen, and the disk encrypted with FileVault.
@@ -38,6 +39,8 @@ Before you start: setup finished, a data folder chosen, and the disk encrypted w
 - **PATIENT-12** Edit and save a patient in a Release build → no Medications table appears, and medications stored earlier by a dev build are kept.
 - **PATIENT-13** Drag the line between the patients sidebar and the page (a visible, easy-to-grab strip, as wide as every pane divider) → the sidebar widens or narrows with the drag, stopping between its narrowest and widest usable width; dragged far past its narrowest, it collapses, as **View > Hide Sidebar** does, and dragging from the window's left edge brings it back.
 - **PATIENT-14** Drag the sidebar's edge, or hide it with **View > Hide Sidebar** (⌃⌘S), then quit and reopen Aletheia → the sidebar comes back as it was left: showing the patients list at the width it was dragged to, or hidden until shown again.
+- **PATIENT-15** Delete a patient while one of their sessions is being recorded or transcribed → an "Unable to delete patient" alert asks you to stop the recording, or to wait for or cancel the transcription, and nothing is deleted.
+- **PATIENT-16** Click **Save changes** in the profile editor when the patient's folder can't be written to → "Unable to save changes" says why, and the editor stays open with everything you typed.
 
 ## 3. Start a session (SESSION)
 Before you start: a patient with no sessions.
@@ -106,6 +109,10 @@ Before you start: a session that has a recording and no transcript.
 - **TRANSCRIBE-19** Watch the progress band while a session transcribes → its title reads just "Transcribing…", with no date or model name.
 - **TRANSCRIBE-20** Open the transcript of a call where the client spoke at length → each of their turns starts with the client's first name and wraps across the pane like your own.
 - **TRANSCRIBE-21** Transcribe a call taken on speakers, where the client's voice reached your microphone while you also spoke → the client's words appear once, under their first name, and your own words stay under "You", including when you repeat the client back after they finish.
+- **TRANSCRIBE-22** Transcribe a session where only your microphone held speech → the transcript is saved, the tab says only your microphone was recorded and every line is labeled "You", with **Dismiss**, and an "Only your microphone was transcribed" notification arrives instead of "Transcript ready".
+- **TRANSCRIBE-23** Transcribe a call whose call recording has sound but no speech that could be found → the transcript is saved, the tab says no speech was found in the call audio and every line is labeled "You", and the recording is deleted as after any other transcription.
+- **TRANSCRIBE-24** Click **Transcribe** when part of the recording couldn't be saved to the session after **Stop** → that part is saved first and included; if it still can't be saved, an alert says so, nothing is transcribed and no audio is deleted.
+- **TRANSCRIBE-25** Click **Transcribe** on a session that already has a transcript → "Replace this transcript?" asks before the new transcript replaces it.
 
 ## 6. Comment on the transcript (COMMENT)
 Before you start: a session with a saved transcript and no comments.
@@ -143,9 +150,15 @@ Before you start: a session with a transcript, the AI model downloaded, and a co
 - **NOTE-22** Let a note finish → if its Notes pane is open it scrolls to the end, and a "SOAP note ready" notice appears in the main window wherever you are; **Open Note** opens that note.
 - **NOTE-23** Turn on **Write the summary after recording** in **General**, then record a session and let it transcribe → its summary is written on its own as an unsigned draft, and a "Summary ready" notification arrives with no patient name or initials. While summaries are paused it waits until they're resumed.
 - **NOTE-24** With **Write the summary after recording** off, record a session and let it transcribe → no summary is written and no "Summary ready" notification arrives.
+- **NOTE-43** With **Write the summary after recording** on, let writing the summary fail once and quit → it is written after the next launch. If it fails three times, a "Summary not written" notification says so, with no patient name or initials.
 - **NOTE-25** Generate a Summary at Focus on a session over 30 minutes when the check sends back transcript lines instead of a note → the note keeps its draft with no transcript lines, and the coverage line says the check returned the session material.
 - **NOTE-26** Generate a Summary at Concise, Natural or Detailed → after the session, the AI is asked last for a summary of the whole session at that depth's length (about 80–150, 150–300 or 300–600 words).
-- **NOTE-27** Generate a Summary at Concise when the AI writes more than 150 words → the note keeps its whole sentences up to 150 words and ends on a full sentence, and a later sentence with a risk phrase stays in.
+- **NOTE-31** Edit a note, then click another session without saving → "Save your note edits?" offers **Save**, **Discard Edits** and **Cancel**; if you go to another patient or the note's format changes instead, the edits are still in the editor when you open that note again.
+- **NOTE-32** Edit the transcript, then click **Sign note…** without saving → "Save your transcript edits first?" asks before you can sign.
+- **NOTE-33** Regenerate a note, close the session and open it again before the note is done → **Edit** and **Sign note…** are off until the new note is written and shown; if the saved note is ever not the one on screen, **Sign note…** signs nothing, shows the saved note and says it changed.
+- **NOTE-34** Generate a note and close the session, then let the note fail → a "SOAP note didn't finish" notice appears in the main window, and a "Summary needs attention" notification arrives with no patient name or initials.
+- **NOTE-27** Generate a Summary at Concise when the AI writes more than 150 words → the note keeps its whole sentences up to 150 words and ends on a full sentence, a later sentence with a risk phrase stays in, and the line under the note says it was shortened.
+- **NOTE-38** Generate a SOAP note when the AI reaches the most it may write before finishing → the text written stays, and the line under the note says it reached its length limit and is cut off at the end.
 
 ## 8. Chat and Q&A (CHAT)
 Before you start: a patient with at least two sessions that have transcripts, and the AI model downloaded.
@@ -188,6 +201,8 @@ Before you start: a patient with at least two sessions that have transcripts, an
 - **CHAT-37** Click **Compact** and the AI model runs out of room before it finishes the summary → the summary is thrown away, the conversation stays as it was, and a message says "The summary didn't finish, so the conversation was kept as it was. Try Compact again, or name what to keep, like /compact medication."
 - **CHAT-38** Ask questions at a chosen depth, including late in a long conversation → each answer follows that depth, speaks to you as "you", makes each point once without restating a list, and suggests no action items unless they were agreed in the session or you asked for them.
 - **CHAT-39** Ask a question about a session, then click **Compact** → the "Conversation compacted" card sums up your questions and the answers you got, not the session itself; the transcript is not written out again.
+- **CHAT-48** Ask a question when the AI runs out of room, or fails, part-way through its answer → the answer so far stays, with a line under it saying it stopped before it was finished.
+- **CHAT-49** Ask a question, open something else (or close the **Ask about this patient** window) before the answer is done, then come back → the question is there with its answer still coming, and once it is done it stays in the conversation with whatever you ask next.
 
 ## 9. Summaries prepared in the background (DIGEST)
 Before you start: a patient whose sessions have transcripts too long for this Mac to read at once, and the AI model downloaded.
@@ -230,6 +245,7 @@ Before you start: two patients with transcripts, notes and comments, one session
 - **EXPORT-11** Export a whole session from its header → the file holds the patient's name, date, Summary and Transcript.
 - **EXPORT-12** Pick a folder on a disk that isn't encrypted → a "This disk isn't encrypted" warning appears and nothing has been written to the folder.
 - **EXPORT-13** Click **Export psychotherapy notes…** for a patient with no psychotherapy notes or private comments → "No psychotherapy notes to export" appears before any confirmation or save panel, and nothing is written.
+- **EXPORT-14** Export all records when one saved note can't be read → the export finishes, the toast says 1 item couldn't be read, and the patient's "Read me.txt" names the session and the note, and says what an export never includes.
 
 ## 12. Lock and privacy shield (LOCK)
 Before you start: a Mac that can authenticate with Touch ID or a password.
@@ -247,6 +263,7 @@ Before you start: a Mac that can authenticate with Touch ID or a password.
 - **LOCK-12** Quit and reopen with the key kept, then unlock with Touch ID → patients appear with no passphrase asked, and none showed before.
 - **LOCK-13** On a fresh install, open **Settings** > **Security** → "Lock when Aletheia is hidden" is on; an install that turned it off keeps it off.
 - **LOCK-14** Delete a session's recording whose temporary audio folder can't be removed → the app says the recording wasn't deleted.
+- **LOCK-15** With an encrypted folder and a session open, let Aletheia lock, then unlock → the same patient and session are open again.
 
 ## 13. Encryption at rest (ENCRYPT)
 Before you start: a developer build, or a data folder that is already encrypted; Privacy & Security shows the encryption controls only then.
@@ -260,6 +277,8 @@ Before you start: a developer build, or a data folder that is already encrypted;
 - **ENCRYPT-08** Click **Change Passphrase…** (dev build) → it asks for the current and a new passphrase, and the recovery key keeps working.
 - **ENCRYPT-09** Click **Turn Off…** and confirm (dev build) → files are decrypted before the key is removed.
 - **ENCRYPT-10** Stop a recording while the encrypted data folder is locked (dev build) → the audio stays out of the session folder, transcription doesn't start, and reopening adds it.
+- **ENCRYPT-11** Click **Turn Off…** and confirm while a recording runs (dev build) → it is refused until the recording has ended, and everything stays encrypted.
+- **ENCRYPT-12** Click **Create New Recovery Key…**, or turn on "Unlock automatically on this Mac" (dev build) → it asks for Touch ID or your password first, and cancelling changes nothing.
 
 ## 14. Backups, data folder and upgrades (BACKUP)
 Before you start: some patients and sessions in the data folder, and a copy of it to experiment on.
@@ -268,10 +287,11 @@ Before you start: some patients and sessions in the data folder, and a copy of i
 - **BACKUP-03** Click **Show backups folder in Finder** → the hidden backups folder opens.
 - **BACKUP-04** Delete a patient and open the backups folder → a database snapshot taken just before is there.
 - **BACKUP-05** Open a data folder written by an older version → it opens and upgrades in place with patients and sessions intact.
-- **BACKUP-06** Open a data folder written by a newer version → an "Update Aletheia" alert appears and the files are left untouched.
+- **BACKUP-06** Open a data folder written by a newer version → an "Update Aletheia" alert appears and the files are left untouched; adding a patient or a session shows the alert again and saves nothing.
 - **BACKUP-07** Corrupt one patient.json in a data folder copy and open it → the sidebar says one record couldn't be read, everything else opens and the damaged file is unchanged.
 - **BACKUP-08** In a dev build with encryption on, click **Back up now** and pick another folder → an archive is written there and no session text is readable in it.
 - **BACKUP-09** Restore a backup archive on this Mac → it unlocks with Touch ID or your passphrase; on a new Mac, your recovery key unlocks it.
+- **BACKUP-10** Open a session while its database can't be opened, type in **My Notes** and ask a question, then fix the cause and click **Try again** → the private note and the conversation on file come back, with what you typed and asked after them, and nothing is replaced.
 
 ## 15. Settings (SETTINGS)
 Before you start: setup finished.
@@ -279,7 +299,7 @@ Before you start: setup finished.
 - **SETTINGS-02** Look at the data folder in **General** → its path shows with **Choose…**, and the same folder is in use after relaunch.
 - **SETTINGS-03** Pick Light, then Dark under Appearance → the whole app changes at once and stays that way after relaunch.
 - **SETTINGS-04** Look at the defaults on a fresh install → automatic transcription is on, keeping data out of backups is on, raw audio kept is off, and notification names are off.
-- **SETTINGS-05** Open **AI and models** > **Speech recognition** and download a model → a percent bar fills and the row shows Installed.
+- **SETTINGS-05** Open **AI and models** > **Speech recognition** and download a model → a percent bar fills and the row shows Installed. Closing Settings or asking for the same model again keeps the one download going.
 - **SETTINGS-06** Look at the **Language model** card → there is no engine menu, since the built-in model is the only engine, and Apple Intelligence is off.
 - **SETTINGS-07** Pick a built-in model → its license link shows before anything downloads.
 - **SETTINGS-08** Start the model download → progress reads "Downloading model…" then "Verifying downloaded model…".
@@ -289,13 +309,14 @@ Before you start: setup finished.
 - **SETTINGS-12** Open **Licenses & Legal** → the Terms of Use and Privacy Policy links, **Consent Guide…** and third-party notices are there.
 - **SETTINGS-13** Choose an iCloud Drive or cloud-synced folder as the data folder → it is refused, asking for a folder that stays on this Mac; the current folder is kept.
 - **SETTINGS-14** Open Aletheia with its data folder now synced → a **Move data to this Mac** sheet offers to copy and verify it, then keep or delete the old one.
-- **SETTINGS-15** Open **AI and models** > **Built-in model** → MedGemma 1.5 4B is the default on every Mac; MedGemma 27B is offered on 32 GB+ Apple silicon and is never chosen for you. Both use the Health AI Developer Foundations Terms.
+- **SETTINGS-15** Open **AI and models** > **Built-in model** → MedGemma 1.5 4B is the default on every Mac; MedGemma 27B is offered on 32 GB+ Apple silicon and is never chosen for you. Both use the Health AI Developer Foundations Terms. A model that can no longer be downloaded (Apertus 8B MeditronFO) is offered only on a Mac that has it; chosen but not there, a downloaded model or the default is selected instead.
 - **SETTINGS-16** Update from a version that defaulted to Llama 3.1 8B (or Gemma 4 E2B), having downloaded it and never chosen a model → **Built-in model** still shows it selected; MedGemma is offered, not switched to. With nothing downloaded, MedGemma is the default.
 - **SETTINGS-17** A model download fails → an alert says why and offers **Try Again**, which starts the download again, and **Report a Bug**.
 - **SETTINGS-18** A fresh install on an Intel Mac → **Speech recognition** is set to Base and **AI effort** to Fast for notes and Ask. Speech and the AI run on the CPU there, and the AI reads at most 8K tokens at once whatever the Mac's memory, so even a short session is summarized in parts before Ask reads it.
 - **SETTINGS-19** An Intel Mac whose processor lacks AVX2 (older than 2013) → **AI and models** says this Mac can't run speech recognition or the AI, and transcribing or asking the AI gives that reason instead of crashing. Other Macs see no such notice.
 - **SETTINGS-20** A fresh install on any Mac, Intel or Apple silicon → **Write the summary after recording** in **General** is off.
 - **SETTINGS-21** Open **AI and models** > **Built-in model** → **Free memory after** offers 5, 10 and 15 minutes, 10 on a fresh install, and the choice stays after relaunch. The model is unloaded only once Aletheia has sat that long with no use, no recording, no transcription and no AI work queued or running; a long recording or answer never loses it partway.
+- **SETTINGS-22** While a session is being recorded, saved or transcribed, change the data folder with **Choose…**, a restore or a move → it is refused with the reason and the current folder is kept; once the work has finished, the folder can be changed.
 
 ## 16. Security panel, activity log and Doctor (SECURITY)
 Before you start: a data folder with some activity (unlock, export, delete a patient).
@@ -315,11 +336,12 @@ Before you start: a Release build of Aletheia and an internet connection; to see
 - **UPDATE-03** Turn off Wi-Fi and click **Check for updates** → Settings says it couldn't check, and no alert appears.
 - **UPDATE-04** Run an older build against a newer release → a banner above the main window reads "Aletheia X is available." with **What's New…**, **Remind me later** and **Download update**, without blocking the app; **What's New…** opens a prompt offering **View downloads**, **Skip this version**, **Remind me later** and **Download update**.
 - **UPDATE-05** Click **Remind me later** → the banner (and prompt) closes and the same version is offered at a later check.
-- **UPDATE-06** Click **Skip this version** → automatic checks don't offer it again.
+- **UPDATE-06** Click **Skip this version** → automatic checks don't offer it again, and **Check for updates** says it is available but skipped.
 - **UPDATE-07** Click **Download update** → the disk image downloads, is verified and opens, and Aletheia stays open.
 - **UPDATE-08** Click **Download update** for a release with a mismatched checksum → the file is deleted, nothing is opened, and the generic releases page opens instead.
 - **UPDATE-09** Switch away from and back to Aletheia repeatedly → at most one automatic check runs every 30 minutes.
 - **UPDATE-10** Click **Download update** for a release that lists no checksum → nothing is downloaded and the downloads page opens instead.
+- **UPDATE-11** A newer release needs a newer macOS than this Mac runs → it isn't offered, and **Check for updates** says which macOS it needs.
 
 ## 18. Notifications (NOTIFY)
 Before you start: allow Aletheia notifications in System Settings, and put Aletheia in the background.
@@ -331,6 +353,8 @@ Before you start: allow Aletheia notifications in System Settings, and put Aleth
 - **NOTIFY-06** Turn on "Show patient names in notifications" and transcribe → the notification names the patient in full.
 - **NOTIFY-07** With "Show patient names in notifications" off, finish a transcript, a transcription problem, a note and an export → none of the four notifications shows a name or initials.
 - **NOTIFY-08** Turn on "Show patient names in notifications", lock the app and let a transcription finish → the notification shows no patient name or initials.
+- **NOTIFY-09** Record for 90 seconds with your microphone muted and no call audio → a notification for each says nothing has been heard, once and with no patient name or initials, and the main window and the menu bar panel show the same warnings until sound is heard.
+- **NOTIFY-10** Make five recordings in a row, each over 90 seconds with no call audio, as when seeing clients in person, then a sixth → the sixth shows the warning in the main window and the menu bar panel but sends no notification; after a recording with call audio, the notification comes again.
 
 ## 19. Menu bar item, menus and shortcuts (MENUBAR)
 Before you start: at least one patient and the app unlocked.

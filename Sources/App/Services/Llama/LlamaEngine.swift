@@ -35,6 +35,9 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
     private let expectedModelBytes: Int64?
     /// Loads the weights; replaceable so tests can stop short of the real load.
     private let modelLoader: (URL) -> OpaquePointer?
+    /// Asked before each decode; true makes that decode fail, so a test can see
+    /// what the engine does next. Always false in the app.
+    private let failsDecode: () -> Bool
     /// Metal (all layers on the GPU, flash attention, q8_0 KV cache) or CPU
     /// only. Defaults to `InferenceCompute.usesGPU`; the benchmark sets both.
     let usesGPU: Bool
@@ -146,7 +149,8 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
         cpuThreads: Int = InferenceCompute.cpuThreads,
         reusesPromptCache: Bool = true,
         checksGrammarOnTopTokens: Bool = true,
-        modelLoader: ((URL) -> OpaquePointer?)? = nil
+        modelLoader: ((URL) -> OpaquePointer?)? = nil,
+        failsDecode: @escaping () -> Bool = { false }
     ) {
         self.modelURL = modelURL
         self.adapterURL = adapterURL
@@ -156,6 +160,7 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
         self.reusesPromptCache = reusesPromptCache
         self.checksGrammarOnTopTokens = checksGrammarOnTopTokens
         self.modelLoader = modelLoader ?? { Self.loadModel(at: $0, usesGPU: usesGPU) }
+        self.failsDecode = failsDecode
         self.defaultSampling = sampling
         self.budget = budget
     }
@@ -361,6 +366,9 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
             }
 
             guard let loadedModel = modelLoader(modelURL) else {
+                // A pinned file of the right size was checked when it was
+                // downloaded, so this is far more likely memory than damage.
+                if expectedModelBytes != nil { throw LocalLLMEngineError.modelDidNotLoad }
                 throw LocalLLMEngineError.loadFailed(
                     "Couldn't load the built-in model at \(modelURL.lastPathComponent)."
                 )
@@ -408,10 +416,7 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
             trainContext: Int(llama_model_n_ctx_train(model)), budget: budget)
         if let context, contextTokens >= target { return context }
 
-        if let context { llama_free(context) }
-        context = nil
-        contextTokens = 0
-        cachedTokens = []
+        freeContextOnQueue()
 
         // On the GPU, flash attention and a q8_0 KV cache halve the cache's
         // memory (the limit on a long session) and speed up long-context
@@ -477,18 +482,32 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
             llama_adapter_lora_free(adapter)
         }
         adapter = nil
-        if let context {
-            llama_free(context)
-        }
-        context = nil
-        contextTokens = 0
-        cachedTokens = []
+        freeContextOnQueue()
         if let model {
             llama_model_free(model)
             Self.liveModels.add(-1)
         }
         model = nil
         bans = []
+    }
+
+    /// Frees the context and its KV cache; the weights stay loaded, and the next
+    /// request makes a new one. Must only run on `queue`.
+    private func freeContextOnQueue() {
+        if let context { llama_free(context) }
+        context = nil
+        contextTokens = 0
+        cachedTokens = []
+    }
+
+    /// Decodes `batch`, or throws. After a failed GPU command the context
+    /// refuses every later decode, so a failure frees it: trying again then
+    /// starts from a new one. The caller must not touch `context` after a
+    /// throw. Must only run on `queue`.
+    private func decode(_ batch: llama_batch, in context: OpaquePointer) throws {
+        if !failsDecode(), llama_decode(context, batch) == 0 { return }
+        freeContextOnQueue()
+        throw LocalLLMEngineError.generationFailed("The model failed to decode a batch.")
     }
 
     /// Models loaded right now, across every engine.
@@ -620,7 +639,7 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
             llama_sampler_chain_add(chain, llama_sampler_init_dist(seed))
         }
 
-        var output = ""
+        var output = UTF8Accumulator()
         let maxTokens = max(1, request.sampling.maxTokens)
 
         // `llama_batch_get_one` stores the token pointer inside the batch it
@@ -647,13 +666,11 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
         let parts = (promptCount + chunk - 1) / chunk
         var offset = 0
         while promptCount - offset > chunk {
-            if isCancelled() { return output }
+            if isCancelled() { return output.text }
             var report = AIRunStats()
             report.prefill = PrefillProgress(part: offset / chunk + 1, total: parts)
             onStats?(report)
-            guard llama_decode(context, llama_batch_get_one(tokenStore + offset, Int32(chunk))) == 0 else {
-                throw LocalLLMEngineError.generationFailed("The model failed to decode a batch.")
-            }
+            try decode(llama_batch_get_one(tokenStore + offset, Int32(chunk)), in: context)
             cachedTokens.append(contentsOf: UnsafeBufferPointer(start: tokenStore + offset, count: chunk))
             offset += chunk
         }
@@ -666,9 +683,7 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
         var finished = false
         while produced < maxTokens {
             if isCancelled() { break }
-            guard llama_decode(context, batch) == 0 else {
-                throw LocalLLMEngineError.generationFailed("The model failed to decode a batch.")
-            }
+            try decode(batch, in: context)
             cachedTokens.append(contentsOf: UnsafeBufferPointer(start: batch.token, count: Int(batch.n_tokens)))
             if readEnd == nil {
                 // The GPU runs the prompt asynchronously: wait for it, so the
@@ -686,9 +701,9 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
             let next = screen?.sample(logits: llama_get_logits_ith(context, -1))
                 ?? llama_sampler_sample(chain, context, -1)
             if llama_vocab_is_eog(vocab, next) { finished = true; break }
-            output += piece(for: next, vocab: vocab)
+            output.append(piece(for: next, vocab: vocab))
             produced += 1
-            onToken?(output)
+            onToken?(output.text)
             // Reuse the same stable storage for the single next token, so the
             // batch keeps pointing at live memory for the decode above on the
             // following iteration.
@@ -709,7 +724,7 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
             lastStats = stats
             onStats?(stats)
         }
-        return output
+        return output.text
     }
 
     /// The tokens a reply may never contain: every control token except those
@@ -723,12 +738,13 @@ final class LlamaEngine: LocalLLMEngine, @unchecked Sendable {
         (0..<tokenCount).filter { isControl($0) && !endsTurn($0) }
     }
 
-    /// Detokenizes a single token to its text piece, as plain text.
-    private func piece(for token: llama_token, vocab: OpaquePointer) -> String {
+    /// Detokenizes a single token to its bytes, as plain text. They can end
+    /// part-way through a character (see `UTF8Accumulator`).
+    private func piece(for token: llama_token, vocab: OpaquePointer) -> [UInt8] {
         var buffer = [CChar](repeating: 0, count: 256)
         let count = llama_token_to_piece(vocab, token, &buffer, Int32(buffer.count), 0, false)
-        guard count > 0 else { return "" }
-        return String(decoding: buffer[0..<Int(count)].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        guard count > 0 else { return [] }
+        return buffer[0..<Int(count)].map { UInt8(bitPattern: $0) }
     }
 }
 

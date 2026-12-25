@@ -14,7 +14,9 @@ name: Auto Release
 # main, never on the push itself, so a red or cancelled build is never tagged.
 # Smoke Test cancels superseded runs, so the newest passing run releases the
 # whole range since the last tag. If main has moved past the tested commit the
-# run steps aside and the newer commit's run releases instead.
+# run steps aside and the newer commit's run releases instead, unless only
+# documentation changed: no run is coming for that, so this one releases main as
+# it is now (scripts/release-tip.sh).
 #
 # Nothing releasable since the last tag ⇒ the job succeeds and does nothing, so
 # routine merges don't cut versions. Use the manual "Run workflow" button to
@@ -27,7 +29,7 @@ on:
     workflows: ["Smoke Test"]
     types: [completed]
     branches: [main]
-  # Docs-only merges never start Smoke Test (it ignores markdown and docs/), so
+  # Docs-only merges never start Smoke Test (its push filter skips them), so
   # they never reach here. compute-release.sh applies the same rule over the whole
   # tag range as the authoritative gate (so a later code push still releases the
   # docs that rode along).
@@ -74,18 +76,25 @@ jobs:
           # checkout falls back to GITHUB_TOKEN as before.
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
-      - name: Check main has not moved past the tested commit
+      - name: Check no newer code is waiting for its own run
         id: tip
         if: github.event_name == 'workflow_run'
         env:
           TESTED: ${{ github.event.workflow_run.head_sha }}
         run: |
+          set -euo pipefail
           git fetch --no-tags origin main
-          if [ "$(git rev-parse FETCH_HEAD)" = "$TESTED" ]; then
-            echo "stale=false" >> "$GITHUB_OUTPUT"
-          else
+          TIP="$(git rev-parse FETCH_HEAD)"
+          STATE="$(./scripts/release-tip.sh "$TESTED" "$TIP")"
+          if [ "$STATE" != "current" ]; then
             echo "stale=true" >> "$GITHUB_OUTPUT"
             echo "main has moved past $TESTED; the run for the newer commit will release."
+            exit 0
+          fi
+          echo "stale=false" >> "$GITHUB_OUTPUT"
+          if [ "$TIP" != "$TESTED" ]; then
+            echo "Only documentation changed since $TESTED; releasing from $TIP."
+            git checkout --quiet --detach "$TIP"
           fi
 
       - name: Compute next version

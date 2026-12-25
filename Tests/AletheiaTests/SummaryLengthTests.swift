@@ -48,6 +48,31 @@ final class SummaryLengthTests: XCTestCase {
         }
     }
 
+    private final class Flag: @unchecked Sendable {
+        var isSet = false
+    }
+
+    /// Whether `held` reports sentences left out of `text` at `ceiling` words.
+    private func reportsLeftOut(_ text: String, ceiling: Int) async throws -> Bool {
+        let flag = Flag()
+        let stream = AsyncThrowingStream<String, Error> { continuation in
+            continuation.yield(text)
+            continuation.finish()
+        }
+        for try await _ in SummaryLength.held(stream, ceiling: ceiling, phrases: phrases, onLeftOut: { flag.isSet = true }) {}
+        return flag.isSet
+    }
+
+    func testSaysWhenSentencesWereLeftOutAndOnlyThen() async throws {
+        let short = try await reportsLeftOut(sentences(2), ceiling: 10)
+        XCTAssertFalse(short)
+        let long = try await reportsLeftOut(sentences(5), ceiling: 10)
+        XCTAssertTrue(long)
+        // Everything past the ceiling is about risk, so it all stays.
+        let onlyRisk = try await reportsLeftOut(sentences(2) + " She denied thoughts of suicide.", ceiling: 10)
+        XCTAssertFalse(onlyRisk)
+    }
+
     func testTheStreamTrimsEverySnapshot() async throws {
         let stream = AsyncThrowingStream<String, Error> { continuation in
             continuation.yield("Point 1 was talked about.")

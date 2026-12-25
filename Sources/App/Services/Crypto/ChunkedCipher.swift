@@ -93,11 +93,38 @@ enum ChunkedCipher {
             try output.write(contentsOf: framed)
         }
         guard readFully(input, 1).isEmpty else { throw ChunkedError.sourceChanged }
+        // The caller may delete the original as soon as this returns.
+        try output.synchronize()
     }
 
     /// Opens a file produced by `seal` into `dst`. Throws on a wrong key, a
     /// tampered/reordered/truncated file, an unknown version, or a non-envelope.
     static func open(fileAt src: URL, to dst: URL, using key: SymmetricKey) throws {
+        var output: FileHandle?
+        defer { try? output?.close() }
+        try decrypt(fileAt: src, using: key, begin: {
+            // Plaintext output: owner-only regardless of umask.
+            FileManager.default.createFile(atPath: dst.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            output = try FileHandle(forWritingTo: dst)
+        }, chunk: { opened in
+            try output?.write(contentsOf: opened)
+        })
+        try output?.synchronize()
+    }
+
+    /// Checks that `src` opens with `key`, writing nothing. Throws as `open` does.
+    static func verify(fileAt src: URL, using key: SymmetricKey) throws {
+        try decrypt(fileAt: src, using: key, begin: {}, chunk: { _ in })
+    }
+
+    /// Checks the header and size of `src`, calls `begin`, then hands each
+    /// decrypted chunk to `chunk` in order.
+    private static func decrypt(
+        fileAt src: URL,
+        using key: SymmetricKey,
+        begin: () throws -> Void,
+        chunk: (Data) throws -> Void
+    ) throws {
         let input = try FileHandle(forReadingFrom: src)
         defer { try? input.close() }
 
@@ -122,10 +149,7 @@ enum ChunkedCipher {
         guard !minOverflow, minBody <= bodySize else { throw ChunkedError.truncated }
         guard !maxOverflow, bodySize <= maxBody else { throw ChunkedError.trailingData }
 
-        // Plaintext output: owner-only regardless of umask.
-        FileManager.default.createFile(atPath: dst.path, contents: nil, attributes: [.posixPermissions: 0o600])
-        let output = try FileHandle(forWritingTo: dst)
-        defer { try? output.close() }
+        try begin()
 
         for index in 0..<chunkCount {
             let lenData = readFully(input, 4)
@@ -135,8 +159,7 @@ enum ChunkedCipher {
             let combined = readFully(input, len)
             guard combined.count == len else { throw ChunkedError.truncated }
             let box = try AES.GCM.SealedBox(combined: combined)
-            let opened = try AES.GCM.open(box, using: key, authenticating: header + index.bigEndianBytes)
-            try output.write(contentsOf: opened)
+            try chunk(try AES.GCM.open(box, using: key, authenticating: header + index.bigEndianBytes))
         }
         if !readFully(input, 1).isEmpty { throw ChunkedError.trailingData }
     }

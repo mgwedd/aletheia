@@ -73,10 +73,19 @@ final class ProfileEditing {
         draft.medications[index].dose = dose
     }
 
+    /// What the "Unable to save changes" alert says after a save that didn't go
+    /// through; the editor then stays open. Nil once a save closed it.
+    private(set) var saveProblem: String?
+
     func save() {
         guard draft.canSave else { return }
         let draft = draft
-        app.appModel.updatePatient(id: id) { draft.apply(to: &$0) }
+        do {
+            try app.appModel.savePatient(id: id) { draft.apply(to: &$0) }
+            saveProblem = nil
+        } catch {
+            saveProblem = error.localizedDescription
+        }
     }
 
     /// Cancel or close: with unsaved changes the editor asks first.
@@ -99,6 +108,11 @@ struct PatientDeletion {
         guard deleteEnabled else { return }
         try app.appModel.deletePatient(patient)
     }
+}
+
+/// The result of confirming the delete of a patient: the alert's message, or nil when it went through.
+struct DeleteAttempt {
+    let refusal: String?
 }
 
 /// A place on disk, for "is it gone".
@@ -132,6 +146,13 @@ extension Given {
             $0.notes = notes
             $0.medications = medications.map { Medication(name: $0.name, dose: $0.dose) }
         }
+    }
+
+    /// Makes the patient's folder read-only, or writable again.
+    func folder(of patient: Patient, isWritable: Bool) throws {
+        let store = try XCTUnwrap(app.appModel.store)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: isWritable ? 0o700 : 0o500], ofItemAtPath: store.patientDir(for: patient).path)
     }
 
     func folder(of patient: Patient) throws -> DataLocation {
@@ -191,6 +212,17 @@ extension When {
         let notice = DeletePatientConfirmation(patientName: patient.name, sessionDates: sessionDates).paragraphs
         return PatientDeletion(
             app: app, patient: patient, folder: store.patientDir(for: patient), typedName: typed, notice: notice)
+    }
+
+    /// Types the patient's name and clicks Delete Patient.
+    func deletePatientAnyway(_ patient: Patient) throws -> DeleteAttempt {
+        let confirmation = try askToDeletePatient(patient, typing: patient.name)
+        do {
+            try confirmation.confirm()
+            return DeleteAttempt(refusal: nil)
+        } catch {
+            return DeleteAttempt(refusal: error.localizedDescription)
+        }
     }
 
     /// The patient as stored on disk, read back fresh.
@@ -280,6 +312,13 @@ extension Then where Subject == Patient {
 
 @MainActor
 extension Then where Subject == ProfileEditing {
+    func staysOpen(withNotes notes: String) {
+        expect(subject.saveProblem?.isEmpty == false, "expected the editor to say the changes weren't saved")
+        expectEqual(subject.draft.notes, notes, "the notes still in the editor")
+    }
+    func closed() {
+        expect(subject.saveProblem == nil, "expected the save to go through, the editor said: \(subject.saveProblem ?? "")")
+    }
     func cannotSave(because problem: String) {
         expect(!subject.canSave, "expected Save changes to be disabled")
         expectEqual(subject.nameProblem, problem, "the problem shown under the name")
@@ -313,6 +352,15 @@ extension Then where Subject == PatientDeletion {
             expect(text.contains(phrase), "expected the confirmation to mention \"\(phrase)\", it says: \(text)")
         }
     }
+}
+
+extension Then where Subject == DeleteAttempt {
+    func wasRefused(because words: String) {
+        expect(subject.refusal?.contains(words) == true,
+               "expected the delete to be refused with \"\(words)\", found \(subject.refusal ?? "no refusal")")
+    }
+
+    func wentThrough() { expect(subject.refusal == nil, "the delete was refused: \(subject.refusal ?? "")") }
 }
 
 extension Then where Subject == DataLocation {

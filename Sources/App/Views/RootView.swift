@@ -25,6 +25,8 @@ struct RootView: View {
     @ObservedObject private var setAside = SetAsideRecordings.shared
     @Environment(\.openWindow) private var openWindow
     @State private var selectedPatient: Patient?
+    /// Where to come back to once the encrypted folder is unlocked again.
+    @State private var heldPage: AppNavigator.OpenPage?
     @State private var showSettings = false
     /// The full update prompt, opened from the update banner's "What's New…".
     @State private var showUpdateDetails = false
@@ -166,21 +168,9 @@ struct RootView: View {
         }
         // `selectedPatient` is a snapshot; keep it in step with saves (matched by
         // id) so the detail view and sidebar selection never hold a stale copy.
-        // The detail view's identity is keyed on the id alone, so this refresh
+        // The detail view's identity is keyed on the id and folder, so this refresh
         // doesn't recreate it or drop in-progress edits.
-        .onChange(of: appModel.patients) { _, patients in
-            guard let current = selectedPatient else {
-                selectedPatient = patients.first
-                return
-            }
-            if let fresh = patients.first(where: { $0.id == current.id }) {
-                if fresh != current {
-                    selectedPatient = fresh
-                }
-            } else {
-                selectedPatient = patients.first
-            }
-        }
+        .onChange(of: appModel.patients) { _, patients in updateSelection(from: patients) }
         .onChange(of: navigator.pendingPatientID) { _, _ in navigateToPendingPatient() }
         .onAppear { navigateToPendingPatient() }
         .onChange(of: navigator.offeredLicenseKey) { _, _ in showOfferedLicenseKey() }
@@ -193,12 +183,36 @@ struct RootView: View {
     private var detailContent: some View {
         if let selectedPatient, appModel.patients.contains(where: { $0.id == selectedPatient.id }) {
             PatientDetailView(patient: selectedPatient, onEditProfile: { field in editingFocus = field; editingProfile = selectedPatient })
-                .id(selectedPatient.id)
+                .id(PageIdentity(patientID: selectedPatient.id, dataFolder: appModel.lastDataRootPath))
                 .background(Theme.window.color)
         } else {
             SearchHomeView(
                 model: search, onOpen: { openSearchResult($0) }, isFocused: $homeSearchFocused
             )
+            // So no patient's name is left in the title bar.
+            .navigationTitle(LockCoverPolicy.appTitle)
+        }
+    }
+
+    /// What makes a patient page the same page. The folder is part of it: a copy
+    /// of the data folder holds the same patients, and a page left up from the
+    /// folder before would show, and save, that folder's content.
+    private struct PageIdentity: Hashable {
+        let patientID: UUID
+        let dataFolder: String?
+    }
+
+    private func updateSelection(from patients: [Patient]) {
+        let next = PatientSelection.next(
+            current: selectedPatient?.id, openPage: navigator.openPage, heldPage: heldPage,
+            patientIDs: patients.map(\.id),
+            folderLocked: encryption.state == .lockedNeedsPassphrase || encryption.state == .keystoreMissing)
+        heldPage = next.heldPage
+        let patient = patients.first { $0.id == next.patientID }
+        if patient != selectedPatient { selectedPatient = patient }
+        // A session asked for since the lock wins over the one that was open.
+        if let patient, let sessionID = next.sessionID, navigator.pendingSession == nil {
+            navigator.requestOpenSession(patientID: patient.id, sessionID: sessionID)
         }
     }
 
@@ -298,12 +312,16 @@ struct RootView: View {
         showSettings = true
     }
 
-    /// Honors a navigation request from an App Intent (Siri/Shortcuts).
+    /// Honors a navigation request from outside this window's own controls: a
+    /// note-ready notice, the menu bar, Spotlight or an App Intent.
     private func navigateToPendingPatient() {
         guard let id = navigator.pendingPatientID else { return }
         appModel.refreshPatients()
         if let match = appModel.patients.first(where: { $0.id == id }) {
             selectedPatient = match
+            // Results would stay over the page that was asked for.
+            search.clear()
+            searchFocused = false
         }
         navigator.pendingPatientID = nil
     }
@@ -360,26 +378,25 @@ private struct SearchActivityReporting: ViewModifier {
     }
 }
 
-/// Runs the global search whenever its query, its limits or the index change
-/// (each run cancels the one before), and binds ⌘F for the window.
+/// Runs the global search whenever its query or its limits change (each run
+/// cancels the one before), keeps it current as the index changes, and binds
+/// ⌘F for the window.
 private struct GlobalSearchRunning: ViewModifier {
     @ObservedObject var search: GlobalSearchModel
     let appModel: AppModel
     var isFocused: FocusState<Bool>.Binding
-    @State private var indexRevision = 0
 
     private struct Run: Equatable {
         let query: String
         let limits: GlobalSearchLimits
-        let revision: Int
     }
 
     func body(content: Content) -> some View {
         content
             .background { GlobalSearchHotkey(isFocused: isFocused) }
-            .task(id: Run(query: search.query, limits: search.limits, revision: indexRevision)) {
-                await search.run(store: appModel.store)
+            .task(id: Run(query: search.query, limits: search.limits)) {
+                await search.runAndRefresh(
+                    store: { appModel.store }, revision: { appModel.searchIndexMonitor.revision })
             }
-            .onReceive(appModel.searchIndexMonitor.$revision) { indexRevision = $0 }
     }
 }

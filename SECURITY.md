@@ -65,7 +65,9 @@ builds do not offer, so it is unavailable in them. Where it is available, it
 refuses synced folders (iCloud Drive, Dropbox and similar), network locations and
 unencrypted removable disks, and never uploads the copy. Restore from backup
 unpacks a backup into a new, empty folder, never over existing data, and refuses
-a wrong passphrase or an archive that has been altered. Each successful backup and
+a wrong passphrase or an archive that has been altered. Each archive has its own key
+file next to it (`.keystore.json`, wrapped by the passphrase and recovery key in use
+when it was made); keep the two together. Each successful backup and
 restore is recorded once in the audit log. Nothing is backed up to iCloud.
 Point-in-time database snapshots (`.backups/snapshots/` and
 `.backups/migrations/`, via SQLite's `VACUUM INTO`) protect schema migrations,

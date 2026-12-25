@@ -117,6 +117,8 @@ final class SensitiveActionGateTests: XCTestCase {
             ("weakenIdleLock", "settings.idleAutoLockMinutes = newValue.rawValue"),
             ("disableEncryption", "disableEncryption()"),
             ("changePassphrase", "showChangePassphraseSheet = true"),
+            ("replaceRecoveryKey", "showNewRecoveryKeySheet = true"),
+            ("rememberKey", "setRemembered(true)"),
             ("changeDataFolder", "chooseFolder()"),
             ("exportActivityLog", "exportLog()"),
             ("exportActivityLog", "verifyIntegrityAndExportReport()"),
@@ -131,6 +133,8 @@ final class SensitiveActionGateTests: XCTestCase {
         // The app-lock switch binds to the gated binding, never straight to the setting.
         XCTAssertFalse(source.contains("$settings.appLockEnabled"))
         XCTAssertFalse(source.contains("$settings.idleAutoLockMinutes"))
+        // The same for keeping the key on this Mac.
+        XCTAssertFalse(source.contains("$rememberOnDevice"))
     }
 
     func testGatedCallsAreNotAlsoReachableUngated() throws {

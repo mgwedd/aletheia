@@ -37,7 +37,7 @@ struct PatientChatView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var recorder: SessionRecorder
 
-    @StateObject private var chat = PatientChatModel()
+    @StateObject private var chat: PatientChatModel
     @State private var errorMessage: String?
     /// Set when a request failed because the local AI engine is down or missing
     /// its model; the alert offers a one-click fix and then re-asks the pending question.
@@ -48,6 +48,13 @@ struct PatientChatView: View {
     @State private var confirmingDeleteAll = false
     /// The Chats list's width, dragged by its edge; kept per window.
     @SceneStorage("chatThreadsWidth") private var threadListWidth = Double(ChatThreadsLayout.idealWidth)
+
+    /// `chats` hands back this patient's chat if it is still being answered.
+    init(patient: Patient, chats: RunningChats, onDone: @escaping () -> Void) {
+        self.patient = patient
+        self.onDone = onDone
+        _chat = StateObject(wrappedValue: chats.chat(patient: patient.id))
+    }
 
     private var threads: [ChatThread] { chat.threads }
     private var selectedThreadID: UUID? { chat.selectedThreadID }
@@ -73,6 +80,10 @@ struct PatientChatView: View {
             .padding(.vertical, 14)
             .background(Theme.window.color)
             .themeDivider(.bottom)
+            // A database that couldn't be opened is open now: list the chats it holds.
+            .onChange(of: appModel.databaseState) { _, state in
+                if state == .available { chat.databaseOpened() }
+            }
 
             AIEngineBanner()
 

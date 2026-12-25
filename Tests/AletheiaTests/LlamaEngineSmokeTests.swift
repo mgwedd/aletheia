@@ -5,12 +5,16 @@ import XCTest
 /// unless `ALETHEIA_TEST_GGUF` points at a model file, so CI (which has none)
 /// still passes. Synthetic text only.
 final class LlamaEngineSmokeTests: XCTestCase {
-    private func engine() throws -> LlamaEngine {
+    private func modelURL() throws -> URL {
         try XCTSkipUnless(LlamaRuntime.isBuilt, "llama runtime not linked")
         let path = ProcessInfo.processInfo.environment["ALETHEIA_TEST_GGUF"] ?? ""
         try XCTSkipIf(path.isEmpty || !FileManager.default.fileExists(atPath: path),
                       "Set ALETHEIA_TEST_GGUF to a GGUF file to run")
-        return LlamaEngine(modelURL: URL(fileURLWithPath: path), sampling: LocalLLMSampling(maxTokens: 32))
+        return URL(fileURLWithPath: path)
+    }
+
+    private func engine() throws -> LlamaEngine {
+        LlamaEngine(modelURL: try modelURL(), sampling: LocalLLMSampling(maxTokens: 32))
     }
 
     func testGeneratesTokens() async throws {
@@ -38,6 +42,27 @@ final class LlamaEngineSmokeTests: XCTestCase {
         let out = try await engine.generate(request)
         print("LLAMA_SMOKE grammar: \(out.debugDescription)")
         XCTAssertTrue(out.hasPrefix("## Subjective\n"))
+        engine.unload()
+    }
+
+    /// A failed decode leaves llama.cpp's GPU context refusing every later one,
+    /// so the engine must start the next request from a new context.
+    func testAFailedDecodeDropsTheContextSoTheNextRequestWorks() async throws {
+        var decodes = 0
+        let engine = LlamaEngine(
+            modelURL: try modelURL(), adapterURL: nil, sampling: LocalLLMSampling(maxTokens: 32),
+            failsDecode: { decodes += 1; return decodes == 1 })
+        let request = LocalLLMRequest(prompt: "Say hello.", sampling: LocalLLMSampling(maxTokens: 8))
+        do {
+            _ = try await engine.generate(request)
+            XCTFail("the first decode fails")
+        } catch let error as LocalLLMEngineError {
+            XCTAssertEqual(error, .generationFailed("The model failed to decode a batch."))
+        }
+        XCTAssertEqual(engine.contextTokens, 0, "the context was freed")
+        XCTAssertEqual(engine.state, .ready, "the weights were kept")
+        let reply = try await engine.generate(request)
+        XCTAssertFalse(reply.isEmpty)
         engine.unload()
     }
 

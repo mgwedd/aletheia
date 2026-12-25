@@ -59,7 +59,10 @@ extension Prompts {
             included = "showing the top \(plural(shown, "transcript passage"))"
         }
         var lines: [String]
-        if result.terms.isEmpty {
+        if result.unavailable {
+            lines = ["Search could not run, so no count was made. Do not say anything was not discussed."]
+            if !whole { lines.append("Not every transcript fits: \(included).") }
+        } else if result.terms.isEmpty {
             lines = ["Search: the question has no searchable words, so no count was made. Do not say anything was not discussed."]
             if !whole { lines.append("Not every transcript fits: \(included).") }
         } else {

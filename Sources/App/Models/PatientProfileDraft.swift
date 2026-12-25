@@ -86,11 +86,12 @@ struct PatientProfileDraft: Equatable {
 }
 
 /// Whether what was typed in the delete-patient confirmation names the patient
-/// (trimmed, case-insensitive).
+/// (case-insensitive; stray spaces in either don't count, since a patient is
+/// saved with the name exactly as it was first typed).
 enum PatientDeletionConfirmation {
     static func matches(typed: String, patientName: String) -> Bool {
-        typed.trimmingCharacters(in: .whitespaces)
-            .localizedCaseInsensitiveCompare(patientName) == .orderedSame
+        guard let typed = Patient.normalizedName(typed), let name = Patient.normalizedName(patientName) else { return false }
+        return typed.localizedCaseInsensitiveCompare(name) == .orderedSame
     }
 }
 

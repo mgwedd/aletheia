@@ -94,7 +94,7 @@ final class AllRecordsExportTests: XCTestCase {
         XCTAssertEqual(outcome.sessionCount, 3)
         // Jane: Read me + transcript; Sam: Read me + transcript + note; 2 recordings; top Read me.
         XCTAssertEqual(outcome.fileCount, 8)
-        let leftovers = try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.contains(".partial-") }
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.contains("(incomplete)") }
         XCTAssertEqual(leftovers, [])
     }
 
@@ -291,5 +291,111 @@ final class AllRecordsExportTests: XCTestCase {
                        "2 patients, 3 sessions, 7 files in a folder.")
         XCTAssertEqual(ExportStatusToast.summary(.init(sessionCount: 1, fileCount: 2, byteCount: 1)),
                        "1 session, 2 files in a zip of text files.")
+    }
+
+    // MARK: - What isn't in the export
+
+    func testTheReadMeSaysWhatIsLeftOutOnPurpose() throws {
+        let source = FakeSource([("Jane", [ArchiveSession(date: Self.date(1), transcript: "x", notes: [], summary: "")])])
+        let destination = root.appendingPathComponent("out")
+        _ = try AllRecordsExport.write(from: source, to: destination, progress: { _, _ in }, isCancelled: { false })
+        for path in ["Read me.txt", "Jane records/Read me.txt"] {
+            XCTAssertTrue(try text(destination.appendingPathComponent(path)).contains(PatientArchive.notIncluded), path)
+        }
+        let settings = try String(
+            contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("Sources/App/Views/SettingsView.swift"), encoding: .utf8)
+        XCTAssertTrue(settings.contains("(clinical history, medications, AI conversations, private comments and psychotherapy notes are not included)"))
+    }
+
+    func testANoteThatCannotBeReadIsNamedAndCounted() throws {
+        var session = ArchiveSession(date: Self.date(1), transcript: "x", notes: [], summary: "")
+        session.unreadable = ["SOAP note"]
+        let source = FakeSource([("Jane", [session])])
+        source.unreadableSessionCount = 1
+        let destination = root.appendingPathComponent("out")
+
+        let outcome = try AllRecordsExport.write(from: source, to: destination, progress: { _, _ in }, isCancelled: { false })
+
+        XCTAssertEqual(outcome.unreadableCount, 2)
+        XCTAssertTrue(ExportStatusToast.summary(outcome).hasSuffix("2 items couldn't be read and aren't included. See Read me.txt."))
+        XCTAssertTrue(try text(destination.appendingPathComponent("Jane records/Read me.txt")).contains("- 2026-03-01 09.30: SOAP note"))
+        let top = try text(destination.appendingPathComponent("Read me.txt"))
+        XCTAssertTrue(top.contains("Notes that couldn't be read and are not included (see each patient's Read me.txt): 1"), top)
+    }
+
+    func testANoteOnDiskThatCannotBeReadIsNamedNotDropped() throws {
+        let data = root.appendingPathComponent("data")
+        let key = SymmetricKey(size: .bits256)
+        let store = Store(root: data, protector: FileProtector(key: key))
+        let patient = try store.createPatient(name: "Alex Doe")
+        let session = try store.createSession(for: patient, on: Self.date(3))
+        try store.saveNote("S: ok", for: patient, session: session, format: .soap)
+        try store.saveNote("D: ok", for: patient, session: session, format: .dap)
+        // Sealed with a key this folder doesn't have.
+        let note = store.sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: .dap))
+        try FileProtector(key: SymmetricKey(size: .bits256)).write("D: ok", to: note)
+
+        XCTAssertThrowsError(try store.readNote(for: patient, session: session, format: .dap))
+        XCTAssertNil(try store.readNote(for: patient, session: session, format: .birp), "no note is not an error")
+        let loaded = try ArchiveLoader.load(store: store, patient: patient, session: session)
+        XCTAssertEqual(loaded.notes.map(\.formatName), ["SOAP"])
+        XCTAssertEqual(loaded.unreadable, ["DAP note"])
+
+        // The one-session file says "none recorded" when there is none, so it fails instead.
+        XCTAssertNoThrow(try store.exportSessionMarkdown(patient: patient, session: session))
+        let transcript = store.sessionDir(for: patient, session: session).appendingPathComponent("transcript.txt")
+        try FileProtector(key: SymmetricKey(size: .bits256)).write("Therapist: hello.", to: transcript)
+        XCTAssertThrowsError(try store.exportSessionMarkdown(patient: patient, session: session))
+    }
+
+    // MARK: - After an interrupted export
+
+    func testOnlyTheAppsOwnPartialFoldersAreRecognised() {
+        let id = UUID().uuidString
+        for name in ["Aletheia records 2026-10-23 (incomplete) \(id)", "Aletheia records 2026-10-23 (2) (incomplete) \(id)",
+                     ".Aletheia records 2026-10-23.partial-\(id)", ".Aletheia records 2026-10-23 (2).partial-\(id)"] {
+            XCTAssertTrue(AllRecordsExport.isPartialFolderName(name), name)
+        }
+        for name in ["Aletheia records 2026-10-23", "Aletheia records 2026-10-23 (incomplete)", "Aletheia records 2026-10-23 (2)",
+                     "Aletheia records (incomplete) \(id)", "My Aletheia records 2026-10-23 (incomplete) \(id)",
+                     "Aletheia records 2026-10-23 (incomplete) \(id) copy", "Notes (incomplete) \(id)", ".partial-\(id)",
+                     "Aletheia records 2026-10-23 (incomplete) \(id)\n"] {
+            XCTAssertFalse(AllRecordsExport.isPartialFolderName(name), name)
+        }
+        let name = "Aletheia records 2026-10-23"
+        let partial = AllRecordsExport.partialFolder(for: root.appendingPathComponent(name)).lastPathComponent
+        XCTAssertTrue(partial.hasPrefix(name + " (incomplete) "), "visible, and says what it is: \(partial)")
+        XCTAssertTrue(AllRecordsExport.isPartialFolderName(partial))
+    }
+
+    func testTheNextExportRemovesWhatAnInterruptedOneLeft() throws {
+        let fm = FileManager.default
+        let id = UUID().uuidString
+        let leftovers = ["Aletheia records 2026-03-01 (incomplete) \(id)", ".Aletheia records 2026-03-01.partial-\(id)"]
+        let kept = ["Aletheia records 2026-03-01", "Taxes"]
+        for name in leftovers + kept {
+            let folder = root.appendingPathComponent(name, isDirectory: true)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: folder.appendingPathComponent("Transcript.txt"))
+        }
+        let file = "Aletheia records 2026-03-02 (incomplete) \(id)"
+        try Data("a file, not a folder".utf8).write(to: root.appendingPathComponent(file))
+        let link = "Aletheia records 2026-03-03 (incomplete) \(id)"
+        try fm.createSymbolicLink(at: root.appendingPathComponent(link), withDestinationURL: root.appendingPathComponent("Taxes"))
+
+        let source = FakeSource([("Jane", [ArchiveSession(date: Self.date(1), transcript: "x", notes: [], summary: "")])])
+        source.failOn = (0, 0)
+        XCTAssertThrowsError(try AllRecordsExport.write(
+            from: source, to: root.appendingPathComponent("out"), progress: { _, _ in }, isCancelled: { false }))
+        XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: root.path)), Set(leftovers + kept + [file, link]),
+                       "nothing goes before there is a whole copy")
+
+        source.failOn = nil
+        _ = try AllRecordsExport.write(
+            from: source, to: root.appendingPathComponent("out"), progress: { _, _ in }, isCancelled: { false })
+
+        XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: root.path)), Set(kept + ["out", file, link]))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("Taxes/Transcript.txt").path))
     }
 }

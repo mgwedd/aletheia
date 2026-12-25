@@ -85,20 +85,54 @@ final class LlamaModelTests: XCTestCase {
     }
 
     func testCuratedOfferAndPriorGeneralSelection() {
-        XCTAssertEqual(
-            LlamaModel.offered(for: Self.mac(gb: 16)),
-            [.medgemma15_4b, .apertus8b_meditronFO]
-        )
-        XCTAssertEqual(
-            LlamaModel.offered(for: Self.mac(gb: 32)),
-            [.medgemma15_4b, .apertus8b_meditronFO, .medgemma_27b]
-        )
+        XCTAssertEqual(LlamaModel.offered(for: Self.mac(gb: 16)), [.medgemma15_4b])
+        XCTAssertEqual(LlamaModel.offered(for: Self.mac(gb: 32)), [.medgemma15_4b, .medgemma_27b])
         let intel = HardwareCapabilities(isAppleSilicon: false, physicalMemoryGB: 16, coreCount: 8, chipDescription: "Intel")
-        XCTAssertEqual(LlamaModel.offered(for: intel), [.medgemma15_4b, .apertus8b_meditronFO])
+        XCTAssertEqual(LlamaModel.offered(for: intel), [.medgemma15_4b])
         XCTAssertEqual(
             LlamaModel.offered(for: Self.mac(gb: 16), including: .llama31_8b),
-            [.medgemma15_4b, .apertus8b_meditronFO, .llama31_8b]
+            [.medgemma15_4b, .llama31_8b]
         )
+    }
+
+    // MARK: A model that can no longer be downloaded
+
+    func testWithdrawnModelIsOfferedOnlyWhereItIsInstalledOrSelected() {
+        XCTAssertEqual(LlamaModel.allCases.filter(\.isWithdrawn), [.apertus8b_meditronFO])
+        XCTAssertFalse(LlamaModel.recommended(for: Self.mac(gb: 16)).isWithdrawn)
+        XCTAssertEqual(
+            LlamaModel.offered(for: Self.mac(gb: 16), isDownloaded: { $0 == .apertus8b_meditronFO }),
+            [.medgemma15_4b, .apertus8b_meditronFO])
+        XCTAssertEqual(
+            LlamaModel.offered(for: Self.mac(gb: 16), including: .apertus8b_meditronFO),
+            [.medgemma15_4b, .apertus8b_meditronFO])
+        XCTAssertEqual(
+            LlamaModel.offered(for: Self.mac(gb: 8), isDownloaded: { $0 == .apertus8b_meditronFO }),
+            [.medgemma15_4b], "too little memory for it")
+    }
+
+    func testReplacementPrefersAModelAlreadyOnThisMac() {
+        XCTAssertEqual(LlamaModel.replacement(on: Self.mac(gb: 16)) { _ in false }, .medgemma15_4b)
+        XCTAssertEqual(LlamaModel.replacement(on: Self.mac(gb: 32)) { $0 == .medgemma_27b }, .medgemma_27b)
+        XCTAssertEqual(LlamaModel.replacement(on: Self.mac(gb: 16)) { $0 == .llama31_8b }, .llama31_8b)
+        XCTAssertEqual(LlamaModel.replacement(on: Self.mac(gb: 32)) { _ in true }, .medgemma15_4b)
+    }
+
+    @MainActor
+    func testWithdrawnModelIsNeverRequestedFromTheHelper() async {
+        let helper = CountingHelper()
+        let downloader = LlamaModelDownloader(helper: helper)
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).gguf")
+        do {
+            try await downloader.download(.apertus8b_meditronFO, to: target)
+            XCTFail("a withdrawn model can't be downloaded")
+        } catch {
+            XCTAssertEqual(error as? ModelDownloadError, .withdrawn)
+            XCTAssertTrue(ModelDownloadFailure(error) {}.actions.isEmpty, "trying again can't help")
+        }
+        XCTAssertEqual(helper.downloads, 0)
+        XCTAssertEqual(
+            ModelDownloadFailure(ModelDownloadError.downloadFailed("x")) {}.actions, ModelDownloadFailure.Action.allCases)
     }
 
     func testContextWindowsMatchTrainedLengths() {
@@ -115,7 +149,40 @@ final class LlamaModelTests: XCTestCase {
     }
 }
 
+/// Counts the downloads asked of the network helper and makes none.
+private final class CountingHelper: NetworkHelping, @unchecked Sendable {
+    private(set) var downloads = 0
+    func fetchAppcast() async throws -> Data { Data() }
+    func fetchRevocations() async throws -> Data { Data() }
+    func download(
+        _ asset: AssetID, expectedSHA256: String, to destination: URL,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws { downloads += 1 }
+}
+
 final class LlamaRuntimeTests: XCTestCase {
+    func testWithdrawnModelCountsAsDownloadedOnlyWhileItsFileIsWhole() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let model = LlamaModel.apertus8b_meditronFO
+        XCTAssertFalse(LlamaRuntime.isDownloaded(model, in: dir))
+
+        let file = dir.appendingPathComponent(model.fileName)
+        try Data("part".utf8).write(to: file)
+        XCTAssertFalse(LlamaRuntime.isDownloaded(model, in: dir), "a damaged copy can't be downloaded again")
+
+        // A sparse file of the right length: no disk space is used.
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.truncate(atOffset: UInt64(model.expectedBytes))
+        try handle.close()
+        XCTAssertTrue(LlamaRuntime.isDownloaded(model, in: dir))
+
+        // Any other model counts when its file is there: a damaged one can be downloaded again.
+        try Data("part".utf8).write(to: dir.appendingPathComponent(LlamaModel.gemma4_e2b.fileName))
+        XCTAssertTrue(LlamaRuntime.isDownloaded(.gemma4_e2b, in: dir))
+    }
+
     func testRetiredDownloadsCanBeRemovedWithoutDeletingTheCurrentModel() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -145,12 +212,14 @@ final class LlamaRuntimeTests: XCTestCase {
         let gemmaURL = dir.appendingPathComponent(LlamaModel.gemma4_e2b.fileName)
         try Data("weights".utf8).write(to: gemmaURL)
         try Data("resume".utf8).write(to: ModelFileInstaller.legacyResumeDataURL(for: gemmaURL))
+        try Data("half".utf8).write(to: ModelFileInstaller.stagingURL(for: gemmaURL))
 
         XCTAssertEqual(LlamaRuntime.unusedDownloadedModels(besides: .llama31_8b, in: dir), [.gemma4_e2b])
         XCTAssertTrue(LlamaRuntime.unusedDownloadedModels(besides: .gemma4_e2b, in: dir).isEmpty)
 
         try LlamaRuntime.removeModel(.gemma4_e2b, in: dir)
         XCTAssertFalse(FileManager.default.fileExists(atPath: gemmaURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ModelFileInstaller.stagingURL(for: gemmaURL).path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: ModelFileInstaller.legacyResumeDataURL(for: gemmaURL).path))
         XCTAssertTrue(LlamaRuntime.unusedDownloadedModels(besides: .llama31_8b, in: dir).isEmpty)
     }
@@ -192,25 +261,33 @@ final class LlamaInstallVerifiedTests: XCTestCase {
 
     func testDiskSpaceCheckRefusesWhenVolumeIsTooFull() throws {
         let dir = try tmpDir()
-        let asset = LlamaModel.gemma4_e2b.asset
-        let neededMB = asset.approximateSizeMB + LlamaModelDownloader.diskSpaceHeadroomMB
+        let sizeMB = LlamaModel.gemma4_e2b.approximateSizeMB
+        let neededMB = sizeMB + ModelDiskSpace.headroomMB
         XCTAssertThrowsError(
-            try LlamaModelDownloader.verifyAvailableDiskSpace(
-                for: asset,
-                at: dir,
-                availableBytesProvider: { _ in Int64(neededMB - 1) * 1_048_576 }
-            )
+            try ModelDiskSpace.verify(sizeMB: sizeMB, at: dir) { _ in Int64(neededMB) * 1_000_000 - 1 }
         ) { error in
             XCTAssertEqual(error as? ModelDownloadError, .insufficientDiskSpace(neededMB: neededMB))
         }
 
+        // MB of 10^6 bytes, like the model sizes: exactly what the message asks for is enough.
         XCTAssertNoThrow(
-            try LlamaModelDownloader.verifyAvailableDiskSpace(
-                for: asset,
-                at: dir,
-                availableBytesProvider: { _ in Int64(neededMB) * 1_048_576 }
-            )
+            try ModelDiskSpace.verify(sizeMB: sizeMB, at: dir) { _ in Int64(neededMB) * 1_000_000 }
         )
+    }
+
+    /// What an interrupted download left must not count against the next one.
+    @MainActor
+    func testLeftoverFromAnInterruptedDownloadIsRemovedBeforeTheSpaceCheck() async throws {
+        let dest = try tmpDir().appendingPathComponent("m.gguf")
+        let leftover = ModelFileInstaller.stagingURL(for: dest)
+        try Data("half".utf8).write(to: leftover)
+        let helper = CountingHelper()
+        let downloader = LlamaModelDownloader(helper: helper) { _ in
+            FileManager.default.fileExists(atPath: leftover.path) ? 0 : Int64.max
+        }
+        try await downloader.download(.medgemma15_4b, to: dest)
+        XCTAssertEqual(helper.downloads, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
     }
 
     func testStatusLabelShowsVerificationAt100Percent() {
@@ -220,18 +297,13 @@ final class LlamaInstallVerifiedTests: XCTestCase {
 
     func testDiskSpaceCheckAllowsUnknownVolumeCapacityAndFormatsError() throws {
         let dir = try tmpDir()
-        let asset = LlamaModel.llama31_8b.asset
         XCTAssertNoThrow(
-            try LlamaModelDownloader.verifyAvailableDiskSpace(
-                for: asset,
-                at: dir,
-                availableBytesProvider: { _ in nil }
-            )
+            try ModelDiskSpace.verify(sizeMB: LlamaModel.llama31_8b.approximateSizeMB, at: dir) { _ in nil }
         )
         let err = ModelDownloadError.insufficientDiskSpace(neededMB: 3353)
         XCTAssertEqual(
             err.errorDescription,
-            "Not enough free disk space to download the model (at least 3.3 GB required)."
+            "Not enough free disk space to download the model (at least 3.4 GB required)."
         )
     }
 }

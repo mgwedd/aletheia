@@ -38,6 +38,25 @@ final class CitationsTests: XCTestCase {
         XCTAssertTrue(out.contains("March 5, 2026"))    // footer long date
     }
 
+    /// The month headers in the context name several sessions in one bracket, and answers copy the form.
+    func testABracketNamingSeveralSessionsCitesEachOfThem() {
+        for answer in ["Sleep came up twice [S1, S2].", "Sleep came up twice [S1; S2].", "Sleep came up twice [ S1,S2 ]."] {
+            XCTAssertEqual(Citations.citedSources(in: answer, from: sources()).map(\.tag), ["S1", "S2"], answer)
+            XCTAssertEqual(
+                Citations.decorate(answer: answer, sources: sources()),
+                Citations.decorate(answer: "Sleep came up twice [S1] [S2].", sources: sources()), answer)
+        }
+        let two = Citations.decorate(answer: "First [S1, S2], then \u{1F642} [S2, S1].", sources: sources())
+        XCTAssertFalse(two.contains("["), two)
+        XCTAssertTrue(two.contains(", then \u{1F642} ("), two)
+    }
+
+    func testABracketWithAnUnknownTagOrOtherTextIsLeftAsWritten() {
+        for answer in ["Maybe [S1, S9]?", "She said [S1, and more].", "[SOAP, DAP]"] {
+            XCTAssertEqual(Citations.decorate(answer: answer, sources: sources()), answer)
+        }
+    }
+
     func testDecorateWithNoCitationsIsUnchangedAndHasNoFooter() {
         let answer = "I don't see that discussed in the recorded sessions."
         let out = Citations.decorate(answer: answer, sources: sources())

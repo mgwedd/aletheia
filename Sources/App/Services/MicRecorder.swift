@@ -40,12 +40,17 @@ final class MicRecorder {
     /// Read-only metering of the buffer the tap already receives; it does not
     /// affect what is written.
     let levelSource = LevelMeterSource()
+    /// Level of the latest buffer that reached the file. Unlike `levelSource` it
+    /// stays at zero while nothing is being saved.
+    let writtenLevel = LevelMeterSource()
 
     /// Called once, on the main actor, the first time a buffer write fails — so a
     /// silent audio-write failure (full disk, I/O error) becomes a visible error
     /// instead of a truncated file discovered after the session. Mirrors
-    /// `SystemAudioCapture.onError`.
+    /// `SystemAudioCapture.onWriteFailure`.
     var onDisruption: ((String) -> Void)?
+    /// Whether `onDisruption` was called for this recording. Audio thread only while recording.
+    private var reportedWriteFailure = false
 
     /// Called (on the thread that noticed) when the input changed mid-recording
     /// and the engine could not be restarted, so capture has stopped.
@@ -54,6 +59,10 @@ final class MicRecorder {
     /// Observer for `AVAudioEngineConfigurationChange`, so an input-device swap or
     /// unplug mid-session is detected rather than silently ending capture.
     private var configObserver: NSObjectProtocol?
+    var isWatchingConfiguration: Bool { configObserver != nil }
+    /// Keeps an input change (handled on another thread) from putting the tap
+    /// back while a stop is taking it down.
+    private let changeLock = NSLock()
 
     static func requestPermission() async -> Bool {
         await withCheckedContinuation { continuation in
@@ -75,6 +84,9 @@ final class MicRecorder {
 
         health.reset()
         levelSource.reset()
+        writtenLevel.reset()
+        isPaused = false
+        reportedWriteFailure = false
 
         let dir = url.deletingLastPathComponent()
         try PrivateStaging.ensurePrivateDirectory(dir)
@@ -85,9 +97,28 @@ final class MicRecorder {
         self.fileURL = url
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         installTap(format: format)
+        watchConfiguration()
+        try beginCapture {
+            engine.prepare()
+            try engine.start()
+        }
+    }
 
-        // An input-device swap or unplug mid-session posts this; capture can
-        // silently stop when it does, so record it and attempt engine recovery.
+    /// The last step of a start. When it fails, everything set up for it is taken
+    /// down again, so the next start begins clean.
+    func beginCapture(_ startEngine: () throws -> Void) throws {
+        do {
+            try startEngine()
+            isRunning = true
+        } catch {
+            tearDown()
+            throw error
+        }
+    }
+
+    /// An input-device swap or unplug mid-session posts this; capture can
+    /// silently stop when it does, so record it and attempt engine recovery.
+    func watchConfiguration() {
         configObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange,
             object: engine,
@@ -95,12 +126,14 @@ final class MicRecorder {
         ) { [weak self] _ in
             guard let self else { return }
             self.health.recordConfigurationChange()
+            // Never waits: a lock already held means the recording is being stopped.
+            guard self.changeLock.try() else { return }
+            defer { self.changeLock.unlock() }
             // The new input may deliver a different format than the tap was
             // installed with; reinstall so buffers match what the device now
             // produces (the writer converts them to the file's format).
             let current = self.engine.inputNode.outputFormat(forBus: 0)
             if self.isRunning, current.sampleRate > 0, current != self.tapFormat {
-                self.engine.inputNode.removeTap(onBus: 0)
                 self.installTap(format: current)
             }
             if self.isRunning && !self.engine.isRunning {
@@ -110,23 +143,16 @@ final class MicRecorder {
                 }
             }
         }
-
-        engine.prepare()
-        try engine.start()
-        isRunning = true
     }
 
     /// Runs the engine restart after an input change. A failure is recorded and
-    /// reported through `onRestartFailed` every time, even when a write failure
-    /// was already counted, because the user needs to know capture has stopped.
+    /// reported through `onRestartFailed` every time, because the user needs to
+    /// know capture has stopped.
     func restartCapture(_ restart: () throws -> Void) {
         do {
             try restart()
         } catch {
-            if health.recordWriteFailure(error.localizedDescription) {
-                let msg = "Microphone input changed and couldn't restart: \(error.localizedDescription)"
-                Task { @MainActor [weak self] in self?.onDisruption?(msg) }
-            }
+            health.recordWriteFailure(error.localizedDescription)
             onRestartFailed?()
         }
     }
@@ -141,31 +167,51 @@ final class MicRecorder {
         // which is exactly an interruption, and it changes the input format this
         // file was opened with. Speaker bleed is handled at the text level
         // instead (see SpeakerLeakageFilter); headphones avoid it entirely.
+        // AVAudioEngine allows one tap per bus, so any earlier one goes first.
+        engine.inputNode.removeTap(onBus: 0)
         engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
             guard let self else { return }
-            if let level = AudioLevel.level(of: buffer) { self.levelSource.publish(level) }
+            let level = AudioLevel.level(of: buffer)
+            if let level { self.levelSource.publish(level) }
             guard !self.isPaused else { return }
             do {
                 try self.writer?.write(buffer)
+                if let level { self.writtenLevel.publish(level) }
                 if let fileURL = self.fileURL {
                     AudioCrashSafety.flushHeader(at: fileURL)
                 }
             } catch {
-                // Surface a silent write failure once, on the main actor, so the
-                // therapist learns the recording stopped saving *during* the
-                // session — not from a truncated file afterwards.
-                if self.health.recordWriteFailure(error.localizedDescription) {
-                    let message = "The microphone recording may have stopped saving to disk: \(error.localizedDescription)"
-                    Task { @MainActor [weak self] in self?.onDisruption?(message) }
-                }
+                self.noteWriteFailure(error)
             }
         }
     }
 
+    /// Surface a silent write failure once, on the main actor, so the therapist
+    /// learns the recording stopped saving *during* the session — not from a
+    /// truncated file afterwards.
+    func noteWriteFailure(_ error: Error) {
+        health.recordWriteFailure(error.localizedDescription)
+        guard !reportedWriteFailure else { return }
+        reportedWriteFailure = true
+        let message = "The microphone recording may have stopped saving to disk: \(error.localizedDescription)"
+        Task { @MainActor [weak self] in self?.onDisruption?(message) }
+    }
+
     func stop() {
-        guard isRunning else { return }
+        guard isRunning else {
+            isPaused = false
+            return
+        }
+        changeLock.lock()
+        defer { changeLock.unlock() }
+        tearDown()
+    }
+
+    /// Undoes everything a start sets up, whether or not the engine ever ran.
+    private func tearDown() {
+        isRunning = false
         removeConfigObserver()
-        engine.inputNode.removeTap(onBus: 0)
+        if tapFormat != nil { engine.inputNode.removeTap(onBus: 0) }
         engine.stop()
         if let fileURL {
             AudioCrashSafety.flushHeader(at: fileURL)
@@ -174,9 +220,9 @@ final class MicRecorder {
         writer = nil
         tapFormat = nil
         fileURL = nil
-        isRunning = false
         isPaused = false
         levelSource.reset()
+        writtenLevel.reset()
     }
 
     private func removeConfigObserver() {

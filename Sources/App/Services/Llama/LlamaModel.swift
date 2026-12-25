@@ -33,6 +33,26 @@ enum LlamaModel: String, CaseIterable, Identifiable, Codable, Hashable {
         return previous.first { $0.isSupported(on: hardware) && isDownloaded($0) }
     }
 
+    /// What to use instead of a chosen model that is neither on this Mac nor
+    /// downloadable: one that is already here, else the default.
+    static func replacement(on hardware: HardwareCapabilities, isDownloaded: (LlamaModel) -> Bool) -> LlamaModel {
+        let candidates = offered(for: hardware) + [.llama31_8b, .gemma4_e2b]
+        return candidates.first(where: isDownloaded) ?? recommended(for: hardware)
+    }
+
+    /// Whether the pinned file is gone from its source. Copies already on a Mac
+    /// keep working, but it can't be downloaded, so it is offered only where it
+    /// is installed. `scripts/verify-model-pins.sh` reads these lines too.
+    var isWithdrawn: Bool {
+        switch self {
+        case .llama31_8b: return false
+        case .gemma4_e2b: return false
+        case .medgemma15_4b: return false
+        case .medgemma_27b: return false
+        case .apertus8b_meditronFO: return true
+        }
+    }
+
     /// The default medical model, the same on every Mac.
     static func medGemma(for hardware: HardwareCapabilities) -> LlamaModel {
         recommended(for: hardware)
@@ -51,11 +71,16 @@ enum LlamaModel: String, CaseIterable, Identifiable, Codable, Hashable {
 
     /// The curated medical models. An explicitly selected legacy general model
     /// remains selectable, so an upgrade does not silently change that choice.
-    static func offered(for hardware: HardwareCapabilities, including current: LlamaModel? = nil) -> [LlamaModel] {
+    /// A withdrawn model is offered only where it is installed.
+    static func offered(
+        for hardware: HardwareCapabilities, including current: LlamaModel? = nil,
+        isDownloaded: (LlamaModel) -> Bool = { _ in false }
+    ) -> [LlamaModel] {
         var models: [LlamaModel] = [.medgemma15_4b]
-        if LlamaModel.apertus8b_meditronFO.isSupported(on: hardware) { models.append(.apertus8b_meditronFO) }
         if LlamaModel.medgemma_27b.isSupported(on: hardware) { models.append(.medgemma_27b) }
-        if let current, !models.contains(current), (current == .llama31_8b || current == .gemma4_e2b) {
+        models += allCases.filter { $0.isWithdrawn && $0.isSupported(on: hardware) && isDownloaded($0) }
+        if let current, !models.contains(current),
+           current == .llama31_8b || current == .gemma4_e2b || current.isWithdrawn {
             models.append(current)
         }
         return models
@@ -67,7 +92,7 @@ enum LlamaModel: String, CaseIterable, Identifiable, Codable, Hashable {
         case .gemma4_e2b: return "Gemma 4 E2B (Instruct) — previous selection"
         case .medgemma15_4b: return "MedGemma 1.5 4B — default for supported Macs"
         case .medgemma_27b: return "MedGemma 27B text — higher quality, 32 GB+ Apple silicon"
-        case .apertus8b_meditronFO: return "Apertus 8B MeditronFO — Experimental, 16 GB+ Macs"
+        case .apertus8b_meditronFO: return "Apertus 8B MeditronFO — previous selection"
         }
     }
 

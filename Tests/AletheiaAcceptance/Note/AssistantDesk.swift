@@ -130,6 +130,7 @@ final class AssistantDesk {
         let integrations = Integrations(
             settings: app.settings, transcriber: transcriber, engine: model, notifier: notifier, now: { clock.now })
         self.integrations = integrations
+        app.appModel.folderWillClose = { [weak integrations] in integrations?.chats.closeAll() }
         // At teardown: let held answers finish, then stop the scheduler and the
         // queue together (as quitting does) and wait for both.
         app.stopOnShutDown {
@@ -149,6 +150,17 @@ final class AssistantDesk {
     func waitForTheNoteReadyNotice() async throws -> NoteReadyCenter.Notice {
         try await waitFor("the note-ready notice") { self.integrations.noteReady.notice != nil }
         return try XCTUnwrap(integrations.noteReady.notice)
+    }
+
+    /// Waits for a notification titled `title` and returns it as "title: body".
+    func waitForNotification(titled title: String) async throws -> String {
+        try await waitFor("a \"\(title)\" notification") { self.notifier.titles.contains(title) }
+        return try XCTUnwrap(notifier.shown.first { $0.hasPrefix(title + ":") })
+    }
+
+    /// Puts another text in place of the saved note, as a change made outside this screen does.
+    func replaceSavedNote(of stored: StoredSession, with text: String, format: NoteFormat) throws {
+        try store.saveGeneratedNote(text, for: stored.patient, session: stored.session, format: format.progress)
     }
 
     /// Clicks Open Note on the notice; the session the app is then asked to show.
@@ -324,6 +336,51 @@ final class NotesTab {
         model.saveEdited()
     }
 
+    /// Clicks Edit and changes the note to `text`, without saving.
+    func typeInEditor(_ text: String) {
+        model.beginEditing()
+        model.noteDraft = text
+    }
+
+    /// Goes to another patient, which can't ask about unsaved edits first.
+    func leaveWithoutBeingAsked() { model.keepUnsavedEdit() }
+
+    /// Closes the session with nothing unsaved; a note being written goes on.
+    func closeTheSession() {
+        model.keepUnsavedEdit()
+        model.cancelWaiter()
+        model.hasLeftScreen = true
+    }
+
+    /// Whether Edit and Sign note… can be clicked.
+    var offersEditAndSign: Bool {
+        !model.summaryText.isEmpty && !model.runner.isStreaming && !model.runner.isQueued
+            && !model.noteLocked && !model.isEditingNote && !model.isWrittenElsewhere
+    }
+
+    /// Clicks Sign note… and confirms.
+    func sign() {
+        model.requestSign(transcriptHasUnsavedEdits: false)
+        model.confirmingSign = false
+        model.sign()
+    }
+
+    var isSigned: Bool { model.noteLocked }
+
+    /// The question asked when another session is clicked now; nil when it just opens.
+    var questionBeforeSwitching: String? { model.hasUnsavedEdit ? UnsavedEdits.note.promptTitle : nil }
+
+    /// The text in the open editor, nil when the note is not being edited.
+    var textInEditor: String? { model.isEditingNote ? model.noteDraft : nil }
+
+    /// Clicks Sign note…, with or without unsaved edits in the transcript.
+    func clickSign(transcriptHasUnsavedEdits: Bool) {
+        model.requestSign(transcriptHasUnsavedEdits: transcriptHasUnsavedEdits)
+    }
+
+    var asksAboutTheTranscriptBeforeSigning: Bool { model.confirmingTranscriptBeforeSigning }
+    var asksToConfirmSigning: Bool { model.confirmingSign }
+
     func changeTranscript(to text: String) throws {
         try desk.store.saveTranscript(text, for: stored.patient, session: stored.session)
         try desk.reload(inputs, of: stored)
@@ -442,6 +499,10 @@ final class NotesTab {
         }
     }
 
+    func waitUntilEditAndSignAreOffered() async throws {
+        try await desk.waitFor("Edit and Sign note to be offered", describe: describePane) { self.offersEditAndSign }
+    }
+
     func waitUntilWaiting() async throws {
         try await desk.waitFor("the note to wait its turn") { self.model.runner.isQueued }
     }
@@ -468,13 +529,14 @@ final class AskTab {
     private let desk: AssistantDesk
     private let stored: StoredSession
     private let inputs: SessionInputs
-    let model = SessionChatModel()
+    let model: SessionChatModel
     private(set) var alerts: [ShownAlert] = []
 
     fileprivate init(desk: AssistantDesk, stored: StoredSession) {
         self.desk = desk
         self.stored = stored
         inputs = (try? desk.material(of: stored)) ?? SessionInputs()
+        model = desk.integrations.chats.chat(session: stored.session.id)
         model.configure(
             appModel: desk.app.appModel, integrations: desk.integrations, settings: desk.settings,
             patient: stored.patient, session: stored.session, material: inputs)
@@ -559,6 +621,14 @@ final class AskTab {
         return alerts[alerts.count - 1]
     }
 
+    /// Waits for a caveat starting with `text` under the answer: the engine's
+    /// report lands just after the answer's last words.
+    func waitForANotice(startingWith text: String) async throws {
+        try await desk.waitFor("a notice starting \"\(text)\"") {
+            self.pane.notices.contains { $0.hasPrefix(text) }
+        }
+    }
+
     func waitUntilShowing(_ text: String) async throws {
         try await desk.waitFor("the conversation to show \"\(text)\"", describe: describePane) {
             self.model.messages.contains { $0.text.contains(text) }
@@ -573,12 +643,13 @@ final class AskTab {
 final class PatientChatTab {
     private let desk: AssistantDesk
     private let patient: Patient
-    let model = PatientChatModel()
+    let model: PatientChatModel
     private(set) var alerts: [ShownAlert] = []
 
     fileprivate init(desk: AssistantDesk, patient: Patient) {
         self.desk = desk
         self.patient = patient
+        model = desk.integrations.chats.chat(patient: patient.id)
         model.configure(
             appModel: desk.app.appModel, integrations: desk.integrations, settings: desk.settings, patient: patient)
         model.alert = { [weak self] in self?.alerts.append(AssistantDesk.shown($0)) }
@@ -635,6 +706,14 @@ final class PatientChatTab {
     func waitUntilIdle() async throws {
         try await desk.waitFor("the answer to finish", within: 30) {
             !self.model.isSending && !self.model.runner.isStreaming && !self.model.runner.isQueued
+        }
+    }
+
+    /// Waits for a caveat starting with `text` under the answer: the engine's
+    /// report lands just after the answer's last words.
+    func waitForANotice(startingWith text: String) async throws {
+        try await desk.waitFor("a notice starting \"\(text)\"") {
+            self.pane.notices.contains { $0.hasPrefix(text) }
         }
     }
 

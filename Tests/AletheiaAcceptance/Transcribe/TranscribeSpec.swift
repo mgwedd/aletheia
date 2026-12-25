@@ -270,11 +270,11 @@ final class TranscribeSpec: AcceptanceCase {
         let waking = "I keep waking up at three and I can't get back to sleep."
         let work = "work has been really stressful lately."
         desk.modelWillHearBothTracks([
-            ("Call audio", 10, 15, waking),
-            ("You", 10, 15, waking),
-            ("Call audio", 18, 21, "And \(work)"),
-            ("You", 18, 23, "Take your time, there's no rush, and \(work)"),
-            ("You", 40, 44, "So you keep waking up at three and can't get back to sleep."),
+            ("Call audio", 10, 14, waking),
+            ("You", 10, 14, waking),
+            ("You", 15, 19, "So you keep waking up at three and can't get back to sleep."),
+            ("Call audio", 28, 31, "And \(work)"),
+            ("You", 28, 33, "Take your time, there's no rush, and \(work)"),
         ])
 
         _ = try await desk.transcribe(session)
@@ -285,5 +285,60 @@ final class TranscribeSpec: AcceptanceCase {
         then(reading).says("Take your time, there's no rush", once: "You")
         then(reading).says("So you keep waking up at three", once: "You")
         then(reading).neverHas(work, from: "You")
+    }
+
+    func test_TRANSCRIBE_22() async throws {
+        let desk = try given.transcriptionDesk(speechModel: .ready)
+        let session = try desk.recordSession(of: try await given.patient(named: "Jane Doe"))
+        desk.modelWillHearOnlyTheMicrophone([(5, "How have you been sleeping?")], callRecording: .silent)
+
+        let result = try await desk.transcribe(session)
+
+        then(result).finishedOneSided(saying: Copy.onlyYourMicrophone, Copy.everyLineIsYou)
+        then(result).savedATranscript()
+        then(result).sentNotification(titled: Copy.onlyMicrophoneTranscribed)
+        then(result).sentNoNotification(titled: Copy.transcriptReady)
+    }
+
+    func test_TRANSCRIBE_23() async throws {
+        let desk = try given.transcriptionDesk(speechModel: .ready)
+        let session = try desk.recordSession(of: try await given.patient(named: "Jane Doe"))
+        desk.modelWillHearOnlyTheMicrophone([(5, "How have you been sleeping?")], callRecording: .soundWithoutSpeech)
+
+        let result = try await desk.transcribe(session)
+
+        then(result).finishedOneSided(saying: Copy.noSpeechInCallAudio, Copy.everyLineIsYou)
+        then(result).savedATranscript()
+        then(result).deletedTheRecording()
+    }
+
+    func test_TRANSCRIBE_24() async throws {
+        let desk = try given.transcriptionDesk(speechModel: .ready)
+        let session = try desk.recordSession(of: try await given.patient(named: "Jane Doe"))
+        try desk.onlyTheMicrophoneWasSaved(for: session)
+
+        let refused = try await desk.transcribeWhileTheSessionFolderIsReadOnly(session)
+
+        then(refused).failedWith(reasonContaining: Copy.partNotSaved)
+        then(refused).leftNoTranscript()
+        then(refused).keptTheRecording()
+        then(desk).callRecordingStillWaits(for: session)
+
+        desk.modelWillHear(intake)
+        let result = try await desk.transcribe(session)
+
+        then(result).finishedNormally()
+        then(result).savedATranscript()
+        then(desk).callRecordingNoLongerWaits(for: session)
+    }
+
+    func test_TRANSCRIBE_25() async throws {
+        let desk = try given.transcriptionDesk(speechModel: .ready)
+        let session = try desk.recordSession(of: try await given.patient(named: "Jane Doe"))
+        then(try desk.asksBeforeTranscribing(session)).startsWithoutAsking()
+
+        try desk.alreadyTranscribed(session, as: "[00:05] You: Corrected by hand")
+
+        then(try desk.asksBeforeTranscribing(session)).asksToReplaceTheTranscript()
     }
 }

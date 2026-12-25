@@ -439,9 +439,20 @@ final class AuditLog {
             guard !keys.isEmpty else {
                 return .unverifiable(reason: "Signing key is unavailable")
             }
-            let rows = core.allAuditEvents()
+            // The last number given out is read first, so a row another connection
+            // appends in between isn't taken for a missing one.
+            guard let lastAssigned = try? core.lastAssignedAuditSeq(),
+                  let rows = try? core.readEveryAuditEvent() else {
+                return .unverifiable(reason: "The log couldn't be read to the end")
+            }
             var expectedPrevMac: Data? = nil
+            var expectedSeq: Int64 = 1
             for row in rows {
+                // Rows are numbered from 1 without gaps, and never deleted.
+                if row.seq != expectedSeq {
+                    return .broken(seq: expectedSeq, reason: "Entry is missing")
+                }
+                expectedSeq += 1
                 // A key exists, so every row should carry a tag: a row without one
                 // may have had it stripped.
                 guard let rowMac = row.mac else {
@@ -460,6 +471,9 @@ final class AuditLog {
                     return .broken(seq: row.seq, reason: "MAC does not match row contents (tampered row)")
                 }
                 expectedPrevMac = rowMac
+            }
+            if lastAssigned >= expectedSeq {
+                return .broken(seq: expectedSeq, reason: "Entries are missing from the end of the log")
             }
             return .verified(count: rows.count)
         }

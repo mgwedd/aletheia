@@ -156,6 +156,8 @@ final class DigestBuilder: ObservableObject {
     /// Digests every section of `transcript`, then merges them (in budget-sized
     /// groups when they don't fit one prompt). `progress` is told which section
     /// is being worked on (1-based); `live` gets the running model call's state.
+    /// A section or merge that comes back cut off or empty even when asked again
+    /// marks the digest `incomplete`, and that section is not kept in `cache`.
     /// Throws `CancellationError` if the surrounding task is cancelled.
     func build(
         transcript: String,
@@ -173,22 +175,25 @@ final class DigestBuilder: ObservableObject {
         let totalSteps = sections.count + 1
         var parts: [SessionDigest.Section] = []
         var anchored: [(anchor: String, digest: String)] = []
+        var incomplete = false
         for (index, section) in sections.enumerated() {
             try Task.checkCancellation()
             progress(index + 1, sections.count)
             live(nil) { $0.steps = AIRunSteps(done: index, total: totalSteps) }
             let anchor = section.anchor(index: index, count: sections.count)
             let sectionKey = DigestSchedulePolicy.sectionKey(
-                text: section.text, anchor: anchor, model: service.model, promptVersion: Prompts.digestVersion)
+                text: section.text, anchor: anchor, model: service.model, promptVersion: Prompts.digestVersion,
+                clientName: service.clientName)
             let text: String
             if let cached = cache?.lookup(sectionKey) {
                 // Written by an earlier build that was stopped or failed.
                 text = cached
             } else {
-                text = try await generate(
+                let reply = try await wholeReply(
                     Prompts.sectionDigest(text: section.text, anchor: anchor, clientName: service.clientName),
                     stage: "Reading section \(index + 1) of \(sections.count)", service: service, live: live, inline: inline)
-                cache?.store(sectionKey, text)
+                text = reply.text
+                if reply.finished { cache?.store(sectionKey, text) } else { incomplete = true }
             }
             parts.append(.init(start: section.start, end: section.end, digest: text))
             anchored.append((anchor, text))
@@ -196,13 +201,17 @@ final class DigestBuilder: ObservableObject {
         try Task.checkCancellation()
         let merged = try await merge(
             anchored, callsDone: sections.count, service: service, live: live, inline: inline)
+        if !merged.finished { incomplete = true }
+        let clientName = Prompts.clientFirstName(service.clientName)
         return SessionDigest(
             model: service.model,
             promptVersion: Prompts.digestVersion,
             transcriptFingerprint: NoteFreshness.fingerprint(of: transcript),
             sections: parts,
-            sessionDigest: merged,
-            createdAt: Date()
+            sessionDigest: merged.text,
+            createdAt: Date(),
+            incomplete: incomplete ? true : nil,
+            clientName: clientName.isEmpty ? nil : clientName
         )
     }
 
@@ -218,9 +227,10 @@ final class DigestBuilder: ObservableObject {
     private func merge(
         _ items: [(anchor: String, digest: String)], callsDone: Int,
         service: AssistantService, live: @escaping Live, inline: Bool
-    ) async throws -> String {
+    ) async throws -> Reply {
         var items = items
         var done = callsDone
+        var finishedAll = true
         while items.count > 1 && !service.fits(prompt: Prompts.sessionDigest(sections: items, clientName: service.clientName)) {
             try Task.checkCancellation()
             var next: [(anchor: String, digest: String)] = []
@@ -234,9 +244,10 @@ final class DigestBuilder: ObservableObject {
                     let before = done
                     done += 1
                     live(nil) { $0.steps = AIRunSteps(done: before, total: before + 2) }
-                    let text = try await generate(
+                    let reply = try await wholeReply(
                         Prompts.sessionDigest(sections: group, clientName: service.clientName), stage: Self.mergeTitle, service: service, live: live, inline: inline)
-                    next.append((TranscriptSection.mergedAnchor(first: first.anchor, last: last.anchor), text))
+                    if !reply.finished { finishedAll = false }
+                    next.append((TranscriptSection.mergedAnchor(first: first.anchor, last: last.anchor), reply.text))
                 }
                 group = []
             }
@@ -251,8 +262,34 @@ final class DigestBuilder: ObservableObject {
         }
         let finished = done
         live(nil) { $0.steps = AIRunSteps(done: finished, total: finished + 1) }
-        return try await generate(
+        var reply = try await wholeReply(
             Prompts.sessionDigest(sections: items, clientName: service.clientName), stage: Self.mergeTitle, service: service, live: live, inline: inline)
+        // Nothing came back: the notes that were to be merged stand in for it.
+        if reply.text.isEmpty { reply.text = items.map { "\($0.anchor)\n\($0.digest)" }.joined(separator: "\n\n") }
+        if !finishedAll { reply.finished = false }
+        return reply
+    }
+
+    /// A digest call's text, and whether the model finished it.
+    private struct Reply {
+        var text: String
+        var finished: Bool
+    }
+
+    /// `generate`, asked once more if the reply is empty or stopped at the reply
+    /// limit. If the second is no better, the longer of the two, not `finished`.
+    private func wholeReply(
+        _ prompt: String, stage: String, service: AssistantService, live: @escaping Live, inline: Bool
+    ) async throws -> Reply {
+        var longest = ""
+        for _ in 0..<2 {
+            let watch = ReplyLimitWatch()
+            let text = try await generate(
+                prompt, stage: stage, service: service.watched(by: watch), live: live, inline: inline)
+            if !text.isEmpty, !watch.reachedLimit { return Reply(text: text, finished: true) }
+            if text.count > longest.count { longest = text }
+        }
+        return Reply(text: longest, finished: false)
     }
 
     /// One model call, run as a `.digest` job on the shared queue. With `inline`
@@ -353,7 +390,8 @@ final class SectionDigestCache {
     }
 
     func lookup(_ key: String) -> String? {
-        guard let text = entries[key] else { return nil }
+        // An empty entry (kept by an earlier version) is a section never written.
+        guard let text = entries[key], !text.isEmpty else { return nil }
         used.insert(key)
         return text
     }

@@ -11,6 +11,13 @@ final class SessionUITests: AcceptanceCase {
         then(page).showsNoEmptySessionPane()
     }
 
+    func test_SESSION_02() {
+        given.patient(named: "Jane Doe", sessions: 0)
+        let page = when.showPatientPage(of: "Jane Doe")
+
+        then(when.doubleClickNewSession(on: page)).madeOneSession()
+    }
+
     func test_SESSION_10() {
         given.patient(named: "Jane Doe", sessions: 1)
         let page = when.showPatientPage(of: "Jane Doe")

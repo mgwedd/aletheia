@@ -5,6 +5,9 @@ extension Copy {
     static let wholeSessionSummary = "every part of the session, summarized"
     static let wholeTranscript = "the whole transcript, word for word"
     static let noteReadyTitle = "SOAP note ready"
+    static let noteFailedTitle = "SOAP note didn't finish"
+    static let summaryProblemTitle = "Summary needs attention"
+    static let noteChanged = "This note changed after you opened it, so it wasn't signed."
     static let followUpLookup = "follow-up lookup"
     static let depthChoices = ["Concise", "Natural", "Detailed"]
     static let effortChoices = ["Fast", "Normal", "Focus"]
@@ -16,6 +19,7 @@ extension Copy {
     static let downloadModel = "Download Model"
     static let copied = "Copied"
     static let bullet = "•"
+    static let saveNoteEdits = "Save your note edits?"
     /// What a check sends back when it copies the session instead of correcting the note.
     static let echoedTranscript = "<transcript>\n[15:44] You: Trust, yes.\n[15:50] Jane: It has been hard.\n</transcript>"
     static let echoedLine = "[15:44]"
@@ -29,8 +33,13 @@ extension Copy {
     /// The last sentence within Concise's 150 words, and the first past it.
     static let lastSentenceWithinConcise = "Topic 15 came up"
     static let firstSentencePastConcise = "Topic 16 came up"
+    static let shortenedToConcise = "Shortened to about 150 words"
+    static let noteCutOff = "The note reached its length limit and is cut off at the end."
+    /// Words in every request for a sectioned note.
+    static let soapRequest = "in the SOAP note format"
 }
 
 extension Copy {
     static let summaryReadyTitle = "Summary ready"
+    static let summaryNotWrittenTitle = "Summary not written"
 }

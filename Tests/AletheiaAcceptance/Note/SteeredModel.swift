@@ -27,6 +27,8 @@ final class SteeredModel: LocalLLMEngine, @unchecked Sendable {
         case readsInParts(Int, thenWrites: String)
         /// Fails with this error before writing anything.
         case fails(Error)
+        /// Writes this much, then fails with this error.
+        case writesThenFails(String, Error)
 
         var scripted: ScriptedModel.Answer {
             switch self {
@@ -34,6 +36,7 @@ final class SteeredModel: LocalLLMEngine, @unchecked Sendable {
             case .writesThenWaits(let text): return .writesThenHolds(text)
             case .readsInParts(let parts, let text): return .readsInParts(parts, thenWrites: text)
             case .fails(let error): return .fails(error)
+            case .writesThenFails(let text, let error): return .writesThenFails(text, error)
             }
         }
     }
@@ -153,6 +156,18 @@ final class SteeredModel: LocalLLMEngine, @unchecked Sendable {
     /// reaches `tokens`, the most a reply may have.
     func stopsAtTheReplyLimit(whenAsked marker: String, after tokens: Int) {
         limitLock.lock(); limitedMarkers[marker] = tokens; limitLock.unlock()
+    }
+
+    /// Asked for something with `marker` in it, it writes `text` and is still
+    /// writing when it reaches the most a reply may be.
+    func runsOutOfRoom(whenAsked marker: String, after text: String) {
+        answer(marker, with: .writes(text))
+        stopsAtTheReplyLimit(whenAsked: marker, after: AITask.note.maxTokens)
+    }
+
+    /// Asked for something with `marker` in it, it breaks off after `text`.
+    func breaksOff(whenAsked marker: String, after text: String) {
+        answer(marker, with: .writesThenFails(text, LocalLLMEngineError.generationFailed("It broke off.")))
     }
 
     private func replyLimit(for request: LocalLLMRequest) -> Int? {

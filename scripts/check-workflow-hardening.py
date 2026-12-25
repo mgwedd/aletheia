@@ -9,6 +9,8 @@
     the built app is checked with check-entitlements.sh --app after the
     signature check; build provenance is attested with a SHA-pinned action and
     the attestation permissions sit on the release job only
+  - release.yml: on a tag, the version inside the built app and its helper must
+    equal the tag, and the feed's minimum macOS is read from the built app
   - cd.yml (which produces downloadable DMGs) restores no package cache
   - scripts/build.sh does not `brew install`
 
@@ -97,6 +99,21 @@ def check(wf_dir, build_script):
         elif verify is None or app < verify or (pack is not None and app > pack):
             bad("release.yml: check-entitlements.sh --app must run after the signature check and before packaging")
 
+        ver = next((i for i, n in enumerate(names) if n == "Check the built version matches the tag"), None)
+        if ver is None:
+            bad("release.yml: missing 'Check the built version matches the tag'")
+        else:
+            if str(steps[ver].get("if", "")) != "env.IS_TAG == 'true'":
+                bad("release.yml: the version check must run on every tag")
+            if not all(s in runs[ver] for s in (
+                    "CFBundleShortVersionString", "$APP/Contents/Info.plist",
+                    "$APP/Contents/XPCServices/NetworkHelper.xpc/Contents/Info.plist", "exit 1")):
+                bad("release.yml: the version check must fail unless the app and its helper both match the tag")
+            if build is None or ver < build or (pack is not None and ver > pack):
+                bad("release.yml: the version check must run after the build and before packaging")
+        if pack is not None and "LSMinimumSystemVersion" not in runs[pack]:
+            bad("release.yml: the feed's minimumSystemVersion must come from the built app's LSMinimumSystemVersion")
+
         att = [s for s in steps if str(s.get("uses", "")).startswith("actions/attest-build-provenance@")]
         if len(att) != 1:
             bad("release.yml: needs exactly one actions/attest-build-provenance step")
@@ -138,7 +155,10 @@ def good_set():
         {"name": "Build Release app", "run": "./scripts/build.sh"},
         {"name": "Verify Developer ID signature", "run": "codesign --verify"},
         {"name": "Check the built app against production", "run": "./scripts/check-entitlements.sh --app dist/Aletheia.app"},
-        {"name": "Package DMG and appcast", "run": "hdiutil"},
+        {"name": "Check the built version matches the tag", "if": "env.IS_TAG == 'true'",
+         "run": "CFBundleShortVersionString $APP/Contents/Info.plist "
+                "$APP/Contents/XPCServices/NetworkHelper.xpc/Contents/Info.plist || exit 1"},
+        {"name": "Package DMG and appcast", "run": "LSMinimumSystemVersion; hdiutil"},
         {"name": "Generate the SBOM", "id": "sbom", "run": "./scripts/sbom.sh dist/x.json"},
         {"uses": "actions/attest-build-provenance@" + "b" * 40 + " # v4",
          "with": {"subject-path": "x\n${{ steps.sbom.outputs.path }}"}},
@@ -184,13 +204,18 @@ def self_test():
     run(lambda w, b: steps(w)[1].update({"if": "vars.ALLOW_UNSIGNED_RELEASE != 'true'"}), "ALLOW_UNSIGNED_RELEASE is set")
     run(lambda w, b: steps(w).pop(6), "--app")
     run(lambda w, b: steps(w).insert(5, steps(w).pop(6)), "after the signature check")
-    run(lambda w, b: steps(w).pop(9), "attest-build-provenance step")
-    run(lambda w, b: steps(w).pop(8), "missing the SBOM step")
-    run(lambda w, b: steps(w).pop(10), "must upload the SBOM")
-    run(lambda w, b: steps(w)[10].update(run="gh release create v1 dist/a.dmg"), "must upload the SBOM")
-    run(lambda w, b: steps(w)[9]["with"].update({"subject-path": "x"}), "attestation must include the SBOM")
-    run(lambda w, b: steps(w)[8].pop("id"), "needs an id")
-    run(lambda w, b: steps(w)[9].update(uses="actions/attest-build-provenance@v4"), "full commit SHA")
+    run(lambda w, b: steps(w).pop(10), "attest-build-provenance step")
+    run(lambda w, b: steps(w).pop(9), "missing the SBOM step")
+    run(lambda w, b: steps(w).pop(11), "must upload the SBOM")
+    run(lambda w, b: steps(w)[11].update(run="gh release create v1 dist/a.dmg"), "must upload the SBOM")
+    run(lambda w, b: steps(w)[10]["with"].update({"subject-path": "x"}), "attestation must include the SBOM")
+    run(lambda w, b: steps(w)[9].pop("id"), "needs an id")
+    run(lambda w, b: steps(w)[10].update(uses="actions/attest-build-provenance@v4"), "full commit SHA")
+    run(lambda w, b: steps(w).pop(7), "missing 'Check the built version matches the tag'")
+    run(lambda w, b: steps(w)[7].pop("if"), "must run on every tag")
+    run(lambda w, b: steps(w)[7].update(run="CFBundleShortVersionString $APP/Contents/Info.plist || exit 1"), "both match the tag")
+    run(lambda w, b: steps(w).insert(4, steps(w).pop(7)), "after the build and before packaging")
+    run(lambda w, b: steps(w)[8].update(run="hdiutil"), "LSMinimumSystemVersion")
     run(lambda w, b: w["release.yml"]["jobs"]["release"].pop("permissions"), "id-token: write")
     run(lambda w, b: w["cd.yml"]["jobs"]["package"].update(permissions={"id-token": "write"}), "release job only")
     run(lambda w, b: "brew install xcodegen\n", "scripts/build.sh")

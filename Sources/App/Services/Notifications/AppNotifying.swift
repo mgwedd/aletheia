@@ -5,6 +5,8 @@ struct AppNotificationContent: Equatable {
     let identifier: String
     let title: String
     let body: String
+    /// False for one that shouldn't be heard in the room during a session.
+    var playsSound = true
 }
 
 /// The system-notification integration, behind a protocol so the app's

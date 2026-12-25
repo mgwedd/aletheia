@@ -55,6 +55,7 @@ final class UpdateSpec: AcceptanceCase {
         await when.checkAutomatically(rig)
 
         then(when.lookAtPrompt(rig)).offersNothing()
+        then(await when.checkManually(rig)).says(Copy.skippedVersion)
     }
 
     func test_UPDATE_07() async throws {
@@ -86,5 +87,14 @@ final class UpdateSpec: AcceptanceCase {
         defer { outcome.rig.cleanUp() }
 
         then(outcome).downloadedNothingAndOpenedReleasePage()
+    }
+
+    func test_UPDATE_11() async throws {
+        let rig = when.updateRig(feed: .newerReleaseForMacOS99)
+        defer { rig.cleanUp() }
+
+        await when.checkAutomatically(rig)
+        then(when.lookAtBanner(rig)).offersNothing()
+        then(await when.checkManually(rig)).says(Copy.needsNewerMacOS)
     }
 }

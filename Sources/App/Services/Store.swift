@@ -29,6 +29,9 @@ enum StoreError: LocalizedError {
     /// The note (or the transcript it was written from) is signed, so it can't be
     /// replaced. Reopen the note as a new draft first.
     case noteSigned
+    /// The saved note is not the text the person was looking at, so it was
+    /// neither signed nor replaced.
+    case noteChanged
     /// The session's note is signed, so its consent record is fixed.
     case consentLocked
     /// A consent record exists but couldn't be read, so it was not replaced.
@@ -38,6 +41,8 @@ enum StoreError: LocalizedError {
         switch self {
         case .noteSigned:
             return "This note is signed and can't be changed. Reopen it as a new draft to edit it."
+        case .noteChanged:
+            return "This note changed since it was opened, so nothing was signed or saved."
         case .noDataRoot: return "No data folder has been chosen yet. Open Settings to pick one."
         case .patientNotFound: return "That patient couldn't be found on disk."
         case .patientFolderMigrationIncomplete: return "The patient folder upgrade must finish before records can be changed. Reopen Aletheia after resolving the folder issue."
@@ -159,9 +164,14 @@ final class Store {
     init(root: URL, protector: FileProtector = .passthrough, commentStore: CommentStore? = nil, openDatabaseIfMissing: Bool = true, searchIndex: SearchIndex? = nil) {
         self.root = root
         self.searchIndex = searchIndex
-        self.protector = protector
         self.commentStore = commentStore ?? (openDatabaseIfMissing ? CommentStore(root: root, protector: protector) : nil)
-        self.schemaCompatibility = Store.reconcileSchema(at: root, protector: protector)
+        let compatibility = Store.reconcileSchema(at: root, protector: protector)
+        self.schemaCompatibility = compatibility
+        if case .needsNewerApp = compatibility {
+            self.protector = protector.readOnly
+        } else {
+            self.protector = protector
+        }
         self.commentStore?.onRecordDecodeFailure = { [weak self] in
             guard let self else { return }
             self.recordStoredDamage(folder: root, file: "Aletheia.sqlite", reason: .undecodable)
@@ -238,6 +248,18 @@ final class Store {
         }
     }
 
+    /// Whether a newer version of Aletheia wrote this folder. This one shows what is
+    /// in it and changes nothing: `protector` refuses every write, and what doesn't
+    /// go through it calls `requireNotFromNewerApp`.
+    private var isFromNewerApp: Bool {
+        if case .needsNewerApp = schemaCompatibility { return true }
+        return false
+    }
+
+    private func requireNotFromNewerApp() throws {
+        if isFromNewerApp { throw FileProtector.ProtectorError.folderNeedsNewerApp }
+    }
+
     private var patientsDir: URL { root.appendingPathComponent("Patients", isDirectory: true) }
 
     // MARK: - Patients
@@ -259,7 +281,7 @@ final class Store {
         let entries = try fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)
         var patients: [Patient] = []
         var unreadable: [UnreadableEntry] = []
-        for dir in entries {
+        for dir in entries where !Store.isBeingDeleted(dir) {
             let file = dir.appendingPathComponent("patient.json")
             let data: Data
             do {
@@ -332,6 +354,7 @@ final class Store {
     }
 
     func createPatient(name: String) throws -> Patient {
+        try requireNotFromNewerApp()
         guard schemaCompatibility != .migrationFailed else { throw StoreError.patientFolderMigrationIncomplete }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw StoreError.blankPatientName }
         try SecureFS.createDirectory(at: patientsDir)
@@ -347,6 +370,7 @@ final class Store {
     }
 
     func save(_ patient: Patient) throws {
+        try requireNotFromNewerApp()
         guard schemaCompatibility != .migrationFailed else { throw StoreError.patientFolderMigrationIncomplete }
         let data = try JSONEncoder.aletheia.encode(patient)
         try SecureFS.createDirectory(at: patientDir(for: patient))
@@ -372,59 +396,246 @@ final class Store {
         patientsDir.appendingPathComponent(patient.slug, isDirectory: true)
     }
 
-    /// Deletes a patient and all associated clinical data:
-    /// 1. Takes a safety snapshot of the SQLite database (`pre-delete-patient`) in `.backups/snapshots/`
-    /// 2. Purges all associated SQLite database rows (chat threads, comments, notes, session chats)
-    /// 3. Purges all search index entries for this patient
-    /// 4. Removes the patient directory and all of its session folders/files from disk
-    /// 5. Cleans up any recorded unreadable entries for this patient
-    func deletePatient(_ patient: Patient) throws {
-        var dir = patientDir(for: patient)
-        if !fileManager.fileExists(atPath: dir.path) {
-            if let entries = try? fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil) {
-                for candidate in entries {
-                    let file = candidate.appendingPathComponent("patient.json")
-                    if let data = try? protector.dataIfPresent(at: file),
-                       let decoded = try? JSONDecoder.aletheia.decode(Patient.self, from: data),
-                       decoded.id == patient.id {
-                        dir = candidate
-                        break
-                    }
-                }
+    // MARK: - Deleting a patient
+
+    /// Starts the name a patient's folder has from the moment it is taken out
+    /// of the list until its files are gone: ".deleting-<patient id>".
+    private static let deletingPrefix = ".deleting-"
+    /// One delete, or one finishing of an earlier one, at a time in the process.
+    private static let deletionLock = NSLock()
+    /// Patients deleted since launch: a chat answer still being written for one
+    /// of them must not be saved. Guarded by `deletionLock`.
+    private static var deletedPatients = Set<UUID>()
+
+    private static func isBeingDeleted(_ folder: URL) -> Bool {
+        folder.lastPathComponent.hasPrefix(deletingPrefix)
+    }
+
+    /// The folders hidden by deletes of this patient. More than one only when
+    /// the patient was restored from a backup while an earlier one was still there.
+    private func hiddenFolders(of patientID: UUID) throws -> [URL] {
+        let folders = try fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)
+        return folders.filter { Store.isBeingDeleted($0) && Store.patientID(ofHidden: $0) == patientID }
+    }
+
+    private static func patientID(ofHidden folder: URL) -> UUID? {
+        UUID(uuidString: String(folder.lastPathComponent.dropFirst(deletingPrefix.count).prefix(36)))
+    }
+
+    /// Whether the patient was deleted since launch and hasn't been put back.
+    /// Goes by the delete itself, so a folder that is only locked, unreadable
+    /// or on a disk that is away never counts as deleted.
+    func wasDeleted(_ patient: Patient) -> Bool {
+        Store.deletionLock.lock()
+        defer { Store.deletionLock.unlock() }
+        return Store.deletedPatients.contains(patient.id)
+            && !fileManager.fileExists(atPath: patientDir(for: patient).path)
+    }
+
+    /// Deletes a patient and all associated clinical data. Checks first that
+    /// all of it can go, and then:
+    /// 1. Hides the patient's folder with one rename.
+    /// 2. Takes a safety snapshot of the SQLite database (`pre-delete-patient`) in `.backups/snapshots/`,
+    ///    and goes on without it if it can't be made.
+    /// 3. Purges the patient's database rows (chat threads, comments, notes, session chats) in one transaction.
+    ///    This is the point of no return: until it commits, any failure puts the folder back and throws,
+    ///    and a crash is undone at the next launch (`finishInterruptedDeletions`).
+    /// 4. Purges the patient's search index entries and staged audio, then removes the folder.
+    ///
+    /// Damage doesn't stop it: a session whose `session.json` can't be read is
+    /// deleted with the rest, and the outcome says that its rows couldn't be
+    /// found. It also says when no snapshot could be made, and when some files
+    /// couldn't be removed yet: they stay hidden, and the next launch tries again.
+    @discardableResult
+    func deletePatient(
+        _ patient: Patient, stagingRoot: URL = Store.stagingDirectoryURL
+    ) throws -> PatientDeletionOutcome {
+        Store.deletionLock.lock()
+        defer { Store.deletionLock.unlock() }
+        guard !protector.isLocked else { throw FileProtector.ProtectorError.locked }
+        try requireNotFromNewerApp()
+        let dir = try recordedFolder(of: patient)
+        // Without the database the patient's notes, comments and chats would stay in it for good.
+        guard let commentStore else { throw PatientDeletionError.databaseUnavailable }
+        guard canRemoveEverything(in: dir) else { throw PatientDeletionError.filesLocked }
+        let listing = try sessionListing(for: Store.locatedIn(dir, patient))
+        var outcome = PatientDeletionOutcome()
+        // Those rows are found by session id, which a damaged session no longer gives.
+        outcome.sessionsUnmatched = !listing.unreadable.isEmpty
+
+        // Folders an earlier delete left hidden, when the patient was restored from a backup since. If that delete
+        // went through they go now, because its note in the database is cleared next. (Clearing it also shows that
+        // the database takes writes.) If it didn't, they go with the rest below.
+        var earlier = try hiddenFolders(of: patient.id)
+        let sessionIDs = listing.sessions.map(\.id) + earlier.flatMap { self.sessionIDs(in: $0) }
+        guard let purgedBefore = commentStore.isPurged(patientID: patient.id) else { throw PatientDeletionError.databaseRefused }
+        if purgedBefore {
+            for folder in earlier {
+                guard removeFolder(folder) else { throw PatientDeletionError.filesLocked }
             }
+            earlier = []
         }
-        guard fileManager.fileExists(atPath: dir.path) else {
-            throw StoreError.patientNotFound
+        guard commentStore.forgetPurge(patientID: patient.id) else { throw PatientDeletionError.databaseRefused }
+
+        var hidden = patientsDir.appendingPathComponent(Store.deletingPrefix + patient.id.uuidString, isDirectory: true)
+        if fileManager.fileExists(atPath: hidden.path) {
+            hidden = patientsDir.appendingPathComponent("\(hidden.lastPathComponent)-\(UUID().uuidString)", isDirectory: true)
+        }
+        do { try fileManager.moveItem(at: dir, to: hidden) } catch { throw PatientDeletionError.filesLocked }
+        outcome.snapshotMissing = !makeDeletionSnapshot(of: commentStore)
+        guard commentStore.purgePatientRecords(patientID: patient.id, sessionIDs: sessionIDs) else {
+            do { try fileManager.moveItem(at: hidden, to: dir) } catch { throw PatientDeletionError.notPutBack }
+            throw PatientDeletionError.databaseRefused
         }
 
-        let sessions = (try? listSessions(for: patient)) ?? []
-        let sessionIDs = sessions.map(\.id)
-
-        // Pre-delete safety snapshot of database
-        if let commentStore {
-            DatabaseSnapshotManager(root: root).makeSnapshot(of: commentStore, reason: "pre-delete-patient")
-        }
-
-        // Purge database records
-        commentStore?.purgePatientRecords(patientID: patient.id, sessionIDs: sessionIDs)
+        Store.deletedPatients.insert(patient.id)
+        onAudit?(.phiDeleted, patient.id.uuidString, AuditDetail.patient)
 
         // Purge search index documents and session entries, now and again after
         // any save of this patient's text still queued for the index.
-        if let index = searchIndex {
-            let patientKey = patient.id.uuidString
-            let sessionKeys = sessionIDs.map(\.uuidString)
-            index.purgePatient(patientKey, sessions: sessionKeys)
-            index.async { index.purgePatient(patientKey, sessions: sessionKeys) }
-            index.progress.forget(sessions: sessionKeys)
-        }
-
-        // Remove patient directory and all session files from disk
-        try fileManager.removeItem(at: dir)
+        searchIndex?.purgePatient(patient.id.uuidString, sessions: sessionIDs.map(\.uuidString))
+        purgeSearchTextInBackground(patientID: patient.id, sessionIDs: sessionIDs)
+        searchIndex?.progress.forget(sessions: sessionIDs.map(\.uuidString))
         TranscriptCompactor.clearCache()
 
         // Remove unreadable records cache entries matching this patient or its folder
         recordUnreadable([], replacing: { $0.patientId == patient.id || $0.folder.path.hasPrefix(dir.path) })
-        onAudit?(.phiDeleted, patient.id.uuidString, AuditDetail.patient)
+
+        for folder in [hidden] + earlier {
+            if !removeFiles(in: folder, sessionIDs: sessionIDs, stagingRoot: stagingRoot) { outcome.filesLeft = true }
+        }
+        if !outcome.filesLeft { commentStore.forgetPurge(patientID: patient.id) }
+        return outcome
+    }
+
+    /// Takes the safety snapshot. Tries again after a moment: SQLite refuses it
+    /// while another thread is in the middle of reading from the same connection.
+    private func makeDeletionSnapshot(of commentStore: CommentStore) -> Bool {
+        for attempt in 0..<3 {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 0.1) }
+            if DatabaseSnapshotManager(root: root).makeSnapshot(of: commentStore, reason: "pre-delete-patient") != nil { return true }
+        }
+        return false
+    }
+
+    private func purgeSearchTextInBackground(patientID: UUID, sessionIDs: [UUID]) {
+        guard let index = searchIndex else { return }
+        let sessions = sessionIDs.map(\.uuidString)
+        index.async {
+            index.purgePatient(patientID.uuidString, sessions: sessions)
+            index.compactIfNeeded()
+        }
+    }
+
+    /// Settles deletes that an earlier run of the app didn't get to the end of.
+    /// When the patient's rows were purged, removes the files that are left.
+    /// When they weren't, nothing was deleted: puts the folder back in the
+    /// list. When the database can't say which, leaves everything as it is.
+    /// For the app to call when it opens the folder; other stores built over it
+    /// must not, or they could undo a delete under way.
+    func finishInterruptedDeletions(stagingRoot: URL = Store.stagingDirectoryURL) {
+        switch schemaCompatibility {
+        case .ok, .upgraded: break
+        case .needsNewerApp, .migrationFailed: return
+        }
+        guard let commentStore else { return }
+        Store.deletionLock.lock()
+        defer { Store.deletionLock.unlock() }
+        let folders = ((try? fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)) ?? [])
+            .filter(Store.isBeingDeleted)
+            // The longer name is the later delete (`hiddenFolders(of:)`), so that is the copy to put back.
+            .sorted { $0.lastPathComponent.count > $1.lastPathComponent.count }
+        for hidden in folders {
+            guard let id = Store.patientID(ofHidden: hidden), let purged = commentStore.isPurged(patientID: id) else { continue }
+            let listed = patientsDir.appendingPathComponent(id.uuidString, isDirectory: true)
+            if purged {
+                // A patient restored from a backup since has the same sessions: only the hidden folder is
+                // the deleted one's, not what is staged or indexed.
+                let restored = fileManager.fileExists(atPath: listed.path)
+                let sessions = restored ? [] : sessionIDs(in: hidden)
+                // The delete may have been cut short before it got to the search index.
+                if !restored { purgeSearchTextInBackground(patientID: id, sessionIDs: sessions) }
+                if removeFiles(in: hidden, sessionIDs: sessions, stagingRoot: stagingRoot),
+                   (try? hiddenFolders(of: id))?.isEmpty == true {
+                    commentStore.forgetPurge(patientID: id)
+                }
+            } else {
+                // Fails, leaving the hidden folder alone, when a folder with that name is there again.
+                try? fileManager.moveItem(at: hidden, to: listed)
+            }
+        }
+    }
+
+    /// The folder whose `patient.json` holds this patient's id: the one they
+    /// were listed in, or another if it was renamed since. A record damaged or
+    /// lost since they were listed doesn't make that folder anyone else's.
+    private func recordedFolder(of patient: Patient) throws -> URL {
+        let expected = patientDir(for: patient)
+        let recorded: UUID?
+        do { recorded = try recordedPatientID(in: expected) } catch { return expected }
+        if recorded == patient.id { return expected }
+        let folders = try fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)
+        for folder in folders where !Store.isBeingDeleted(folder) {
+            if let id = try? recordedPatientID(in: folder), id == patient.id { return folder }
+        }
+        if recorded == nil, fileManager.fileExists(atPath: expected.path) { return expected }
+        throw StoreError.patientNotFound
+    }
+
+    /// The id in a folder's `patient.json`; nil when it has none.
+    private func recordedPatientID(in folder: URL) throws -> UUID? {
+        guard let data = try protector.dataIfPresent(at: folder.appendingPathComponent("patient.json")) else { return nil }
+        return try JSONDecoder.aletheia.decode(Patient.self, from: data).id
+    }
+
+    /// Whether everything in `folder` looks removable: nothing locked in
+    /// Finder, no folder that can't be read or changed. Asked before a delete
+    /// starts, because removing a folder stops at the first item it can't
+    /// remove, with the ones before it already gone.
+    private func canRemoveEverything(in folder: URL) -> Bool {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isUserImmutableKey, .isSystemImmutableKey]
+        var readAll = true
+        guard let walk = fileManager.enumerator(
+            at: folder, includingPropertiesForKeys: Array(keys), options: [],
+            errorHandler: { _, _ in
+                readAll = false
+                return false
+            }) else { return false }
+        for item in [folder] + walk.compactMap({ $0 as? URL }) {
+            guard let values = try? item.resourceValues(forKeys: keys) else { return false }
+            if values.isUserImmutable == true || values.isSystemImmutable == true { return false }
+            if values.isDirectory == true, !fileManager.isWritableFile(atPath: item.path) { return false }
+        }
+        return readAll
+    }
+
+    /// The ids of the sessions in a deleted patient's folder, as far as they can still be read.
+    private func sessionIDs(in folder: URL) -> [UUID] {
+        let entries = (try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return entries.compactMap { entry in
+            guard let data = try? Data(contentsOf: sessionMetadataURL(for: entry)) else { return nil }
+            return (try? JSONDecoder.aletheia.decode(SessionMetadata.self, from: data))?.id
+        }
+    }
+
+    /// Removes a deleted patient's staged audio and then their folder. The
+    /// folder goes last because it is what says which audio is theirs.
+    private func removeFiles(in folder: URL, sessionIDs: [UUID], stagingRoot: URL) -> Bool {
+        guard OrphanAudioSweep.removeStagedAudio(for: sessionIDs, stagingRoot: stagingRoot) else { return false }
+        return removeFolder(folder)
+    }
+
+    /// Removes a patient's folder, `patient.json` last: if the rest can't go
+    /// yet, what is left still says whose it is, and is listed again should it
+    /// ever be put back (after an older database is restored, say).
+    private func removeFolder(_ folder: URL) -> Bool {
+        let entries = (try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        var emptied = true
+        for entry in entries where entry.lastPathComponent != "patient.json" {
+            do { try fileManager.removeItem(at: entry) } catch { emptied = false }
+        }
+        guard emptied else { return false }
+        return (try? fileManager.removeItem(at: folder)) != nil
     }
 
     // MARK: - Sessions
@@ -546,6 +757,7 @@ final class Store {
     }
 
     func createSession(for patient: Patient, on date: Date = Date()) throws -> SessionRecord {
+        try requireNotFromNewerApp()
         let dir = patientDir(for: patient)
         let dayString = dateFolderFormatter.string(from: date)
         // Build the folder, identity file included, under a hidden name and then
@@ -629,6 +841,7 @@ final class Store {
     }
 
     private func writeSessionMetadata(_ meta: SessionMetadata, to url: URL) throws {
+        try requireNotFromNewerApp()
         let data = try JSONEncoder.aletheia.encode(meta)
         try SecureFS.write(data, to: url)
     }
@@ -705,7 +918,11 @@ final class Store {
     /// a no-op. Both files are attempted; if either can't be removed this throws
     /// `StoreError.recordingNotDeleted`, so the caller can tell the user the
     /// audio is still on disk.
-    func deleteRecordings(for patient: Patient, session: SessionRecord) throws {
+    ///
+    /// Clearing up after a transcription passes `includingStaged: false`: audio
+    /// still in the staging folder hasn't been in any transcript.
+    func deleteRecordings(for patient: Patient, session: SessionRecord, includingStaged: Bool = true) throws {
+        try requireNotFromNewerApp()
         var failed = false
         var removed = false
         for url in [micRecordingURL(for: patient, session: session), callRecordingURL(for: patient, session: session)] {
@@ -713,7 +930,7 @@ final class Store {
             do { try FileManager.default.removeItem(at: url); removed = true } catch { failed = true }
         }
         let staging = Store.stagingDir(for: session.id)
-        if FileManager.default.fileExists(atPath: staging.path) {
+        if includingStaged, FileManager.default.fileExists(atPath: staging.path) {
             do { try FileManager.default.removeItem(at: staging); removed = true } catch { failed = true }
         }
         if removed { onAudit?(.phiDeleted, session.id.uuidString, AuditDetail.audioRecording) }
@@ -835,7 +1052,7 @@ final class Store {
         var complete = true
         // A patient record sealed while locked is skipped silently by the listing, so count folders too.
         let folders = ((try? fileManager.contentsOfDirectory(at: patientsDir, includingPropertiesForKeys: nil)) ?? [])
-            .filter { fileManager.fileExists(atPath: $0.appendingPathComponent("patient.json").path) }
+            .filter { !Store.isBeingDeleted($0) && fileManager.fileExists(atPath: $0.appendingPathComponent("patient.json").path) }
         if folders.count != listing.patients.count || !listing.unreadable.isEmpty { complete = false }
         var targets: [SearchIndexTarget] = []
         var live = Set<String>()
@@ -902,7 +1119,16 @@ final class Store {
             if !indexSearchTarget(target) { everyTargetRead = false }
             index.progress.indexed(session: target.session.id.uuidString)
         }
-        if plan.complete, everyTargetRead, shouldContinue() { index.drop(sessionsNotIn: plan.live) }
+        if plan.complete, everyTargetRead, shouldContinue() { dropDeletedSessionsFromIndex() }
+    }
+
+    /// Drops what the index holds of sessions no longer in the data folder. Lists
+    /// the folder again rather than trusting the sweep's first listing: a sweep
+    /// waits while a session is recorded, and that session must stay. Does
+    /// nothing unless every patient and session lists cleanly.
+    func dropDeletedSessionsFromIndex() {
+        guard let index = searchIndex, let now = searchIndexPlan(), now.complete else { return }
+        index.drop(sessionsNotIn: now.live)
     }
 
     /// A session's notes and comments as the index stores them: what the patient
@@ -1005,8 +1231,18 @@ final class Store {
     }
 
     func summary(for patient: Patient, session: SessionRecord) -> String? {
+        (try? readSummary(for: patient, session: session)) ?? nil
+    }
+
+    /// Like `summary(for:session:)`, but one that exists and can't be read throws
+    /// instead of reading as "no summary".
+    func readSummary(for patient: Patient, session: SessionRecord) throws -> String? {
         let url = sessionDir(for: patient, session: session).appendingPathComponent("summary.txt")
-        return (try? protector.stringIfPresent(at: url)) ?? nil
+        do { return try protector.stringIfPresent(at: url) } catch FileProtector.ProtectorError.locked {
+            throw FileProtector.ProtectorError.locked
+        } catch {
+            throw StoreError.noteUnreadable
+        }
     }
 
     func saveSummary(_ text: String, for patient: Patient, session: SessionRecord) throws {
@@ -1058,6 +1294,23 @@ final class Store {
         return NoteSidecar(rawValue: String(stem[stem.index(after: dot)...])) != nil
     }
 
+    /// What the previous version of a note was written from: its own coverage
+    /// line and transcript marker, kept so Restore Previous brings them back
+    /// with it. Named so `isNoteSidecarFileName` and `isNoteMetaFileName` match.
+    static func previousNoteCoverageFileName(for format: ProgressNoteFormat) -> String {
+        "note.\(format.rawValue).previous.coverage.txt"
+    }
+
+    static func previousNoteMetaFileName(for format: ProgressNoteFormat) -> String {
+        "note.\(format.rawValue).previous.meta.json"
+    }
+
+    /// Where Restore Previous holds the text it is replacing until the
+    /// previous version is safely the note.
+    static func replacedNoteFileName(for format: ProgressNoteFormat) -> String {
+        "note.\(format.rawValue).replaced.previous.txt"
+    }
+
     /// The signature record beside a signed note (`note.<format>.signed.json`).
     static func noteSignatureFileName(for format: ProgressNoteFormat) -> String {
         "note.\(format.rawValue).signed.json"
@@ -1091,8 +1344,18 @@ final class Store {
     ///
     /// Read-only: never writes, so opening a session leaves its folder untouched.
     func note(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) -> String? {
+        (try? readNote(for: patient, session: session, format: format)) ?? nil
+    }
+
+    /// Like `note(for:session:format:)`, but a note that exists and can't be read
+    /// throws instead of reading as "no note".
+    func readNote(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws -> String? {
         let url = sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: format))
-        return (try? protector.stringIfPresent(at: url)) ?? nil
+        do { return try protector.stringIfPresent(at: url) } catch FileProtector.ProtectorError.locked {
+            throw FileProtector.ProtectorError.locked
+        } catch {
+            throw StoreError.noteUnreadable
+        }
     }
 
     /// Saves `text` as the session's note in `format`, and mirrors it to
@@ -1192,7 +1455,8 @@ final class Store {
     }
 
     /// Reads the stored digest if its version, prompt version, and transcript
-    /// fingerprint match the current transcript (and `model`, when specified).
+    /// fingerprint match the current transcript (and `model`, when specified),
+    /// and it doesn't call the client by a first name that has since changed.
     func anyCurrentDigest(
         for patient: Patient,
         session: SessionRecord,
@@ -1206,9 +1470,44 @@ final class Store {
         guard let digest = try? decoder.decode(SessionDigest.self, from: data),
               digest.version == SessionDigest.currentVersion,
               digest.promptVersion == Prompts.digestVersion,
-              digest.transcriptFingerprint == NoteFreshness.fingerprint(of: actualTranscript) else { return nil }
+              digest.transcriptFingerprint == NoteFreshness.fingerprint(of: actualTranscript),
+              !digest.namesClientDifferently(from: patient.name) else { return nil }
         if let model, digest.model != model { return nil }
         return digest
+    }
+
+    // MARK: - Notes finished after a lock
+
+    /// Fingerprint of the session's saved note in `format`, nil when it has none.
+    func noteTextFingerprint(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) -> String? {
+        guard let text = note(for: patient, session: session, format: format),
+              !NoteEditing.normalized(text).isEmpty else { return nil }
+        return NoteFreshness.fingerprint(of: text)
+    }
+
+    /// Saves a note that finished after its folder locked (`LockedNoteKeeper`).
+    /// Its session is found again by id, and the note is saved only if the one it
+    /// was to replace is still as it was when the run began: a note edited,
+    /// replaced or signed since is left alone. Throws when that can't be told.
+    func saveFinishedNote(_ note: FinishedNote) throws -> FinishedNote.Outcome {
+        let patient: Patient
+        let session: SessionRecord
+        switch lookUpSession(id: note.sessionID) {
+        case let .found(foundPatient, foundSession):
+            patient = foundPatient
+            session = foundSession
+        case .absent: return .sessionGone
+        case .unsure: throw StoreError.sessionNotFound
+        }
+        let format = note.format
+        if try signatureRecord(for: patient, session: session, format: format) != nil { return .noteChanged }
+        if noteEditState(for: patient, session: session, format: format) == .unreadable { throw StoreError.noteUnreadable }
+        guard noteTextFingerprint(for: patient, session: session, format: format) == note.replacing else { return .noteChanged }
+        try saveGeneratedNote(note.text, for: patient, session: session, format: format, coverage: note.coverage)
+        try protector.write(
+            try NoteFreshness.encode(fingerprint: note.transcriptFingerprint),
+            to: sessionDir(for: patient, session: session).appendingPathComponent(Store.noteMetaFileName(for: format)))
+        return .saved(patient, session)
     }
 
     // MARK: - Editing generated notes
@@ -1264,7 +1563,7 @@ final class Store {
         if state == .unreadable { throw StoreError.noteUnreadable }
         if NoteEditing.shouldArchiveBeforeReplacing(state),
            let edited = try protector.stringIfPresent(at: url) {
-            try protector.write(edited, to: noteSidecarURL(.previous, patient: patient, session: session, format: format))
+            try keepAsPrevious(edited, for: patient, session: session, format: format)
         }
         try saveNote(text, for: patient, session: session, format: format, generatedFromTranscript: transcript)
         try protector.write(text, to: noteSidecarURL(.generated, patient: patient, session: session, format: format))
@@ -1276,6 +1575,41 @@ final class Store {
             // A stale "written from part of the transcript" line would mislabel the new note.
             try FileManager.default.removeItem(at: coverageURL)
         }
+    }
+
+    /// Keeps `text`, the note as saved now, as the previous version, with the
+    /// coverage line and transcript marker that belong to it.
+    private func keepAsPrevious(
+        _ text: String, for patient: Patient, session: SessionRecord, format: ProgressNoteFormat
+    ) throws {
+        let dir = sessionDir(for: patient, session: session)
+        let coverage = (try? protector.dataIfPresent(
+            at: noteSidecarURL(.coverage, patient: patient, session: session, format: format))) ?? nil
+        let meta = (try? protector.dataIfPresent(at: dir.appendingPathComponent(Store.noteMetaFileName(for: format)))) ?? nil
+        try protector.write(text, to: noteSidecarURL(.previous, patient: patient, session: session, format: format))
+        try putFile(coverage, at: dir.appendingPathComponent(Store.previousNoteCoverageFileName(for: format)))
+        try putFile(meta, at: dir.appendingPathComponent(Store.previousNoteMetaFileName(for: format)))
+    }
+
+    /// Writes `data` to `url`, or removes the file when there is none.
+    private func putFile(_ data: Data?, at url: URL) throws {
+        if let data {
+            try protector.write(data, to: url)
+        } else if FileManager.default.fileExists(atPath: url.path) {
+            try FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// Throws `noteChanged` unless `text` is what is saved for `format`. The
+    /// text a person signs or edits is the one on their screen, which can be
+    /// older than the file.
+    private func requireSaved(
+        _ text: String, for patient: Patient, session: SessionRecord, format: ProgressNoteFormat
+    ) throws {
+        let url = sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: format))
+        let current: String?
+        do { current = try protector.stringIfPresent(at: url) } catch { throw StoreError.noteUnreadable }
+        if (current ?? "") != text { throw StoreError.noteChanged }
     }
 
     // MARK: - Signing
@@ -1322,13 +1656,17 @@ final class Store {
     /// Signs the saved `format` note: stores the signature record (hash, signer,
     /// time) and records `.noteSigned` in the activity log, plus `.aiNoteVerified`
     /// when the note started as AI output. The note must be a readable draft with
-    /// text; signing twice is refused.
+    /// text; signing twice is refused. Pass `reviewed`, the text the clinician
+    /// had on screen: `noteChanged` is thrown, and nothing signed, if the saved
+    /// note is any other.
     @discardableResult
     func signNote(
         for patient: Patient, session: SessionRecord, format: ProgressNoteFormat,
+        reviewed: String? = nil,
         signer: String = AuditLog.currentActor, at date: Date = Date()
     ) throws -> SignedNote {
         try requireDraft(for: patient, session: session, format: format)
+        if let reviewed { try requireSaved(reviewed, for: patient, session: session, format: format) }
         let state = noteEditState(for: patient, session: session, format: format)
         if state == .unreadable { throw StoreError.noteUnreadable }
         guard let text = note(for: patient, session: session, format: format),
@@ -1349,13 +1687,12 @@ final class Store {
     /// The note text at that moment is kept as the previous version first, then
     /// the signature record is removed, and the activity log records it.
     func reopenSignedNote(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws {
+        try requireNotFromNewerApp()
         guard try signatureRecord(for: patient, session: session, format: format) != nil else { return }
         let url = sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: format))
         let current: String?
         do { current = try protector.stringIfPresent(at: url) } catch { throw StoreError.noteUnreadable }
-        if let current {
-            try protector.write(current, to: noteSidecarURL(.previous, patient: patient, session: session, format: format))
-        }
+        if let current { try keepAsPrevious(current, for: patient, session: session, format: format) }
         try FileManager.default.removeItem(at: signatureURL(patient: patient, session: session, format: format))
         onAudit?(.phiAmended, session.id.uuidString, AuditDetail.reopenedSignedNote(format))
     }
@@ -1367,26 +1704,72 @@ final class Store {
     }
 
     /// Saves the user's hand-edited note. The generated baseline is left as it
-    /// was, so the note now reads as edited.
-    func saveEditedNote(_ text: String, for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws {
+    /// was, so the note now reads as edited. Pass `original`, the text the edit
+    /// started from: `noteChanged` is thrown, and nothing saved, if the saved
+    /// note is any other.
+    func saveEditedNote(
+        _ text: String, for patient: Patient, session: SessionRecord, format: ProgressNoteFormat, original: String? = nil
+    ) throws {
+        if let original {
+            try requireDraft(for: patient, session: session, format: format)
+            try requireSaved(original, for: patient, session: session, format: format)
+        }
         try saveNote(text, for: patient, session: session, format: format)
     }
 
     /// Swaps the saved note with its previous version, so restoring is itself
-    /// reversible. Returns the restored text, or nil when there is no previous
-    /// version.
+    /// reversible, and with it the coverage line and transcript marker of each.
+    /// Returns the restored text, or nil when there is no previous version. If
+    /// it fails, both texts are still on disk.
     @discardableResult
     func restorePreviousNote(for patient: Patient, session: SessionRecord, format: ProgressNoteFormat) throws -> String? {
+        try requireNotFromNewerApp()
         try requireDraft(for: patient, session: session, format: format)
         guard let previous = previousNote(for: patient, session: session, format: format),
               !NoteEditing.normalized(previous).isEmpty else { return nil }
-        let url = sessionDir(for: patient, session: session).appendingPathComponent(Store.noteFileName(for: format))
-        let current: String?
-        do { current = try protector.stringIfPresent(at: url) } catch { throw StoreError.noteUnreadable }
-        if let current {
-            try protector.write(current, to: noteSidecarURL(.previous, patient: patient, session: session, format: format))
+        let dir = sessionDir(for: patient, session: session)
+        let onDisk: String?
+        do { onDisk = try protector.stringIfPresent(at: dir.appendingPathComponent(Store.noteFileName(for: format))) } catch {
+            throw StoreError.noteUnreadable
         }
-        try saveNote(previous, for: patient, session: session, format: format)
+        guard let current = onDisk else {
+            try saveNote(previous, for: patient, session: session, format: format)
+            return previous
+        }
+        let previousURL = noteSidecarURL(.previous, patient: patient, session: session, format: format)
+        let replacedURL = dir.appendingPathComponent(Store.replacedNoteFileName(for: format))
+        if current == previous, FileManager.default.fileExists(atPath: replacedURL.path) {
+            // The app quit half-way through the last restore: finish it first.
+            try SecureFS.replace(previousURL, with: replacedURL)
+            return try restorePreviousNote(for: patient, session: session, format: format)
+        }
+        // Everything is read before anything is written.
+        let coverageURL = noteSidecarURL(.coverage, patient: patient, session: session, format: format)
+        let previousCoverageURL = dir.appendingPathComponent(Store.previousNoteCoverageFileName(for: format))
+        let metaURL = dir.appendingPathComponent(Store.noteMetaFileName(for: format))
+        let previousMetaURL = dir.appendingPathComponent(Store.previousNoteMetaFileName(for: format))
+        let coverage = (try? protector.dataIfPresent(at: coverageURL)) ?? nil
+        let previousCoverage = (try? protector.dataIfPresent(at: previousCoverageURL)) ?? nil
+        let meta = (try? protector.dataIfPresent(at: metaURL)) ?? nil
+        let previousMeta = (try? protector.dataIfPresent(at: previousMetaURL)) ?? nil
+
+        try protector.write(current, to: replacedURL)
+        let saved = Result { try saveNote(previous, for: patient, session: session, format: format) }
+        // The save can fail with the note already written; the replaced text
+        // then still has to become the previous version.
+        if note(for: patient, session: session, format: format) == previous {
+            try SecureFS.replace(previousURL, with: replacedURL)
+        } else {
+            try? FileManager.default.removeItem(at: replacedURL)
+        }
+        try saved.get()
+
+        try putFile(previousCoverage, at: coverageURL)
+        try putFile(coverage, at: previousCoverageURL)
+        // A version kept before its marker was recorded has none; the marker of
+        // the note it replaces, written later, stays rather than none at all.
+        if let previousMeta { try putFile(previousMeta, at: metaURL) }
+        try putFile(meta, at: previousMetaURL)
         return previous
     }
 
@@ -1400,18 +1783,33 @@ final class Store {
         return commentStore?.sessionChat(sessionID: session.id) ?? []
     }
 
+    /// Like `loadSessionChat`, but throws when the conversation can't be read, so
+    /// empty means there is none.
+    func readSessionChat(for patient: Patient, session: SessionRecord) throws -> [ChatMessage] {
+        guard let commentStore else { throw DatabaseReadError.databaseUnavailable }
+        migrateLegacySessionChat(for: patient, session: session)
+        return try commentStore.readSessionChat(sessionID: session.id)
+    }
+
     /// Throws `DatabaseWriteError` when the chat could not be written (database
-    /// unavailable, or the write was rejected) instead of dropping it silently.
-    func saveSessionChat(_ messages: [ChatMessage], for patient: Patient, session: SessionRecord) throws {
+    /// unavailable, or the write was rejected) instead of dropping it silently,
+    /// and `StoreError.patientNotFound` when the patient was deleted meanwhile.
+    /// `previous` is the conversation the caller last read or saved: a stored one
+    /// that differs from it is kept, and the write is rejected.
+    func saveSessionChat(
+        _ messages: [ChatMessage], for patient: Patient, session: SessionRecord, replacing previous: [ChatMessage]? = nil
+    ) throws {
+        guard !wasDeleted(patient) else { throw StoreError.patientNotFound }
         guard let commentStore else { throw DatabaseWriteError.databaseUnavailable }
-        guard commentStore.saveSessionChat(messages, sessionID: session.id) else { throw DatabaseWriteError.writeFailed }
+        guard commentStore.saveSessionChat(messages, sessionID: session.id, replacing: previous) else {
+            throw DatabaseWriteError.writeFailed
+        }
     }
 
     /// Empties a session's Ask conversation. Nothing happens (and nothing is
-    /// logged) when it has none. Throws `DatabaseWriteError` when it could not
-    /// be removed.
+    /// logged) when it has none. Throws when it could not be read or removed.
     func clearSessionChat(for patient: Patient, session: SessionRecord) throws {
-        guard !loadSessionChat(for: patient, session: session).isEmpty else { return }
+        guard try !readSessionChat(for: patient, session: session).isEmpty else { return }
         guard let commentStore else { throw DatabaseWriteError.databaseUnavailable }
         guard commentStore.saveSessionChat([], sessionID: session.id) else { throw DatabaseWriteError.writeFailed }
         onAudit?(.phiDeleted, session.id.uuidString, AuditDetail.sessionChat)
@@ -1421,9 +1819,11 @@ final class Store {
     /// file. Idempotent: once `chat.json` is gone there's nothing to import. The
     /// file is deleted only after its content is safely written to the DB, so an
     /// interrupted run re-imports rather than losing anything (the upsert is keyed
-    /// by session key). An empty `chat.json` is just retired.
+    /// by session key). Never replaces a conversation already in the database: the
+    /// file goes only once that one holds all of its messages. An empty `chat.json`
+    /// is just retired.
     private func migrateLegacySessionChat(for patient: Patient, session: SessionRecord) {
-        guard let commentStore else { return }
+        guard let commentStore, !isFromNewerApp else { return }
         let legacyFile = sessionDir(for: patient, session: session).appendingPathComponent("chat.json")
         guard fileManager.fileExists(atPath: legacyFile.path) else { return }
         guard let legacy = loadChat(at: legacyFile) else { return }
@@ -1431,7 +1831,12 @@ final class Store {
             try? fileManager.removeItem(at: legacyFile)
             return
         }
-        guard commentStore.saveSessionChat(legacy, sessionID: session.id) else { return }
+        guard let stored = try? commentStore.readSessionChat(sessionID: session.id) else { return }
+        if stored.isEmpty {
+            guard commentStore.saveSessionChat(legacy, sessionID: session.id, replacing: []) else { return }
+        } else if !Set(legacy.map(\.id)).isSubset(of: stored.map(\.id)) {
+            return
+        }
         try? fileManager.removeItem(at: legacyFile)
     }
 
@@ -1474,8 +1879,10 @@ final class Store {
         return commentStore?.chatThreads(patientID: patient.id) ?? []
     }
 
-    /// Throws `DatabaseWriteError` when the thread could not be written.
+    /// Throws `DatabaseWriteError` when the thread could not be written, and
+    /// `StoreError.patientNotFound` when the patient was deleted meanwhile.
     func saveChatThread(_ thread: ChatThread, for patient: Patient) throws {
+        guard !wasDeleted(patient) else { throw StoreError.patientNotFound }
         guard let commentStore else { throw DatabaseWriteError.databaseUnavailable }
         guard commentStore.saveChatThread(thread, patientID: patient.id) else { throw DatabaseWriteError.writeFailed }
     }
@@ -1508,11 +1915,13 @@ final class Store {
 
     /// One-time move of a patient's file-based chat into SQLite, then removes the
     /// files so the data folder de-clutters. Idempotent: once the files are gone
-    /// there's nothing left to import. Source files are deleted only after their
-    /// content is safely written to the DB, so an interrupted run re-imports
-    /// rather than losing anything (the DB upsert is keyed by thread id).
+    /// there's nothing left to import. Each source file is deleted once its content
+    /// is safely in the DB, so an interrupted run re-imports rather than losing
+    /// anything. A thread the DB already has is never written over: it is this
+    /// file's, with whatever was added since. A file that can't be read is
+    /// reported and left in place.
     private func migrateLegacyChatThreads(for patient: Patient) {
-        guard let commentStore else { return }
+        guard let commentStore, !isFromNewerApp else { return }
         let threadsDir = chatThreadsDir(for: patient)
         let legacyChatFile = patientDir(for: patient).appendingPathComponent("patient_chat.json")
         let hasThreadFiles = fileManager.fileExists(atPath: threadsDir.path)
@@ -1524,10 +1933,10 @@ final class Store {
             let entries = (try? fileManager.contentsOfDirectory(at: threadsDir, includingPropertiesForKeys: nil)) ?? []
             var allImported = true
             for url in entries where url.pathExtension == "json" {
-                guard
-                    let data = (try? protector.dataIfPresent(at: url)) ?? nil,
-                    let thread = try? JSONDecoder.aletheia.decode(ChatThread.self, from: data),
-                    commentStore.saveChatThread(thread, patientID: patient.id)
+                guard let thread = legacyThread(at: url),
+                      let isStored = try? commentStore.hasChatThread(id: thread.id),
+                      isStored || commentStore.saveChatThread(thread, patientID: patient.id),
+                      (try? fileManager.removeItem(at: url)) != nil
                 else { allImported = false; continue }
             }
             if allImported { try? fileManager.removeItem(at: threadsDir) }
@@ -1548,6 +1957,21 @@ final class Store {
         // Retire the legacy single-thread file once its content is in the DB (or
         // it was already superseded by thread files).
         if hasLegacyChat { try? fileManager.removeItem(at: legacyChatFile) }
+    }
+
+    /// The thread in a legacy file; nil when it can't be read or decoded (it is
+    /// reported, and left in place).
+    private func legacyThread(at url: URL) -> ChatThread? {
+        do {
+            guard let data = try protector.dataIfPresent(at: url) else { return nil }
+            return try JSONDecoder.aletheia.decode(ChatThread.self, from: data)
+        } catch FileProtector.ProtectorError.locked {
+            return nil
+        } catch {
+            recordStoredDamage(folder: url.deletingLastPathComponent(), file: url.lastPathComponent,
+                               reason: error is DecodingError ? .undecodable : .notReadable)
+            return nil
+        }
     }
 
     private func saveChat(_ messages: [ChatMessage], at url: URL) throws {
@@ -1618,11 +2042,16 @@ final class Store {
         return results
     }
 
+    /// Whether a lock holds the search index shut, so `globalSearch` finds
+    /// nothing whatever the records hold.
+    var isSearchLocked: Bool { searchIndex?.isBlocked == true }
+
     /// Global search: patients by name, sessions by date, and every note,
     /// comment and transcript, answered from the search index
     /// (`GlobalSearchEngine`). Reads original text only for what it shows, so it
     /// costs about the same for 10 sessions as for 1,000. Falls back to reading
-    /// every file (`searchHits`) when there is no index or it can't be read.
+    /// every file (`searchHits`) when there is no index or it can't be read, but
+    /// never while a lock holds the index shut: then nothing is read or found.
     /// Off the main thread; stops early when `shouldContinue` turns false.
     func globalSearch(
         query text: String,
@@ -1631,14 +2060,16 @@ final class Store {
         shouldContinue: () -> Bool = { true }
     ) -> GlobalSearchResults {
         let query = GlobalSearchQuery(text)
-        guard !query.isEmpty else { return .empty }
+        guard !query.isEmpty, !isSearchLocked else { return .empty }
         let catalog = searchCatalog()
         guard shouldContinue() else { return .empty }
-        if let index = searchIndex,
-           let found = GlobalSearchEngine.search(
-               query, catalog: catalog, index: index, reader: searchReader, limits: limits,
-               calendar: calendar, shouldContinue: shouldContinue) {
-            return found
+        if let index = searchIndex {
+            if let found = GlobalSearchEngine.search(
+                query, catalog: catalog, index: index, reader: searchReader, limits: limits,
+                calendar: calendar, shouldContinue: shouldContinue) {
+                return found
+            }
+            guard !index.isBlocked else { return .empty }   // locked while it ran
         }
         let scanned = searchHits(query: text, shouldContinue: shouldContinue)
         return GlobalSearchEngine.scannedResults(query, catalog: catalog, scanned: scanned, limits: limits, calendar: calendar)
@@ -1792,15 +2223,29 @@ final class Store {
         commentStore?.note(sessionID: session.id) ?? ""
     }
 
-    func exportSessionMarkdown(patient: Patient, session: SessionRecord) -> String {
-        var summary = summary(for: patient, session: session)
+    /// The two above for an export: they throw when the database isn't open, the
+    /// read fails or a record can't be opened, instead of reading as none.
+    func readComments(for session: SessionRecord) throws -> [SessionComment] {
+        guard let commentStore else { throw DatabaseReadError.databaseUnavailable }
+        return try commentStore.readComments(sessionID: session.id)
+    }
+
+    func readPsychotherapyNote(for session: SessionRecord) throws -> String {
+        guard let commentStore else { throw DatabaseReadError.databaseUnavailable }
+        return try commentStore.readNote(sessionID: session.id)
+    }
+
+    /// Throws when the transcript or the note exists but can't be read, so the file
+    /// never says a session has none when it does.
+    func exportSessionMarkdown(patient: Patient, session: SessionRecord) throws -> String {
+        var summary = try readSummary(for: patient, session: session)
         if let text = summary, !NoteEditing.normalized(text).isEmpty {
             summary = NoteLifecycle.stamped(text, status: signedStatus(ofText: text, patient: patient, session: session))
         }
         return MarkdownExporter.session(
             date: session.date,
             patientName: patient.name,
-            transcript: transcript(for: patient, session: session),
+            transcript: try readTranscript(for: patient, session: session),
             summary: summary,
             consent: consentExportLines(for: patient, session: session)
         )
@@ -2063,14 +2508,15 @@ final class Store {
             unreadableSessions: unreadable,
             mentions: search.totalMentions - search.similarMentions,
             similarMentions: search.similarMentions,
-            searched: !search.terms.isEmpty,
+            searched: !search.terms.isEmpty && !search.unavailable,
             wholeTranscripts: true,
             fullTexts: true,
             notesCutSessions: notesCut,
             passageTags: passageTags
         )
         coverage.noteSearch(search)
-        return PatientContext(text: text, sources: sources, unreadableSessions: unreadable, coverage: coverage)
+        return PatientContext(
+            text: text, sources: sources, unreadableSessions: unreadable, coverage: coverage, sessionTags: labels)
     }
 
     /// What `zoomedPatientContext` works from, gathered by `gatherCitedPatientContext`.
@@ -2246,7 +2692,7 @@ final class Store {
             unreadableSessions: input.unreadable,
             mentions: search.totalMentions - search.similarMentions,
             similarMentions: search.similarMentions,
-            searched: !search.terms.isEmpty,
+            searched: !search.terms.isEmpty && !search.unavailable,
             notesCutSessions: input.notes.cut,
             digestSessions: digestPlan.digestSessionCount,
             monthMergedSessions: digestPlan.monthMergedSessionCount,
@@ -2260,15 +2706,20 @@ final class Store {
         coverage.noSummarySessions = noSummary
         coverage.openingSessions = openingDates.count
         coverage.noteSearch(search)
-        return PatientContext(text: text, sources: sources, unreadableSessions: input.unreadable, coverage: coverage)
+        return PatientContext(
+            text: text, sources: sources, unreadableSessions: input.unreadable, coverage: coverage,
+            sessionTags: input.labels)
     }
 
     /// Builds a read-only `LocalToolScope` over all readable sessions of `patient`,
     /// tagged `S1`, `S2`, … in newest-first order matching `gatherCitedPatientContext`.
-    func localToolScope(for patient: Patient) -> LocalToolScope {
+    /// `tags` are the ones an answer's context already uses (`PatientContext.sessionTags`):
+    /// they stay with their sessions, and a session that has come up since takes the
+    /// next free number, so a tag never means two sessions within one answer.
+    func localToolScope(for patient: Patient, keeping tags: [Date: String] = [:]) -> LocalToolScope {
         let sessions = ((try? listSessions(for: patient)) ?? []).sorted { $0.date > $1.date }
-        var labels: [Date: String] = [:]
-        var index = 1
+        var labels = tags
+        var index = (tags.values.compactMap { Int($0.dropFirst()) }.max() ?? 0) + 1
         var toolSessions: [LocalToolSession] = []
         for session in sessions {
             // An unreadable transcript still takes its tag, as it does in the context.

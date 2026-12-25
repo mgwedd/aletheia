@@ -132,6 +132,34 @@ struct AppLockSwitch {
     let stillOn: Bool
 }
 
+/// Which patient and session the main window has open, chosen as the window
+/// chooses them when the list of patients changes.
+@MainActor
+final class MainWindowPage {
+    private let app: InProcessDriver
+    private(set) var patientID: UUID?
+    private(set) var sessionID: UUID?
+    private var openPage: AppNavigator.OpenPage?
+    private var heldPage: AppNavigator.OpenPage?
+
+    fileprivate init(app: InProcessDriver, patientID: UUID, sessionID: UUID) {
+        self.app = app
+        self.patientID = patientID
+        self.sessionID = sessionID
+        openPage = AppNavigator.OpenPage(patientID: patientID, sessionID: sessionID)
+    }
+
+    fileprivate func followThePatientList() {
+        let next = PatientSelection.next(
+            current: patientID, openPage: openPage, heldPage: heldPage,
+            patientIDs: app.appModel.patients.map(\.id),
+            folderLocked: app.encryption.state == .lockedNeedsPassphrase)
+        patientID = next.patientID
+        sessionID = next.sessionID
+        heldPage = next.heldPage
+    }
+}
+
 /// The "Lock when Aletheia is hidden" setting as an install has it.
 struct InstallSettings {
     let locksWhenHidden: Bool
@@ -240,6 +268,12 @@ extension When {
             label: MenuBarContentPolicy.patientLabel(name: "Jane Doe", showFullName: true, isLocked: mac.lock.isLocked),
             canStartRecording: MenuBarContentPolicy.canStartRecording(isLocked: mac.lock.isLocked, isStarting: false))
     }
+
+    func openInTheMainWindow(_ session: SessionRecord, of patient: Patient) -> MainWindowPage {
+        MainWindowPage(app: app, patientID: patient.id, sessionID: session.id)
+    }
+
+    func theListOfPatientsChanges(in window: MainWindowPage) { window.followThePatientList() }
 
     func lockTheApp(_ mac: LockedMac) async throws {
         mac.lock.lockIfEnabled()
@@ -376,6 +410,16 @@ extension Then where Subject == LockedMac {
     func recordingStillRuns() {
         expect(subject.switches.recordingOrTranscribing, "expected the recording to still be running")
     }
+}
+
+@MainActor
+extension Then where Subject == MainWindowPage {
+    func shows(_ session: SessionRecord, of patient: Patient) {
+        expectEqual(subject.patientID, patient.id, "the patient in the main window")
+        expectEqual(subject.sessionID, session.id, "the session open beside the list")
+    }
+
+    func showsNoPatient() { expect(subject.patientID == nil, "expected no patient in the main window while locked") }
 }
 
 extension Then where Subject == IdleLockResult {

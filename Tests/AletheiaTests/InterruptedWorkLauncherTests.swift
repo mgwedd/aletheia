@@ -23,6 +23,7 @@ final class InterruptedWorkLauncherTests: XCTestCase {
     private var launcher: InterruptedWorkLauncher!
     private var transcribed: [String] = []
     private var summarized: [String] = []
+    private var notesWanted: [String] = []
 
     override func setUpWithError() throws {
         let base = FileManager.default.temporaryDirectory
@@ -71,7 +72,8 @@ final class InterruptedWorkLauncherTests: XCTestCase {
             scratchRoot: scratchRoot,
             temporaryDirectory: tempDir,
             transcribe: { self.transcribed.append($0.session.folderName) },
-            summarize: { self.summarized.append($0.session.folderName) }
+            summarize: { self.summarized.append($0.session.folderName) },
+            writeNote: { target, tries in self.notesWanted.append("\(target.session.folderName) \(tries)") }
         )
     }
 
@@ -134,6 +136,18 @@ final class InterruptedWorkLauncherTests: XCTestCase {
         XCTAssertEqual(transcribed, [recorded.folderName])
         XCTAssertEqual(summarized, [other.folderName])
         XCTAssertFalse(FileManager.default.fileExists(atPath: ledger.url.path), "nothing is left to pick up")
+    }
+
+    func testANoteNotWrittenBeforeTheQuitIsAskedForAgainWithItsTries() async throws {
+        let (patient, recorded) = try session()
+        ledger.record([InterruptedWork(kind: .note, patientID: patient.id, sessionFolder: recorded.folderName, tries: 1)])
+
+        start()
+        await settle { !FileManager.default.fileExists(atPath: self.ledger.url.path) }
+
+        XCTAssertEqual(notesWanted, ["\(recorded.folderName) 1"])
+        XCTAssertEqual(summarized, [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ledger.url.path))
     }
 
     func testAudioACrashLeftInStagingIsRecoveredIntoItsSessionAndTranscribed() async throws {

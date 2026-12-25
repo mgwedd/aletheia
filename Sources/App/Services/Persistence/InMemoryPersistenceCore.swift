@@ -20,6 +20,10 @@ final class InMemoryPersistenceCore: PersistenceCore {
         storage[key(kind, id)]
     }
 
+    func readRecord(kind: String, id: String) throws -> PersistedRecord? { record(kind: kind, id: id) }
+
+    func readRecords(kind: String, itemID: UUID) throws -> [PersistedRecord] { records(kind: kind, itemID: itemID) }
+
     func records(kind: String, itemID: UUID) -> [PersistedRecord] {
         storage.values
             .filter { $0.kind == kind && $0.itemID == itemID }

@@ -12,9 +12,15 @@ name: Smoke Test
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
+    # Documentation doesn't need a build, except the three documents bundled
+    # into the app. scripts/release-tip.sh relies on this list.
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!docs/**'
+      - 'TERMS.md'
+      - 'PRIVACY.md'
+      - 'THIRD-PARTY-NOTICES.md'
   pull_request:
   # Manual run (Actions tab): all three tiers, e.g. to check preview on a branch.
   workflow_dispatch:

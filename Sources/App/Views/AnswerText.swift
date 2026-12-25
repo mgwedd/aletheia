@@ -58,8 +58,8 @@ enum AnswerText {
                 out.append(inline(text, font: font(look), color: look.ink.nsColor, style: paragraphStyle(look, after: after)))
             case let .bulleted(items):
                 appendList(items.map { ("•", $0) }, to: out, look: look, after: after)
-            case let .numbered(items):
-                appendList(items.enumerated().map { ("\($0.offset + 1).", $0.element) }, to: out, look: look, after: after)
+            case let .numbered(items, start):
+                appendList(items.enumerated().map { ("\(start + $0.offset).", $0.element) }, to: out, look: look, after: after)
             case let .quote(lines):
                 let style = paragraphStyle(look, indent: quoteIndent, after: after)
                 out.append(inline(lines.joined(separator: "\n"), font: font(look), color: look.muted.nsColor, style: style))
@@ -79,6 +79,7 @@ enum AnswerText {
             style.firstLineHeadIndent = 4
             style.headIndent = listIndent
             style.tabStops = [NSTextTab(textAlignment: .left, location: listIndent)]
+            style.defaultTabInterval = listIndent // the stop after a marker wider than the first, such as "1998."
             style.paragraphSpacing = lastRow ? after : look.listSpacing
             out.append(NSAttributedString(string: "\(row.0)\t", attributes: [
                 .font: font(look).withMonospacedDigits, .foregroundColor: look.muted.nsColor, .paragraphStyle: style,

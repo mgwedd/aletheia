@@ -20,6 +20,14 @@ import Foundation
 enum DataSchema {
     static let currentVersion = 2
     static let metadataFileName = ".aletheia.json"
+
+    /// Whether a newer version of Aletheia wrote the folder, so this one must not
+    /// change it.
+    static func isFromNewerApp(root: URL) -> Bool {
+        guard let data = try? Data(contentsOf: root.appendingPathComponent(metadataFileName)),
+              let meta = try? JSONDecoder().decode(StoreMetadata.self, from: data) else { return false }
+        return meta.schemaVersion > currentVersion
+    }
 }
 
 struct StoreMetadata: Codable, Equatable {

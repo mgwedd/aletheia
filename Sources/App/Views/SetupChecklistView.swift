@@ -8,7 +8,7 @@ struct SetupChecklistView: View {
     @EnvironmentObject private var appModel: AppModel
     @EnvironmentObject private var integrations: Integrations
 
-    @StateObject private var whisperDownloader = WhisperModelDownloader()
+    @ObservedObject private var whisperDownloader = WhisperModelDownloader.shared
     @ObservedObject private var llamaDownloader = LlamaModelDownloader.shared
     @State private var items: [SetupItem] = []
     @State private var isChecking = false

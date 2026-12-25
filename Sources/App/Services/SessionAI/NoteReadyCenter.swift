@@ -1,8 +1,9 @@
 import Foundation
 
 /// The note that has just finished writing, for the "note ready" notice the main
-/// window shows wherever the therapist is (`NoteReadyToast`). The notice stays
-/// until it is opened or dismissed, or the next note replaces it.
+/// window shows wherever the therapist is (`NoteReadyToast`), or the note that
+/// failed after its session was closed, when no alert would be seen. The notice
+/// stays until it is opened or dismissed, or the next note replaces it.
 @MainActor
 final class NoteReadyCenter: ObservableObject {
     struct Notice: Equatable {
@@ -12,9 +13,13 @@ final class NoteReadyCenter: ObservableObject {
         let patientName: String
         let sessionDate: Date
         let format: ProgressNoteFormat
+        /// False when the note failed, so there is no new note to open.
+        var isReady = true
 
         /// "SOAP note ready". No name, so it is safe to speak aloud.
-        var title: String { NoteReadyCenter.title(format: format) }
+        var title: String {
+            isReady ? NoteReadyCenter.title(format: format) : NoteReadyCenter.problemTitle(format: format)
+        }
         var detail: String {
             "\(patientName) · \(sessionDate.formatted(date: .abbreviated, time: .omitted))"
         }
@@ -23,15 +28,19 @@ final class NoteReadyCenter: ObservableObject {
     @Published private(set) var notice: Notice?
 
     nonisolated static func title(format: ProgressNoteFormat) -> String { "\(format.shortName) note ready" }
+    nonisolated static func problemTitle(format: ProgressNoteFormat) -> String { "\(format.shortName) note didn't finish" }
+    static let problemMessage = "Open the session to try again."
     static let openButton = "Open Note"
+    static let openSessionButton = "Open Session"
     static let dismissButton = "Dismiss"
 
-    func announce(patient: Patient, session: SessionRecord, format: ProgressNoteFormat) {
+    /// - ready: false for a note that failed.
+    func announce(patient: Patient, session: SessionRecord, format: ProgressNoteFormat, ready: Bool = true) {
         notice = Notice(
             patientID: patient.id, sessionID: session.id,
             patientName: PatientLabel.text(for: patient, surface: .inApp,
                                            policy: .current(showFullName: false)),
-            sessionDate: session.date, format: format)
+            sessionDate: session.date, format: format, isReady: ready)
     }
 
     func dismiss() { notice = nil }

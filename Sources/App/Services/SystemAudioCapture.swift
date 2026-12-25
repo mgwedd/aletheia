@@ -63,8 +63,14 @@ enum ScreenAccessProbeGate {
 final class SystemAudioCapture: NSObject {
     private var stream: SCStream?
     private var file: AVAudioFile?
-    private var fileURL: URL?
+    /// Where the open recording is written. Internal so tests can feed `write` without a stream.
+    var fileURL: URL?
+    /// Called when the stream itself stopped.
     var onError: ((Error) -> Void)?
+    /// Called the first time a buffer can't be saved (full disk, I/O error).
+    /// The stream is still running, so this is not `onError`.
+    var onWriteFailure: ((Error) -> Void)?
+    private var reportedWriteFailure = false
     private(set) var isRunning = false
     /// When true, the SCStream keeps running but incoming buffers are dropped,
     /// so the call track skips the paused span in step with the mic track.
@@ -73,6 +79,9 @@ final class SystemAudioCapture: NSObject {
     /// handler for the live meter. Read-only metering; it does not affect what
     /// is written.
     nonisolated let levelSource = LevelMeterSource()
+    /// Level of the latest buffer that reached the file. Unlike `levelSource` it
+    /// stays at zero while nothing is being saved.
+    let writtenLevel = LevelMeterSource()
     /// Audio buffers delivered since the last `start`. Diagnostics only.
     private(set) var buffersReceived = 0
     /// Size of the open call recording on disk, nil when none is open.
@@ -171,8 +180,11 @@ final class SystemAudioCapture: NSObject {
 
     func start(to url: URL) async throws {
         isDisrupted = false
+        isPaused = false
+        reportedWriteFailure = false
         buffersReceived = 0
         levelSource.reset()
+        writtenLevel.reset()
         // One ScreenCaptureKit call decides everything. This used to run a
         // separate `verifyAccessGranted()` probe first and then fetch the
         // displays, so on a build macOS doesn't recognize each Record click
@@ -230,7 +242,11 @@ final class SystemAudioCapture: NSObject {
     }
 
     func stop() async {
-        guard let stream else { return }
+        guard let stream else {
+            // No stream ran, but a pause may still have been noted for it.
+            isPaused = false
+            return
+        }
         try? await stream.stopCapture()
         if let fileURL {
             AudioCrashSafety.flushHeader(at: fileURL)
@@ -243,9 +259,10 @@ final class SystemAudioCapture: NSObject {
         isPaused = false
         isDisrupted = false
         levelSource.reset()
+        writtenLevel.reset()
     }
 
-    private func write(_ buffer: AVAudioPCMBuffer) {
+    func write(_ buffer: AVAudioPCMBuffer, level: Float?) {
         buffersReceived += 1
         if buffersReceived == 1 {
             log.info("first buffer: \(buffer.format.sampleRate, privacy: .public) Hz, \(buffer.format.channelCount, privacy: .public) ch")
@@ -258,12 +275,14 @@ final class SystemAudioCapture: NSObject {
                 log.info("audio file created: \(buffer.format.sampleRate, privacy: .public) Hz, \(buffer.format.channelCount, privacy: .public) ch")
             }
             try file?.write(from: buffer)
+            if let level { writtenLevel.publish(level) }
             AudioCrashSafety.flushHeader(at: fileURL)
         } catch {
             let e = error as NSError
             log.error("write failed, error \(e.domain, privacy: .public) \(e.code, privacy: .public)")
-            onError?(error)
-            onDisruption?(error)
+            guard !reportedWriteFailure else { return }
+            reportedWriteFailure = true
+            onWriteFailure?(error)
         }
     }
 }
@@ -272,9 +291,10 @@ extension SystemAudioCapture: SCStreamOutput {
     nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of outputType: SCStreamOutputType) {
         guard outputType == .audio, sampleBuffer.isValid else { return }
         guard let pcmBuffer = sampleBuffer.asPCMBuffer else { return }
-        if let level = AudioLevel.level(of: pcmBuffer) { levelSource.publish(level) }
+        let level = AudioLevel.level(of: pcmBuffer)
+        if let level { levelSource.publish(level) }
         Task { @MainActor [weak self] in
-            self?.write(pcmBuffer)
+            self?.write(pcmBuffer, level: level)
         }
     }
 }

@@ -14,6 +14,7 @@ import Foundation
 /// so the old confirmation no longer applies and setup must grant again.
 struct CallAudioGrantStore {
     private static let key = "callAudioConfirmedBuild"
+    private static let workedKey = "callAudioHasWorked"
 
     let defaults: UserDefaults
     let build: String
@@ -42,11 +43,21 @@ struct CallAudioGrantStore {
         confirmedBuild == build
     }
 
+    /// Whether call audio was ever confirmed on this Mac, by any build. Unlike
+    /// the confirmation it survives `clear()`: it says call audio is in use here,
+    /// so losing it is worth more than a quiet note.
+    var hasWorkedBefore: Bool {
+        defaults.bool(forKey: Self.workedKey) || confirmedBuild != nil
+    }
+
     func confirm() {
         defaults.set(build, forKey: Self.key)
+        defaults.set(true, forKey: Self.workedKey)
     }
 
     func clear() {
+        // Noted here too: a confirmation from an older version has no such record.
+        if confirmedBuild != nil { defaults.set(true, forKey: Self.workedKey) }
         defaults.removeObject(forKey: Self.key)
     }
 }

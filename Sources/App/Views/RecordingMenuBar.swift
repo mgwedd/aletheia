@@ -74,7 +74,7 @@ struct RecordingMenuBar: View {
             if let active = recorder.active {
                 Button("Show this session") {
                     MainWindow.show(openWindow: openWindow)
-                    AppNavigator.shared.requestOpen(patientID: active.patientID)
+                    AppNavigator.shared.requestOpen(patientID: active.patientID, sessionID: active.sessionID)
                 }
                 .buttonStyle(MenuBarQuietRowStyle())
             }
@@ -142,6 +142,7 @@ struct RecordingMenuBar: View {
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             MenuBarLevels(levels: recorder.levels)
+            recordingWarnings
         }
 
         HStack(spacing: 8) {
@@ -168,6 +169,18 @@ struct RecordingMenuBar: View {
             }
             .buttonStyle(.themeRecording)
             .help("Stop recording and save this session")
+        }
+    }
+
+    /// What the main window's banners say is wrong with this recording. It
+    /// stays here after a banner is dismissed.
+    private var recordingWarnings: some View {
+        ForEach(recorder.warnings) { warning in
+            Label(warning.message, systemImage: "exclamationmark.triangle")
+                .font(Theme.Typography.caption)
+                .foregroundStyle(Theme.text.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
         }
     }
 
@@ -349,7 +362,7 @@ struct RecordingMenuBar: View {
         guard startProblem == nil else { return }
         settings.hasSeenHeadphonesTip = true
         MainWindow.show(openWindow: openWindow, panel: panel)
-        AppNavigator.shared.requestOpen(patientID: patient.id)
+        AppNavigator.shared.requestOpen(patientID: patient.id, sessionID: session.id)
     }
 }
 

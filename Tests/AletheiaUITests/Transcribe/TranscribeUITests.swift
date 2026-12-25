@@ -29,11 +29,11 @@ final class TranscribeUITests: AcceptanceCase {
         let waking = "I keep waking up at three and I can't get back to sleep."
         let work = "work has been really stressful lately."
         given.aCallOnSpeakers([
-            .init(speaker: "Call audio", from: 10, to: 15, text: waking),
-            .init(speaker: "You", from: 10, to: 15, text: waking),
-            .init(speaker: "Call audio", from: 18, to: 21, text: "And \(work)"),
-            .init(speaker: "You", from: 18, to: 23, text: "Take your time, there's no rush, and \(work)"),
-            .init(speaker: "You", from: 40, to: 44, text: "So you keep waking up at three and can't get back to sleep."),
+            .init(speaker: "Call audio", from: 10, to: 14, text: waking),
+            .init(speaker: "You", from: 10, to: 14, text: waking),
+            .init(speaker: "You", from: 15, to: 19, text: "So you keep waking up at three and can't get back to sleep."),
+            .init(speaker: "Call audio", from: 28, to: 31, text: "And \(work)"),
+            .init(speaker: "You", from: 28, to: 33, text: "Take your time, there's no rush, and \(work)"),
         ])
         when.importARecording()
         let transcript = when.readTranscript().transcript
@@ -42,6 +42,29 @@ final class TranscribeUITests: AcceptanceCase {
         then(transcript).says(work, once: "Jane")
         then(transcript).says("Take your time, there's no rush", once: "You")
         then(transcript).says("So you keep waking up at three", once: "You")
+    }
+
+    func test_TRANSCRIBE_22_aTranscriptFromTheMicrophoneAloneSaysSoUntilDismissed() {
+        given.aCallOnSpeakers([
+            .init(speaker: "You", from: 5, to: 8, text: "How have you been sleeping?"),
+        ])
+        when.importARecording()
+
+        let notice = app.text(containing: Copy.onlyYourMicrophone)
+        XCTAssertTrue(app.exists(notice), "the transcript does not say it is only the microphone's")
+        let transcript = when.readTranscript().transcript
+        then(transcript).says("How have you been sleeping?", once: "You")
+
+        app.tap(Copy.dismissNotice)
+        XCTAssertTrue(app.gone(notice), "the notice is still there")
+    }
+
+    func test_TRANSCRIBE_25_transcribingAgainAsksBeforeReplacingTheTranscript() {
+        given.aTranscribedSessionWithItsRecording()
+
+        let transcript = when.pressTranscribe()
+
+        then(transcript).asksBeforeReplacing()
     }
 }
 

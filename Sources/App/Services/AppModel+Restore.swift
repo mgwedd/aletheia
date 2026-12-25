@@ -6,6 +6,7 @@ extension AppModel {
     /// folder you were using is left exactly as it was. Nothing is recorded when
     /// the restore is refused or fails.
     @MainActor func restoreBackup(archive: URL, passphrase: String, into folder: URL) async -> BackupOutcome {
+        if let refusal = settings.dataFolderChangeRefusal() { return .failed(refusal) }
         let fallback = settings.dataRootURL
         let verdict = backupFolderVerdict
         do {

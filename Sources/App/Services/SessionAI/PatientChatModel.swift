@@ -14,8 +14,8 @@ final class PatientChatModel: ObservableObject {
     @Published var messages: [ChatMessage] = []
     /// A question held for a compaction that failed or was stopped; the
     /// composer takes it back so nothing typed is lost.
-    @Published var returnedQuestion: String?
-    @Published private(set) var isSending = false
+    @Published var returnedQuestion: String? { didSet { holdWhileBusy() } }
+    @Published private(set) var isSending = false { didSet { holdWhileBusy() } }
     /// Shown while the sessions are being decrypted and searched, before the model starts.
     @Published private(set) var searchingNotice: String?
     /// When the current Ask began searching: the status line counts from here.
@@ -28,6 +28,13 @@ final class PatientChatModel: ObservableObject {
 
     var alert: (AIAlert) -> Void = { _ in }
 
+    /// The answer the last run wrote, so a notice about it shows only under it.
+    private var lastAnswerID: UUID?
+    /// The open conversation as it is saved if the run under way has to end
+    /// before it is answered: everything asked, the unanswered question last.
+    private var messagesIfClosed: [ChatMessage] = []
+    /// The conversation the run under way belongs to.
+    private var runningThreadID: UUID?
     private var searchTask: Task<Void, Never>?
     private var searchingMessageID: UUID?
     private var bag = Set<AnyCancellable>()
@@ -44,12 +51,37 @@ final class PatientChatModel: ObservableObject {
         runner.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
     }
 
+    /// Sets the chat up for the window showing it. One picked up again with its
+    /// answer still coming keeps the depth chosen for it.
     func configure(appModel: AppModel, integrations: Integrations, settings: AppSettings, patient: Patient) {
         self.appModel = appModel
         self.integrations = integrations
         self.settings = settings
-        depth = settings.askDepth
+        if !isSending { depth = settings.askDepth }
         self.patient = patient
+    }
+
+    /// Keeps this chat for its patient while anything typed isn't saved yet.
+    private func holdWhileBusy() {
+        guard let integrations, let patient else { return }
+        integrations.chats.keep(self, patient: patient.id, while: isSending || returnedQuestion != nil)
+    }
+
+    /// The data folder is about to lock or change: ends the run and saves the
+    /// question without an answer. The part already written is not kept, since
+    /// nothing would say it was cut short.
+    func close() {
+        runner.abandon()
+        searchTask?.cancel()
+        searchTask = nil
+        searchingMessageID = nil
+        searchingNotice = nil
+        searchingSince = nil
+        messages = messagesIfClosed
+        messagesIfClosed = []
+        returnedQuestion = nil
+        isSending = false
+        if let runningThreadID, messages.last?.role == .user { persist(threadID: runningThreadID) }
     }
 
     /// Caveats about the last answer, shown above the composer.
@@ -58,6 +90,9 @@ final class PatientChatModel: ObservableObject {
         if let coverage { lines.append(coverage) }
         if runner.progress.stats?.possiblyTruncated == true && !isSending {
             lines.append(AIRunStats.truncationNotice)
+        }
+        if runner.endedEarly && !isSending, let lastAnswerID, messages.last?.id == lastAnswerID {
+            lines.append(AIRunStats.endedEarlyNotice)
         }
         return lines
     }
@@ -78,6 +113,14 @@ final class PatientChatModel: ObservableObject {
             selectedThreadID = nil
             if !isSending { messages = [] }
         }
+    }
+
+    /// The database couldn't be opened when the threads were listed, and now it is
+    /// open. A conversation already on screen is left alone: it is a thread of its
+    /// own, listed with the others once its next answer is saved.
+    func databaseOpened() {
+        guard messages.isEmpty, !isSending else { return }
+        reloadThreads()
     }
 
     /// Opens a thread. Never clobbers an in-flight working copy.
@@ -138,7 +181,11 @@ final class PatientChatModel: ObservableObject {
         // Past ChatMemory's budget, compact first so the answer still has the
         // whole conversation, the earlier part in summary.
         if ChatMemory.needsCompaction(messages, window: integrations.makeAssistantService().budget) {
-            compact("", then: { [weak self] in self?.send(question) }, otherwise: { [weak self] in self?.returnedQuestion = question })
+            compact("", then: { [weak self] in
+                // Closed meanwhile: the question is already saved.
+                guard let self, self.isSending else { return }
+                self.send(question)
+            }, otherwise: { [weak self] in self?.returnedQuestion = question }, holding: question)
             return
         }
 
@@ -147,9 +194,14 @@ final class PatientChatModel: ObservableObject {
         let history = messages
         let userMessage = ChatMessage(role: .user, text: question)
         messages.append(userMessage)
+        messagesIfClosed = messages
+        runningThreadID = threadID
         isSending = true
         coverage = nil
         let assistantID = UUID()
+        lastAnswerID = assistantID
+        // The profile as saved now: it can be edited while this chat is open.
+        let patient = appModel.current(self.patient)
         // Snapshot everything the prompt needs now; the request itself is only
         // made when the queue starts this job.
         let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
@@ -172,7 +224,6 @@ final class PatientChatModel: ObservableObject {
             sessions: sessionCount, terms: SessionSearch.terms(from: question).map(\.text))
         let askedAt = Date()
         searchingSince = askedAt
-        let patient = patient!
         let includeBackground = settings.includePatientBackground
         searchingMessageID = userMessage.id
         searchTask = Task {
@@ -221,11 +272,12 @@ final class PatientChatModel: ObservableObject {
         userMessage: ChatMessage, assistantID: UUID, threadID: UUID
     ) {
         guard let store = appModel.store else { return }
-        let patient = patient!
+        let patient = appModel.current(self.patient)
         let runner = runner
         // Grows when a follow-up lookup reads a session the context didn't hold,
         // so a citation of that session shows its date and is listed.
         var answerSources = context.sources
+        let sessionTags = context.sessionTags
         runner.start(
             queue: integrations.inferenceQueue,
             kind: .patientChat,
@@ -243,7 +295,7 @@ final class PatientChatModel: ObservableObject {
                     totalBudget: totalBudget,
                     scope: {
                         await Task.detached(priority: .userInitiated) {
-                            store.localToolScope(for: patient)
+                            store.localToolScope(for: patient, keeping: sessionTags)
                         }.value
                     },
                     service: service,
@@ -260,6 +312,8 @@ final class PatientChatModel: ObservableObject {
             },
             onError: { [self] error in
                 isSending = false
+                // No empty answer is saved under the question.
+                messages.removeAll { $0.id == assistantID }
                 if let incident = AIEngineIncident.from(error: error) {
                     // The question stays in the thread (and nothing is lost if the
                     // alert is cancelled); a retry takes the unanswered turn out
@@ -301,11 +355,19 @@ final class PatientChatModel: ObservableObject {
     /// the Compact button, or a send past the budget), then runs `next`. A
     /// stopped or failed summary is discarded: a partial one would stand in
     /// for messages it doesn't cover.
-    func compact(_ focus: String, then next: (() -> Void)? = nil, otherwise abandoned: (() -> Void)? = nil) {
+    /// `question` is the one waiting on it, if any.
+    func compact(
+        _ focus: String, then next: (() -> Void)? = nil, otherwise abandoned: (() -> Void)? = nil,
+        holding question: String? = nil
+    ) {
         guard let threadID = selectedThreadID, !messages.isEmpty else { return }
+        messagesIfClosed = messages + (question.map { [ChatMessage(role: .user, text: $0)] } ?? [])
+        runningThreadID = threadID
         isSending = true
+        lastAnswerID = nil
         let summaryID = UUID()
-        let service = integrations.makeAssistantService(report: runner.reporter, clientName: patient.name)
+        let service = integrations.makeAssistantService(
+            report: runner.reporter, clientName: appModel.current(patient).name)
         let history = messages
         runner.start(
             queue: integrations.inferenceQueue,

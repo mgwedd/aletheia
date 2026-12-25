@@ -160,6 +160,27 @@ final class LockSpec: AcceptanceCase {
         then(when.reopenInstallThatTurnedLockWhenHiddenOff()).doesNotLockWhenHidden()
     }
 
+    func test_LOCK_15() async throws {
+        try await given.patient(named: "Adam Lee")
+        let jane = try await given.patient(named: "Jane Doe")
+        let session = try when.clickNewSession(for: jane)
+        try given.encryptedFolderRememberedOnThisMac()
+        let mac = launch()
+        try await when.unlock(mac)
+        let window = when.openInTheMainWindow(session, of: jane)
+        then(window).shows(session, of: jane)
+
+        try await when.lockTheApp(mac)
+        when.theListOfPatientsChanges(in: window)
+        then(mac).showsNoPatients()
+        then(window).showsNoPatient()
+
+        try await when.unlock(mac)
+        when.theListOfPatientsChanges(in: window)
+
+        then(window).shows(session, of: jane)
+    }
+
     func test_LOCK_14() async throws {
         let patient = try await given.patient(named: "Jane Doe")
 
