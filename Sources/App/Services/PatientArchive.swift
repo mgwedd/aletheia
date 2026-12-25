@@ -149,15 +149,22 @@ enum PatientArchive {
     }
 
     /// A name that is safe as a single path component: no separators or control
-    /// characters, no leading dot, trimmed, never empty.
+    /// characters, no leading dot, trimmed, never empty, and short enough in bytes
+    /// for the paths under it to fit `ZipArchive`'s limit in any script.
     static func fileSafe(_ name: String) -> String {
         let cleaned = String(name.unicodeScalars.map { scalar -> Character in
             "/\\:*?\"<>|".unicodeScalars.contains(scalar) || scalar.value < 32 ? "-" : Character(scalar)
         })
         var trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasPrefix(".") { trimmed.removeFirst() }
-        return trimmed.isEmpty ? "Untitled" : String(trimmed.prefix(80))
+        guard !trimmed.isEmpty else { return "Untitled" }
+        var short = String(trimmed.prefix(80))
+        while short.utf8.count > maxNameBytes, short.count > 1 { short.removeLast() }
+        return short
     }
+
+    /// Leaves room for the folders and file name that follow a patient's name.
+    private static let maxNameBytes = 160
 
     // MARK: - Pieces
 
@@ -222,8 +229,8 @@ enum PatientArchive {
 
 /// Plain text for an archive note: the headings and lists without Markdown symbols.
 extension PatientArchive {
-    static func plainText(fromMarkdown markdown: String) -> String {
-        NotePDF.attributedText(markdown: NoteMarkdown.tidy(markdown), title: "", subtitle: "")
+    static func plainText(fromMarkdown markdown: String, asWritten: Bool = false) -> String {
+        NotePDF.attributedText(markdown: markdown, title: "", subtitle: "", asWritten: asWritten)
             .string.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

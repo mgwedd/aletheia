@@ -22,6 +22,32 @@ final class MarkdownExporterTests: XCTestCase {
         XCTAssertTrue(md.contains("[00:00] Therapist: Hello."))
     }
 
+    /// A transcript is a record of what was said: no character in it is taken for
+    /// Markdown, whatever format the document is made into.
+    func testATranscriptReadsWordForWordInTheStyledFormats() {
+        let transcript = """
+        [00:00] You: It was f**k this and f**k that.
+        [00:04] Sam: 5*3*2, a_b_c, `x`, ~~no~~ and C:\\*.txt
+        [00:08] Sam: <b>loud</b> &amp; [door](slams)
+        - I left.
+        > She stayed.
+        # nothing
+        1. First
+        1. First again
+        """
+        let md = MarkdownExporter.session(
+            date: date(2026, 9, 16), patientName: "Jane Doe", transcript: transcript, summary: nil)
+        let printed = NotePDF.attributedText(markdown: md, title: "", subtitle: "").string
+        for line in transcript.components(separatedBy: "\n") {
+            XCTAssertTrue(printed.contains(line), "missing \(line) in \(printed)")
+        }
+    }
+
+    func testPlainTranscriptLinesAreLeftAlone() {
+        let line = "[00:16] You: - No problem, 3 & 4 (maybe) at 5:00."
+        XCTAssertEqual(MarkdownExporter.verbatim(line), line)
+    }
+
     func testSessionOmitsMissingSections() {
         let md = MarkdownExporter.session(date: date(2026, 9, 16), patientName: "Jane Doe", transcript: nil, summary: nil)
         XCTAssertFalse(md.contains("## Summary"))

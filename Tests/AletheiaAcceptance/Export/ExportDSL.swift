@@ -131,6 +131,30 @@ struct ExportToast {
     }
 }
 
+/// A transcript edit on screen in an open session.
+@MainActor
+final class TranscriptEditInProgress {
+    fileprivate let text: String
+    fileprivate let session: SessionToExport
+    fileprivate var isSaved = false
+    private let openSession = UnsavedTranscriptGuard()
+
+    fileprivate init(text: String, session: SessionToExport) {
+        self.text = text
+        self.session = session
+        openSession.attach(
+            owner: UUID(),
+            edits: { [weak self] in
+                guard let self, !self.isSaved else { return UnsavedEdits() }
+                return UnsavedEdits.transcript
+            },
+            save: { true }, discard: {})
+    }
+}
+
+/// What the app says when an export is asked for; no message means it goes on.
+struct ExportWhileEditing { let message: String? }
+
 /// A session set up for a patient, as the verbs refer to it.
 struct SessionToExport {
     fileprivate let patient: Patient
@@ -138,6 +162,7 @@ struct SessionToExport {
     /// "2026-09-16"
     var day: String { String(record.folderName.prefix(10)) }
     var longDate: String { record.date.formatted(date: .long, time: .omitted) }
+    var startTime: String { DateFormatter.localizedString(from: record.date, dateStyle: .none, timeStyle: .short) }
 }
 
 /// A file type the note's Export menu offers.
@@ -220,6 +245,11 @@ extension Given {
         }
         app.appModel.refreshPatients()
         return SessionToExport(patient: patient, record: session)
+    }
+
+    /// The session is open with a transcript edit that hasn't been saved.
+    func unsavedTranscriptEdit(_ text: String, in session: SessionToExport) -> TranscriptEditInProgress {
+        TranscriptEditInProgress(text: text, session: session)
     }
 
     fileprivate static func writeSilence(to url: URL) throws {
@@ -336,6 +366,17 @@ extension When {
             alertTitle: goesOn ? nil : PsychotherapyExport.nothingToExportTitle,
             goesOnToConfirmation: goesOn,
             filesWritten: app.probe.files().count - before)
+    }
+
+    /// Press any export of the record while `edit` is on screen.
+    func askToExportWhileEditing(_ edit: TranscriptEditInProgress) -> ExportWhileEditing {
+        ExportWhileEditing(message: UnsavedTranscriptGuard.ofOpenSession?.unsavedEdits.exportRefusal)
+    }
+
+    func saveTranscriptEdit(_ edit: TranscriptEditInProgress) throws {
+        let store = try XCTUnwrap(app.appModel.store)
+        try store.saveTranscript(edit.text, for: edit.session.patient, session: edit.session.record)
+        edit.isSaved = true
     }
 
     func lookAtToast(_ run: ExportRun) -> ExportToast { ExportToast(state: run.state, run: run) }
@@ -565,6 +606,14 @@ extension Then where Subject == ZipContents {
         })
         expectEqual(folders.count, count, "session folders in the zip")
     }
+}
+
+extension Then where Subject == ExportWhileEditing {
+    func saysToSaveTheEditsFirst() {
+        expect(subject.message?.contains(Copy.exportHasUnsavedEdits) == true,
+               "expected \"\(Copy.exportHasUnsavedEdits)\", found \(subject.message ?? "no message")")
+    }
+    func goesAhead() { expectEqual(subject.message, nil, "what stops the export") }
 }
 
 extension Then where Subject == SavedNoteFile {

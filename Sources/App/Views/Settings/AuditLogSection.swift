@@ -183,13 +183,13 @@ struct AuditLogSection: View {
     private func verifyIntegrityAndExportReport() {
         guard let verification = appModel.verifyAuditLog() else { return }
         verificationMessage = verification.message
-        let name = FileSaver.fileName("Aletheia Audit Report", Self.fileStamp())
+        let name = FileSaver.fileName("Aletheia Audit Report", ExportDate.day(Date()))
         let outcome = FileSaver.saveText(verification.report, suggestedName: "\(name).txt")
         finishExport(outcome)
     }
 
     private func exportLog() {
-        let name = FileSaver.fileName("Aletheia Audit Log", Self.fileStamp())
+        let name = FileSaver.fileName("Aletheia Audit Log", ExportDate.day(Date()))
         finishExport(FileSaver.saveText(exportText(), suggestedName: "\(name).txt"))
     }
 
@@ -210,10 +210,4 @@ struct AuditLogSection: View {
         f.timeStyle = .short
         return f
     }()
-
-    private static func fileStamp() -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date())
-    }
 }

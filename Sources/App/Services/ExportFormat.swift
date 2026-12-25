@@ -48,6 +48,40 @@ struct ExportDocument: Equatable {
     var title: String = ""
     var subtitle: String = ""
     var markdown: String
+    /// The therapist typed this text, so nothing in it is tidied away (see `NoteMarkdown`).
+    var asWritten = false
+}
+
+extension ExportDocument {
+    /// A progress note on its own: the patient, then the note's format and its session.
+    static func progressNote(
+        patientName: String, formatName: String, sessionDate: Date, markdown: String
+    ) -> ExportDocument {
+        ExportDocument(
+            title: patientName,
+            subtitle: "\(formatName) · \(ExportDate.session(sessionDate, style: .full))",
+            markdown: markdown)
+    }
+}
+
+/// How exported files date a session.
+enum ExportDate {
+    /// The date and start time inside a file, so two sessions on one day can be told
+    /// apart, as they can on screen.
+    static func session(_ date: Date, style: DateFormatter.Style = .long) -> String {
+        DateFormatter.localizedString(from: date, dateStyle: style, timeStyle: .short)
+    }
+
+    /// "2026-09-16" for a file's name: the same day the file's text gives, written
+    /// the same way in every region.
+    static func day(_ date: Date) -> String { dayFormatter.string(from: date) }
+
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
 }
 
 /// Turns an `ExportDocument` into the bytes of a file, entirely on this Mac.
@@ -56,10 +90,13 @@ enum ExportRenderer {
     static func data(for format: ExportFormat, document: ExportDocument) -> Data? {
         switch format {
         case .pdf:
-            return NotePDF.render(markdown: document.markdown, title: document.title, subtitle: document.subtitle)
+            return NotePDF.render(
+                markdown: document.markdown, title: document.title, subtitle: document.subtitle,
+                asWritten: document.asWritten)
         case .word:
             let text = NotePDF.attributedText(
-                markdown: document.markdown, title: document.title, subtitle: document.subtitle
+                markdown: document.markdown, title: document.title, subtitle: document.subtitle,
+                asWritten: document.asWritten
             )
             let attributes: [NSAttributedString.DocumentAttributeKey: Any] = [
                 .documentType: NSAttributedString.DocumentType.officeOpenXML,
