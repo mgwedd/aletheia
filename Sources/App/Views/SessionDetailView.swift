@@ -959,6 +959,7 @@ struct SessionDetailView: View {
                     Button("Dismiss") { noSpeechNotice = nil }
                         .buttonStyle(.themed)
                         .controlSize(.small)
+                        .accessibilityIdentifier("dismiss-transcript-notice")
                 }
                 .font(Theme.Typography.body)
                 .padding(12)
