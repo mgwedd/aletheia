@@ -129,6 +129,17 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertFalse(try fileContains("braquokk"))
     }
 
+    func testWordsEditedOutOfATranscriptLeaveTheFileAtTheNextSweep() async throws {
+        let (store, patient, session) = try indexTwoPatients()
+        try store.saveTranscript("[00:01] A: The garden again.", for: patient, session: session)
+        index.flush()
+
+        await SearchIndexSweep.run(store: store, index: index, isBusy: { false }, shouldContinue: { true })
+        XCTAssertEqual(store.globalSearch(query: "garden").section(.transcript)?.total, 2, "what is left stays searchable")
+        index.close()
+        XCTAssertFalse(try fileContains("braquokk"))
+    }
+
     func testSweepIndexesChangedSessionsOnceAndDropsOrphans() throws {
         let (store, patient, session) = try makeStore()
         let other = try store.createSession(for: patient, on: Date(timeIntervalSince1970: 86_400 * 400))

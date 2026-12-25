@@ -212,7 +212,8 @@ final class AppLock: ObservableObject {
         isAppActive: @escaping () -> Bool = { NSApp.isActive },
         spotlight: SpotlightIndexing = SpotlightIndexerFactory.make(),
         now: @escaping () -> Date = Date.init,
-        lockRequired: @escaping () -> Bool = { false }
+        lockRequired: @escaping () -> Bool = { false },
+        lockRequirementChanges: AnyPublisher<Void, Never> = Empty<Void, Never>().eraseToAnyPublisher()
     ) {
         self.settings = settings
         self.lockRequired = lockRequired
@@ -249,10 +250,10 @@ final class AppLock: ObservableObject {
         observeActivity()
         observeRelockTriggers()
         // Re-evaluate whenever a relevant setting changes (app lock toggled,
-        // or the idle timeout picked). `objectWillChange` fires before the
-        // new value is actually stored, so hop to the next runloop turn to
-        // read the settled value.
-        settingsCancellable = settings.objectWillChange.sink { [weak self] _ in
+        // or the idle timeout picked), and when the lock may have become
+        // required without one. Both fire before the new value is actually
+        // stored, so hop to the next runloop turn to read the settled value.
+        settingsCancellable = settings.objectWillChange.merge(with: lockRequirementChanges).sink { [weak self] _ in
             Task { @MainActor in self?.refreshIdleMonitoring() }
         }
         refreshIdleMonitoring()

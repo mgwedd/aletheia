@@ -22,6 +22,7 @@ Before you start: a Release build and a throwaway data folder, with no earlier A
 - **SETUP-14** With the terms already accepted, click **Use the standard location** → the sheet stays up and says where client records will be kept until you click **Finish setup**.
 - **SETUP-15** A fresh install on an Intel Mac → the setup sheet suggests "After recording, write the summary automatically", says summaries take a while on this Mac and a notification comes when one is ready, and leaves it off until you turn it on. Apple silicon Macs don't see the suggestion.
 - **SETUP-16** Open Aletheia while the disk holding the data folder is disconnected, then connect the disk and click **Try Again** → it says **Your data folder can't be reached** in place of the setup sheet and keeps the choice of folder, and once the disk is back the same folder opens.
+- **SETUP-17** Disconnect the disk holding the data folder while Aletheia is open, then open a patient → it says **Your data folder can't be reached** and to reopen Aletheia once the disk is connected, never that the patient has no sessions, and the sessions are all there once the disk is back.
 
 ## 2. Add a patient (PATIENT)
 Before you start: setup finished, a data folder chosen, and the disk encrypted with FileVault.

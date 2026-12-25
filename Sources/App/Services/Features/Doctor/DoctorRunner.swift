@@ -60,6 +60,14 @@ struct DoctorRunner {
     // MARK: - Data folder
 
     static func dataFolderChecks(_ probe: DataFolderProbe) -> [DoctorCheck] {
+        if probe.path == nil, probe.savedFolderUnavailable {
+            return [DoctorCheck(
+                id: "dataFolder.present", category: .dataFolder, title: "Data folder present",
+                status: .failed,
+                detail: "\(DataFolderUnavailable.title), so nothing can be read or saved.",
+                nextStep: "If it's on an external disk, connect the disk and unlock it, then click \(DataFolderUnavailable.tryAgainButton) in the main window. If you moved the folder, choose it there. Don't create a new empty folder in its place."
+            )]
+        }
         guard let path = probe.path else {
             return [DoctorCheck(
                 id: "dataFolder.present", category: .dataFolder, title: "Data folder chosen",

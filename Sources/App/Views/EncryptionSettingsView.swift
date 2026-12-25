@@ -669,6 +669,11 @@ struct EncryptionKeystoreMissingView: View {
 
     @State private var errorMessage: String?
 
+    private var cover: (title: String, detail: String) {
+        DataFolderUnavailable.keystoreCover(
+            folderIsThere: settings.dataRootURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? true)
+    }
+
     var body: some View {
         ZStack {
             Rectangle().fill(Theme.window.color).ignoresSafeArea()
@@ -678,12 +683,12 @@ struct EncryptionKeystoreMissingView: View {
                         .font(.system(size: 22))
                         .foregroundStyle(Theme.recording.color)
                         .accessibilityHidden(true)
-                    Text("The encryption keystore is missing")
+                    Text(cover.title)
                         .font(Theme.Typography.title)
                         .foregroundStyle(Theme.text.color)
                         .accessibilityAddTraits(.isHeader)
                 }
-                Text(EncryptionManager.ManagerError.keystoreMissing.localizedDescription)
+                Text(cover.detail)
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.muted.color)
                     .fixedSize(horizontal: false, vertical: true)

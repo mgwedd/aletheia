@@ -41,7 +41,7 @@ final class AudioResamplerTests: XCTestCase {
         XCTAssertThrowsError(try AudioResampler.loadWhisperSamples(from: fakeURL))
     }
 
-    /// A recording too long to hold in memory must not read as an empty one.
+    /// A recording that couldn't be read for lack of memory must not read as an empty one.
     func testARecordingThatCannotBeHeldInMemoryThrows() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("test-\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -139,11 +139,74 @@ final class AudioResamplerTests: XCTestCase {
         XCTAssertFalse(AudioResampler.isEssentiallySilent(try AudioResampler.loadWhisperSamples(from: url)))
     }
 
-    func testMonoBuffersAreLeftAlone() throws {
-        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false))
-        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 10))
-        buffer.frameLength = 10
-        XCTAssertNil(AudioResampler.monoBuffer(from: buffer))
+    /// Writes `samples` as a mono file.
+    private func writeMono(_ samples: [Float], rate: Double) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mono-\(UUID().uuidString).caf")
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)))
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        let data = try XCTUnwrap(buffer.floatChannelData)
+        for index in samples.indices { data[0][index] = samples[index] }
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        try file.write(from: buffer)
+        return url
+    }
+
+    func testMonoAtTheRightRateIsLeftAlone() throws {
+        let sound = sine(seconds: 2, amplitude: 0.3)
+        let url = try writeMono(sound, rate: 16_000)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let samples = try AudioResampler.loadWhisperSamples(from: url)
+        XCTAssertEqual(samples.count, sound.count)
+        XCTAssertEqual(samples[10_000], sound[10_000], accuracy: 0.0001)
+    }
+
+    // MARK: - Reading a piece at a time
+
+    /// Longer than two pieces, on two channels: nothing is lost, repeated or
+    /// clicks where one piece ends and the next begins.
+    func testALongRecordingComesOutWhole() throws {
+        let rate = 48_000.0
+        let seconds = 50.0
+        let step = 2 * Double.pi * 440 / rate
+        let sound = (0..<Int(seconds * rate)).map { Float(0.3 * sin(Double($0) * step)) }
+        let silent = [Float](repeating: 0, count: sound.count)
+        let url = try writeStereo(left: silent, right: sound, rate: rate)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let samples = try AudioResampler.loadWhisperSamples(from: url)
+        XCTAssertEqual(Double(samples.count) / 16_000, seconds, accuracy: 0.05)
+
+        // The steepest a 440 Hz tone of this level gets from one sample to the next.
+        let steepest = Float(0.3 * 2 * Double.pi * 440 / 16_000)
+        let middle = samples[1_000..<(samples.count - 1_000)]
+        let largestStep = zip(middle, middle.dropFirst()).reduce(Float(0)) { max($0, abs($1.1 - $1.0)) }
+        XCTAssertLessThan(largestStep, steepest * 1.1)
+        let quietestSecond = stride(from: 16_000, to: samples.count - 32_000, by: 16_000)
+            .map { start in samples[start..<(start + 16_000)].reduce(Float(0)) { max($0, abs($1)) } }
+            .min() ?? 0
+        XCTAssertEqual(quietestSecond, 0.3, accuracy: 0.01)
+    }
+
+    /// The room asked for doesn't grow with the length of the recording.
+    func testALongRecordingIsReadInPieces() throws {
+        let short = try writeMono(sine(seconds: 1, amplitude: 0.1), rate: 16_000)
+        let long = try writeMono(sine(seconds: 90, amplitude: 0.1), rate: 16_000)
+        defer {
+            try? FileManager.default.removeItem(at: short)
+            try? FileManager.default.removeItem(at: long)
+        }
+        var asked: [AVAudioFrameCount] = []
+        for url in [short, long] {
+            _ = try AudioResampler.loadWhisperSamples(from: url) { format, frames in
+                asked.append(frames)
+                return AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames)
+            }
+        }
+        XCTAssertEqual(asked.count, 2)
+        XCTAssertEqual(asked.first, asked.last)
+        XCTAssertLessThan(try XCTUnwrap(asked.last), 90 * 16_000)
     }
 
     func testChannelsFarBelowTheLoudestCarryNoSignal() {
