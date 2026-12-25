@@ -45,6 +45,9 @@ enum MarkdownExporter {
             if let number = rest.range(of: "^[0-9]+(?=[.)] )", options: .regularExpression) {
                 return "\(lead)\(rest[number])\\\(rest[number.upperBound...])"
             }
+            // "Mother:" on its own would be made a heading, without its colon.
+            let bare = rest.trimmingCharacters(in: .whitespaces)
+            if NoteMarkdown.standaloneLabel(bare) != nil { return "\(lead)\(bare.dropLast())\\:" }
             guard let first = rest.first, "#>+-".contains(first) else { return escaped }
             return "\(lead)\\\(rest)"
         }.joined(separator: "\n")
