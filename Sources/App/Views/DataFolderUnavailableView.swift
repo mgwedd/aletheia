@@ -31,6 +31,7 @@ struct DataFolderUnavailableView: View {
                 Text(message)
                     .foregroundStyle(Theme.recording.color)
                     .fixedSize(horizontal: false, vertical: true)
+                    .spoken(message)
             }
         }
         .font(Theme.Typography.body)

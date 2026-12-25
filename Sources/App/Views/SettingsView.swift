@@ -324,6 +324,7 @@ struct SettingsView: View {
                                 Text(status)
                                     .font(Theme.Typography.caption)
                                     .foregroundStyle(Theme.muted.color)
+                                    .spoken(status)
                             }
                             Button("Check for Updates") {
                                 Task { await updateService.checkForUpdates(force: true) }

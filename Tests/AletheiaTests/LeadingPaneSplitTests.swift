@@ -69,6 +69,23 @@ final class LeadingPaneSplitTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(edgeX), ChatThreadsLayout.minWidth, accuracy: 1)
     }
 
+    /// VoiceOver moves the divider a step at a time, and it stops at the narrowest.
+    func testVoiceOverMovesTheDivider() throws {
+        let start = width.value
+        XCTAssertTrue(try XCTUnwrap(grip).accessibilityPerformIncrement())
+        settle()
+        XCTAssertEqual(width.value, start + Double(PaneDividerGripView.accessibilityStep))
+        XCTAssertTrue(try XCTUnwrap(grip).accessibilityPerformDecrement())
+        settle()
+        XCTAssertEqual(width.value, start)
+        for _ in 0..<3 {
+            XCTAssertTrue(try XCTUnwrap(grip).accessibilityPerformDecrement())
+            settle()
+        }
+        XCTAssertEqual(width.value, Double(ChatThreadsLayout.minWidth))
+        XCTAssertEqual(try XCTUnwrap(edgeX), ChatThreadsLayout.minWidth, accuracy: 1)
+    }
+
     func testTheWidthStaysWithinItsLimits() {
         XCTAssertEqual(ChatThreadsLayout.width(proposed: 0, total: 900), ChatThreadsLayout.minWidth)
         XCTAssertEqual(ChatThreadsLayout.width(proposed: 10_000, total: 900), ChatThreadsLayout.maxWidth)

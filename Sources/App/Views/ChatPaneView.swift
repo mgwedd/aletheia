@@ -137,6 +137,19 @@ struct ChatPaneView: View {
             if let draftID { UnsentQuestions.stash(draft, for: draftID) }
         }
         .onChange(of: returnedQuestion?.wrappedValue) { _, _ in takeReturnedQuestion() }
+        .onChange(of: isSending) { _, sending in
+            if !sending { sayDone() }
+        }
+    }
+
+    private func sayDone() {
+        if let words = ChatWords.spokenWhenDone(endingWith: messages.last?.role) { SpokenNotice.post(words) }
+    }
+
+    private func ask(_ question: String) {
+        onSend(question)
+        // Read straight from My Notes, the answer is there already.
+        if messages.last?.fromMyNotes == true { sayDone() }
     }
 
     private func takeReturnedQuestion() {
@@ -176,7 +189,7 @@ struct ChatPaneView: View {
                         if !suggestions.isEmpty {
                             SuggestionFlowLayout(spacing: 8) {
                                 ForEach(suggestions, id: \.self) { suggestion in
-                                    Button(suggestion) { onSend(suggestion) }
+                                    Button(suggestion) { ask(suggestion) }
                                         .buttonStyle(SuggestionPillStyle())
                                         .disabled(isSending)
                                 }
@@ -431,7 +444,7 @@ struct ChatPaneView: View {
         if let onCompact, let focus = ChatMemory.compactCommand(text) {
             onCompact(focus)
         } else {
-            onSend(text)
+            ask(text)
         }
     }
 }
@@ -497,6 +510,8 @@ private struct ChatBubble: View {
                     .padding(.vertical, 10)
                     .background(Theme.bubble.color, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(ChatWords.questionLabel)
         } else {
             // The assistant answer, rendered as rich Markdown at reading size
             // (like ChatGPT/Claude) so headings, lists, and code read as a
@@ -507,6 +522,8 @@ private struct ChatBubble: View {
                 .foregroundStyle(Theme.text.color)
                 .frame(maxWidth: 640, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(ChatWords.answerLabel)
         }
     }
 }

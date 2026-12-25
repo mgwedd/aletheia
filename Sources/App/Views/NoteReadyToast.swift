@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// "SOAP note ready", in the main window's corner whichever screen is open, with
@@ -39,17 +38,11 @@ struct NoteReadyToast: View {
                 .themeCard()
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("noteReady")
-                .onAppear { Self.announce(notice.title) }
-                .onChange(of: notice) { _, next in Self.announce(next.title) }
+                // The title holds no patient name, so it is safe to speak.
+                .onAppear { SpokenNotice.post(notice.title) }
+                .onChange(of: notice) { _, next in SpokenNotice.post(next.title) }
             }
         }
         .animation(.easeOut(duration: 0.15), value: center.notice)
-    }
-
-    /// Speaks the title (no patient name) for VoiceOver.
-    private static func announce(_ text: String) {
-        guard let app = NSApp else { return }
-        NSAccessibility.post(element: app, notification: .announcementRequested,
-                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 }

@@ -32,7 +32,7 @@ struct SetAsideRecordingsPane: View {
                     .buttonStyle(.themed)
             }
             if let message {
-                SettingsCaption(message)
+                SettingsCaption(message).spoken(message)
             }
         }
 
@@ -147,6 +147,7 @@ private struct RecoverIntoSessionSheet: View {
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.warn.color)
                     .fixedSize(horizontal: false, vertical: true)
+                    .spoken(error)
             }
             HStack {
                 Spacer()

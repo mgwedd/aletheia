@@ -46,7 +46,7 @@ struct DataFolderMoveView: View {
                 }
             }
             if let errorMessage {
-                Text(errorMessage).foregroundStyle(Theme.accent.color)
+                Text(errorMessage).foregroundStyle(Theme.accent.color).spoken(errorMessage)
             }
         }
         .font(Theme.Typography.body)

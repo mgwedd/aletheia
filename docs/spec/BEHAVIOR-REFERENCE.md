@@ -234,6 +234,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/SecurityAlerts.swift, Sources/App/Views/RecordingMenuBar.swift` · `qa: NOTIFY-09`
 - **REC-097** After five recordings in a row in which call audio didn't start or nothing was heard on it for the first 90 seconds, the "Call audio isn't being recorded" and "No call audio heard" notifications are no longer sent; the strip and the menu bar line still show. A recording that hears call audio in its first 90 seconds, or at least 30 seconds of it later on (a client who joins late), starts the count again. Shorter recordings with no call audio heard don't count. Only the count is stored, in the app's settings.
   `surface: background` · `evidence: Sources/App/Services/CallAudioAbsence.swift, Sources/App/Services/SessionRecorder.swift` · `qa: NOTIFY-10`
+- **REC-101** When a recording starts, pauses, resumes or ends, from any screen or the menu bar panel and whatever ended it, VoiceOver says "Recording started", "Recording paused", "Recording resumed" or "Recording stopped".
+  `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/AletheiaApp.swift, Sources/App/Views/SpokenNotice.swift` · `qa: RECORD-27`
 
 ## Set-aside recordings (SAR)
 
@@ -304,6 +306,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/VoiceMicControl.swift:115` · `qa: CHAT-07`
 - **VOI-017** When speech recognition ends with an error, dictation stops quietly and the text recognized so far stays in the draft.
   `surface: ui` · `evidence: Sources/App/Services/VoiceInput.swift:262` · `qa: CHAT-07`
+- **VOI-018** When VoiceOver presses the dictation button, or Space does while it has keyboard focus, dictation starts, and the next press stops it; VoiceOver calls the button "Dictate" and then "Stop dictating".
+  `surface: ui` · `evidence: Sources/App/Views/VoiceMicControl.swift, Sources/App/Services/VoiceInput.swift` · `qa: CHAT-07`
 
 ## Transcription (TRN)
 
@@ -505,6 +509,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: TRANSCRIBE-25`
 - **TRN-101** When Save is pressed on transcript edits after a note in the session was signed, an alert says why they can't be saved and the edits stay.
   `surface: ui` · `evidence: Sources/App/Services/TranscriptEditBar.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-32`
+- **TRN-102** When a transcription ends, VoiceOver says "Transcript ready" (with the notice, when the session shows one), what a silent recording's notice says, or "Transcription needs attention"; one the user cancelled is not spoken, and no patient is named.
+  `surface: ui` · `evidence: Sources/App/Services/TranscriptionProgress.swift, Sources/App/Services/TranscriptionCoordinator.swift, Sources/App/AletheiaApp.swift` · `qa: TRANSCRIBE-09`
 
 ## Encryption at rest (ENC)
 
@@ -679,6 +685,10 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: LOCK-14`
 - **LCK-030** When an encrypted folder locks with a patient's page open, unlocking comes back to that patient and the session that was open. Only their ids are held meanwhile, in memory.
   `surface: ui` · `evidence: Sources/App/Services/PatientSelection.swift, Sources/App/Views/RootView.swift` · `qa: LOCK-15`
+- **LCK-031** When the app locks, VoiceOver says "Aletheia is locked", and when Touch ID or the password fails (not a cancel) it speaks the reason shown on the lock screen.
+  `surface: ui` · `evidence: Sources/App/AletheiaApp.swift, Sources/App/Services/MenuBarPanel.swift` · `qa: LOCK-03`
+- **LCK-032** While the passphrase prompt or the missing-keystore notice covers a window, VoiceOver finds only that cover, ⌘F and ⌥⌘F do nothing, and the cursor is in the passphrase field; a wrong passphrase or recovery key is spoken as well as shown, each time.
+  `surface: ui` · `evidence: Sources/App/AletheiaApp.swift, Sources/App/Views/FolderUnlockView.swift, Sources/App/Views/GlobalSearchField.swift, Sources/App/Views/SearchHomeView.swift` · `qa: ENCRYPT-07`
 
 ## Audit log (AUD)
 
@@ -1261,6 +1271,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift` · `qa: CHAT-49`
 - **CHT-108** When an encrypted data folder locks, or another data folder is opened, while a question is waiting or being answered, the run ends and the question is saved without an answer; the part of the answer already written is not kept.
   `surface: invariant` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/AppModel.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: CHAT-49`
+- **CHT-109** When an answer finishes, VoiceOver says "Answer finished", and "Conversation compacted" when a compaction does; it calls each question "Your question" and each answer "Answer".
+  `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift, Sources/App/Models/ChatWords.swift` · `qa: CHAT-01`
 
 ## AI engine & models (AIE)
 
@@ -1987,7 +1999,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 
 - **OSI-001** When the app is unlocked and the user presses "Start recording" in the menu-bar item with a patient selected, a new session starts for that patient and the main window opens on that patient with the new session open.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift, Sources/App/Services/MenuBarContentPolicy.swift` · `qa: MENUBAR-03`
-- **OSI-002** When a recording is running, the menu-bar icon changes to a record symbol, to a pause symbol when paused, and is a waveform when idle.
+- **OSI-002** When a recording is running, the menu-bar icon changes to a record symbol, to a pause symbol when paused, and is a waveform when idle; VoiceOver calls it "Aletheia, recording", "Aletheia, recording paused" and "Aletheia".
   `surface: ui` · `evidence: Sources/App/AletheiaApp.swift` · `qa: MENUBAR-01`
 - **OSI-003** When a system notification is shown with the default setting, its text is generic and carries no patient name or session date.
   `surface: background` · `evidence: Sources/App/Services/Notifications/SessionNotifications.swift, Sources/App/Services/AppSettings.swift:461` · `qa: NOTIFY-02`
@@ -2330,6 +2342,16 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Shutdown/AppLifecycle.swift, Sources/App/Services/Llama/LlamaEngine.swift` · `qa: MENUBAR-16`
 - **UX-023** When the app receives SIGTERM, SIGINT or SIGHUP, it quits as for ⌘Q, closing any open sheet first, winding down running work and saving interrupted work for the next launch.
   `surface: background` · `evidence: Sources/App/Services/Shutdown/QuitSignals.swift` · `qa: MENUBAR-17`
+- **UX-024** When a warning strip appears above the page (a problem with the recording, a failed save, set-aside recordings, a security alert, a database that cannot be opened), VoiceOver speaks its words, and its close button is named "Dismiss".
+  `surface: ui` · `evidence: Sources/App/Views/DatabaseUnavailableBanner.swift, Sources/App/Views/SpokenNotice.swift` · `qa: NOTIFY-09`
+- **UX-025** When the result of a press shows as a line on the same screen (a backup or restore, a license key, a recovery key saved, a passphrase change, an update check, an activity-log check, a set-aside recording, a data folder, a recording the menu bar panel couldn't start), VoiceOver speaks it.
+  `surface: ui` · `evidence: Sources/App/Views/SpokenNotice.swift, Sources/App/Views/RecordingMenuBar.swift, Sources/App/Views/LicenseViews.swift` · `qa: MENUBAR-08`
+- **UX-026** VoiceOver calls the transcript "Transcript" and a drafted note "Progress note"; a comment's text offers a "Show Passage" action that does what clicking its card does; and each button on the license strip is reached by itself.
+  `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift, Sources/App/Views/NoteReaderView.swift, Sources/App/Views/CommentsRailView.swift, Sources/App/Views/LicenseViews.swift` · `qa: COMMENT-04`
+- **UX-027** With Reduce Motion on, showing or hiding the sidebar, folding a side of the comments split, letting go of a divider and scrolling to a comment happen at once, without a slide.
+  `surface: ui` · `evidence: Sources/App/Views/LiveTimeline.swift, Sources/App/Views/LeadingPaneSplit.swift, Sources/App/Views/TranscriptSplitView.swift, Sources/App/Views/CommentsRailView.swift` · `qa: PATIENT-14`
+- **UX-028** VoiceOver can move the divider beside the patients sidebar, the session list and the Chats list: each up or down is a 20-pt step within its limits.
+  `surface: ui` · `evidence: Sources/App/Views/PaneDividerGrip.swift, Sources/App/Views/LeadingPaneSplit.swift` · `qa: PATIENT-13`
 
 ## Legal & consent (LEG)
 

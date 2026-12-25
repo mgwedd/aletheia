@@ -127,6 +127,14 @@ final class VoiceDictation: ObservableObject {
         input.stop()
     }
 
+    /// For VoiceOver and the keyboard, which can't hold the button: one press
+    /// starts, the next stops.
+    func toggle(currentDraft: String, setDraft: @escaping (String) -> Void) async {
+        guard !isRecording else { return release() }
+        await press(currentDraft: currentDraft, setDraft: setDraft)
+        isHeld = false
+    }
+
     /// Esc: stop and put the draft back as it was before this hold.
     func cancel() {
         isHeld = false

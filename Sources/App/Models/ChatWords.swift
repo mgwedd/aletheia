@@ -7,6 +7,19 @@ enum ChatWords {
     static func windowTitle(patientName: String) -> String { "Ask about \(patientName)" }
     static let patientGone = "This patient is no longer available."
     static let compactedChip = "Conversation compacted"
+    /// What VoiceOver calls a question's bubble and the answer under it, which
+    /// otherwise differ only in where they sit.
+    static let questionLabel = "Your question"
+    static let answerLabel = "Answer"
+    /// What VoiceOver says once the model is done, by the message the chat then
+    /// ends with; nil when nothing was added (it failed, or was stopped at once).
+    static func spokenWhenDone(endingWith last: ChatRole?) -> String? {
+        switch last {
+        case .assistant: return "Answer finished"
+        case .summary: return compactedChip
+        case .user, nil: return nil
+        }
+    }
     /// What the chat names the person it sits under, for a session's Ask tab.
     static let thisSession = "this session"
     /// A thread's right-click menu in the Chats list, in order.

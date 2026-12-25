@@ -51,7 +51,7 @@ struct LicenseEntryView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let error {
-                Label(error.errorDescription ?? "The license key was not accepted.", systemImage: "exclamationmark.triangle.fill")
+                Label(Self.words(for: error), systemImage: "exclamationmark.triangle.fill")
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.recording.color)
                     .fixedSize(horizontal: false, vertical: true)
@@ -81,6 +81,10 @@ struct LicenseEntryView: View {
         }
     }
 
+    private static func words(for error: LicenseError) -> String {
+        error.errorDescription ?? "The license key was not accepted."
+    }
+
     private func submit() {
         switch license.install(text) {
         case .success(let token):
@@ -90,6 +94,8 @@ struct LicenseEntryView: View {
             onInstalled(token)
         case .failure(let failure):
             error = failure
+            // Here, not as the line appears: the same refusal twice is said twice.
+            SpokenNotice.post(Self.words(for: failure))
         }
     }
 }
@@ -108,6 +114,7 @@ struct LicenseBanner: View {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.warn.color)
+                    .accessibilityHidden(true)
                 // A floor on the width: measured at no width, the text wraps one
                 // letter per line and makes the window taller than the screen.
                 Text(text)
@@ -143,7 +150,8 @@ struct LicenseBanner: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.callout.color)
             .themeDivider(.bottom)
-            .accessibilityElement(children: .combine)
+            // Contain, not combine: each of the buttons is one to find and press.
+            .accessibilityElement(children: .contain)
         }
     }
 

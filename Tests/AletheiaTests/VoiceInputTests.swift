@@ -141,6 +141,32 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(fake.cancelCount, 0)
     }
 
+    /// VoiceOver and the keyboard can't hold the button.
+    func testOnePressStartsAndTheNextStopsForThoseWhoCannotHoldIt() async {
+        let fake = FakeVoiceInput()
+        let (dictation, box) = makeDictation(fake)
+        XCTAssertEqual(VoiceMicControl.accessibilityName(isRecording: dictation.isRecording), "Dictate")
+
+        await dictation.toggle(currentDraft: box.text) { box.text = $0 }
+        XCTAssertTrue(dictation.isRecording)
+        XCTAssertEqual(VoiceMicControl.accessibilityName(isRecording: dictation.isRecording), "Stop dictating")
+        fake.hear("how has she slept")
+
+        await dictation.toggle(currentDraft: box.text) { box.text = $0 }
+        XCTAssertFalse(dictation.isRecording)
+        XCTAssertEqual(fake.stopCount, 1)
+        XCTAssertEqual(box.text, "how has she slept")
+        fake.finish()
+
+        // The recognizer can end a take by itself; the next press still starts one.
+        await dictation.toggle(currentDraft: box.text) { box.text = $0 }
+        fake.finish()
+        XCTAssertFalse(dictation.isRecording)
+        await dictation.toggle(currentDraft: box.text) { box.text = $0 }
+        XCTAssertTrue(dictation.isRecording)
+        XCTAssertEqual(fake.startCount, 3)
+    }
+
     func testEscapeCancelsAndRestoresTheDraft() async {
         let fake = FakeVoiceInput()
         let (dictation, box) = makeDictation(fake)

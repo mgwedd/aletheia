@@ -237,4 +237,16 @@ enum TranscriptionOutcome: Equatable {
     case completedOneSided(notice: String)
     case cancelled
     case failed(message: String)
+
+    /// What VoiceOver says when it ends, whichever screen is showing: names no
+    /// patient. Nil for one the user cancelled.
+    var spoken: String? {
+        switch self {
+        case .completed: return "Transcript ready"
+        case .completedAudioKept(let notice), .completedOneSided(let notice): return "Transcript ready. \(notice)"
+        case .blank(let notice): return notice
+        case .failed: return "Transcription needs attention"
+        case .cancelled: return nil
+        }
+    }
 }
