@@ -261,7 +261,10 @@ extension Then where Subject == ModelDownloadOnScreen {
     func hasStoppedWithNoError() {
         expect(subject.driver.gone(subject.cancel), "the download is still running after Cancel")
         expect(subject.driver.exists(subject.download), "Download is not offered again")
-        expect(!subject.driver.button("Report a Bug").exists, "Cancel brought up the failed-download alert")
+        // In a sheet or dialog, as the alert is: the main window has a Report a Bug of its own.
+        let app = subject.driver.app
+        let alerted = [app.sheets, app.dialogs].contains { $0.buttons["Report a Bug"].firstMatch.exists }
+        expect(!alerted, "Cancel brought up the failed-download alert")
     }
 }
 
