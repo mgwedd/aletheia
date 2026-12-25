@@ -20,6 +20,25 @@ final class AuditLogTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
+    func testPagesOfEntriesComeNewestFirstAndMatchTheWholeLog() throws {
+        XCTAssertEqual(log.entryCount(), 0)
+        XCTAssertEqual(log.newestEntries(offset: 0, limit: 25), [])
+        for _ in 0..<7 { try log.record(.phiViewed, subjectID: UUID().uuidString) }
+        let newestFirst = Array(log.entries().reversed())
+
+        XCTAssertEqual(log.entryCount(), 7)
+        var paging = AuditLogPaging(pageSize: 3, total: log.entryCount())
+        var shown: [AuditEvent] = []
+        for page in 0..<paging.pageCount {
+            paging.page = page
+            let entries = log.newestEntries(offset: paging.range.lowerBound, limit: paging.range.count)
+            XCTAssertEqual(entries.count, paging.range.count)
+            shown += entries
+        }
+        XCTAssertEqual(shown, newestFirst)
+        XCTAssertEqual(log.newestEntries(offset: 7, limit: 3), [])
+    }
+
     func testUpdateAndDeleteAreRejectedByTrigger() throws {
         try log.record(.appUnlocked, detail: "initial")
         XCTAssertEqual(log.entries().count, 1)
@@ -237,6 +256,78 @@ final class AuditLogTests: XCTestCase {
         }
         XCTAssertEqual(log.entries().count, 60)
         XCTAssertEqual(log.verifyIntegrity(), .verified(count: 60))
+    }
+
+    /// What the check and the entry of the next test have done, from both threads.
+    private final class CheckProgress: @unchecked Sendable {
+        private let lock = NSLock()
+        private var turns = 0
+        private(set) var result: IntegrityVerificationResult?
+        private(set) var wasOverAtTheEntry: Bool?
+
+        func nextTurn() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            turns += 1
+            return turns
+        }
+
+        func noteEntry() {
+            lock.lock()
+            defer { lock.unlock() }
+            wasOverAtTheEntry = result != nil
+        }
+
+        func finish(_ checked: IntegrityVerificationResult) {
+            lock.lock()
+            defer { lock.unlock() }
+            result = checked
+        }
+    }
+
+    /// The check at launch takes longer the longer the log is; opening a patient
+    /// meanwhile, which records an entry, must not wait for the end of it.
+    func testAnEntryIsRecordedWhileTheLogIsBeingChecked() throws {
+        for _ in 0..<3 { try log.record(.appUnlocked) }
+        let key = try XCTUnwrap(testKey)
+        let progress = CheckProgress()
+        let checkBegan = DispatchSemaphore(value: 0)
+        let checkEnded = DispatchSemaphore(value: 0)
+        // Asked for the key first by the check and then by the entry, each while it holds the log.
+        let slow = AuditLog(root: root, keyProvider: {
+            let turn = progress.nextTurn()
+            if turn == 1 { checkBegan.signal() }
+            Thread.sleep(forTimeInterval: 0.2)   // the other side is waiting for the log by now
+            if turn == 2 { progress.noteEntry() }
+            return key
+        })
+        DispatchQueue.global().async {
+            progress.finish(slow.verifyIntegrity())
+            checkEnded.signal()
+        }
+        checkBegan.wait()
+        try slow.record(.phiViewed, subjectID: UUID().uuidString)
+        checkEnded.wait()
+
+        XCTAssertEqual(progress.wasOverAtTheEntry, false, "the entry was written before the check was over")
+        XCTAssertEqual(progress.result, .verified(count: 3), "the log as it was when the check began")
+        XCTAssertEqual(slow.verifyIntegrity(), .verified(count: 4))
+    }
+
+    func testALogLongerThanOneBatchIsCheckedToItsEnd() throws {
+        let key = try XCTUnwrap(testKey)
+        let core = try XCTUnwrap(log.core)
+        let row = SQLitePersistenceCore.NewAuditRow(
+            at: "2026-01-01T00:00:00Z", actor: "sam:501", action: AuditAction.phiViewed.rawValue,
+            subjectID: nil, detail: nil, appVersion: "1.0")
+        _ = try core.appendAuditEvents(Array(repeating: row, count: 1_203)) { prevMac, row in
+            AuditLog.computeMAC(key: key, prevMac: prevMac, row: row)
+        }
+        XCTAssertEqual(log.verifyIntegrity(), .verified(count: 1_203))
+
+        try core.executeRaw("DROP TRIGGER IF EXISTS audit_no_update;")
+        try core.executeRaw("UPDATE audit_events SET actor = 'someone:502' WHERE seq = 1101;")
+        XCTAssertEqual(brokenEntry(in: log), 1_101)
     }
 
     func testRowsSignedWithDEKFallbackStillVerify() throws {

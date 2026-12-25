@@ -387,8 +387,11 @@ final class CommentStore {
 
     /// Database rows with envelopes that fail authentication or cannot be
     /// opened under the current key. The original payload is never changed.
+    /// Finding them reads and opens every row, so a store that isn't encrypting,
+    /// where no row counts as unreadable, doesn't look.
     var unreadableEntries: [UnreadableEntry] {
-        Self.allKinds.flatMap { kind in
+        guard protector.isEncrypting else { return [] }
+        return Self.allKinds.flatMap { kind in
             core.allRecords(kind: kind).compactMap { record in
                 guard RecordPayloadCodec.hasUnreadableEnvelope(record.payload, using: protector) else { return nil }
                 return UnreadableEntry(

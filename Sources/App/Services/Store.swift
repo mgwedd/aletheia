@@ -146,6 +146,9 @@ final class Store {
     /// `refreshSearchMaterial`), so a burst of saves queues one refresh.
     private let refreshLock = NSLock()
     private var queuedRefreshes = Set<UUID>()
+    /// The folder each session was last found in by its id, so the next lookup
+    /// needn't list every patient (`locateSession`). Guarded by `refreshLock`.
+    private var knownFolders: [UUID: URL] = [:]
     private let dateFolderFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
@@ -325,6 +328,14 @@ final class Store {
         unreadableLock.lock()
         defer { unreadableLock.unlock() }
         return (recordedUnreadable + (commentStore?.unreadableEntries ?? [])).sorted { $0.id < $1.id }
+    }
+
+    /// The damaged files met so far (`UnreadableEntry.Kind.storedRecord`). Known
+    /// already: unlike `unreadableEntries`, asking doesn't read the database.
+    var damagedStoredFiles: [UnreadableEntry] {
+        unreadableLock.lock()
+        defer { unreadableLock.unlock() }
+        return recordedUnreadable.filter { $0.kind == .storedRecord }.sorted { $0.id < $1.id }
     }
 
     /// Lists every patient and every patient's sessions, and returns everything
@@ -676,6 +687,22 @@ final class Store {
             }
         }
         return PatientSessionMeta(count: count, newestDate: newestDate)
+    }
+
+    /// Which sessions a patient's folder holds, by when something in it was last
+    /// added, removed or renamed. Two equal stamps mean the same session folders.
+    struct SessionFoldersStamp: Equatable {
+        let path: String
+        let changed: Date
+    }
+
+    /// nil when that can't be told: no folder, or one changed in the last two
+    /// seconds, which is as finely as some disks tell the time.
+    func sessionFoldersStamp(for patient: Patient, now: Date = Date()) -> SessionFoldersStamp? {
+        let path = patientDir(for: patient).path
+        guard let changed = (try? fileManager.attributesOfItem(atPath: path))?[.modificationDate] as? Date,
+              now.timeIntervalSince(changed) > 2 else { return nil }
+        return SessionFoldersStamp(path: path, changed: changed)
     }
 
     /// Healthy sessions only, newest first. A session whose `session.json` is
@@ -1232,14 +1259,35 @@ final class Store {
         return unsure ? .unsure : .absent
     }
 
-    /// The patient and session with this id, by listing the data folder.
+    /// The patient and session with this id: in the folder it was last found in,
+    /// if it is still there, else by listing the data folder. My Notes saves on
+    /// every edit, and each save looks its session up here.
     func locateSession(id: UUID) -> (patient: Patient, session: SessionRecord)? {
+        refreshLock.lock()
+        let known = knownFolders[id]
+        refreshLock.unlock()
+        if let known, let found = sessionStillThere(id: id, in: known) { return found }
         for patient in (try? listPatients()) ?? [] {
             if let session = ((try? listSessions(for: patient)) ?? []).first(where: { $0.id == id }) {
+                refreshLock.lock()
+                knownFolders[id] = sessionDir(for: patient, session: session)
+                refreshLock.unlock()
                 return (patient: patient, session: session)
             }
         }
         return nil
+    }
+
+    /// The session in `folder` and its patient, both read again now; nil unless
+    /// the folder still holds the session with this id.
+    private func sessionStillThere(id: UUID, in folder: URL) -> (patient: Patient, session: SessionRecord)? {
+        let patientFolder = folder.deletingLastPathComponent()
+        guard fileManager.fileExists(atPath: sessionMetadataURL(for: folder).path),
+              let data = (try? protector.dataIfPresent(at: patientFolder.appendingPathComponent("patient.json"))) ?? nil,
+              let stored = try? JSONDecoder.aletheia.decode(Patient.self, from: data) else { return nil }
+        let patient = Store.locatedIn(patientFolder, stored)
+        guard let session = try? makeSessionRecord(for: patient, folder: folder), session.id == id else { return nil }
+        return (patient: patient, session: session)
     }
 
     func summary(for patient: Patient, session: SessionRecord) -> String? {
@@ -1486,6 +1534,24 @@ final class Store {
               !digest.namesClientDifferently(from: patient.name) else { return nil }
         if let model, digest.model != model { return nil }
         return digest
+    }
+
+    /// A session's transcript and stored summary as they are on disk, by time and
+    /// size: enough to tell whether either changed since, without reading them.
+    struct SummaryStamp: Equatable {
+        let transcript: String
+        /// `SearchIndexStaleness.noTranscript` when there is no summary file.
+        let digest: String
+
+        var hasDigest: Bool { digest != SearchIndexStaleness.noTranscript }
+    }
+
+    /// nil when either file is there and can't be stamped.
+    func summaryStamp(for patient: Patient, session: SessionRecord) -> SummaryStamp? {
+        let transcript = sessionDir(for: patient, session: session).appendingPathComponent("transcript.txt")
+        guard let read = Store.stamp(of: transcript),
+              let digest = Store.stamp(of: digestURL(for: patient, session: session)) else { return nil }
+        return SummaryStamp(transcript: read, digest: digest)
     }
 
     // MARK: - Notes finished after a lock
