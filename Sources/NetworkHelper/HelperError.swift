@@ -25,7 +25,7 @@ enum HelperError: Error, Equatable {
         case .transport: return 7
         case .notConfigured: return 8
         case .badRevocationList: return 9
-        case .cannotResume: return NetworkHelperConstants.cannotResumeCode
+        case .cannotResume: return 10 // NetworkHelperConstants.cannotResumeCode, which the app reads
         }
     }
 
