@@ -233,9 +233,9 @@ final class AppDriver {
     /// Waits for the layout to settle into `condition` and says whether it
     /// did. The caller asserts afterwards, with its own message.
     @discardableResult
-    func settles(_ condition: @escaping () -> Bool) -> Bool {
+    func settles(within timeout: TimeInterval = AppDriver.timeout, _ condition: @escaping () -> Bool) -> Bool {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
-        return XCTWaiter().wait(for: [expectation], timeout: Self.timeout) == .completed
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 
     private func wait(for element: XCUIElement, _ predicate: String, timeout: TimeInterval) -> Bool {
