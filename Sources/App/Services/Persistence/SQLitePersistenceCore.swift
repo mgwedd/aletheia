@@ -633,10 +633,10 @@ final class SQLitePersistenceCore: PersistenceCore {
         return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
     }
 
-    /// The first `limit` rows numbered above `seq` and no higher than `end`, oldest
-    /// first, or an error when SQLite stopped early. Reads a long log in pieces.
-    func readAuditEvents(after seq: Int64, through end: Int64, limit: Int) throws -> [AuditRow] {
-        let read = readAuditRows("WHERE seq > ? AND seq <= ? ORDER BY seq ASC LIMIT ?;", seq, end, Int64(limit))
+    /// The first `limit` rows numbered from `start` through `end`, oldest first, or
+    /// an error when SQLite stopped early. Reads a long log in pieces.
+    func readAuditEvents(from start: Int64, through end: Int64, limit: Int) throws -> [AuditRow] {
+        let read = readAuditRows("WHERE seq >= ? AND seq <= ? ORDER BY seq ASC LIMIT ?;", start, end, Int64(limit))
         if let failure = read.failure { throw failure }
         return read.rows
     }

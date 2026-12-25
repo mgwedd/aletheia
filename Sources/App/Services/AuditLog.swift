@@ -470,14 +470,13 @@ final class AuditLog {
         var expectedPrevMac: Data? = nil
         var expectedSeq: Int64 = 1
         var count = 0
-        var lastRead = Int64.min
+        var next = Int64.min
         while true {
             let batch = queue.sync { () -> [SQLitePersistenceCore.AuditRow]? in
-                try? core.readAuditEvents(after: lastRead, through: newest, limit: Self.verificationBatch)
+                try? core.readAuditEvents(from: next, through: newest, limit: Self.verificationBatch)
             }
             guard let rows = batch else { return unreadable }
             guard let last = rows.last else { break }
-            lastRead = last.seq
             count += rows.count
             for row in rows {
                 // Rows are numbered from 1 without gaps, and never deleted.
@@ -504,6 +503,8 @@ final class AuditLog {
                 }
                 expectedPrevMac = rowMac
             }
+            guard last.seq < newest else { break }
+            next = last.seq + 1
         }
         if lastAssigned >= expectedSeq {
             return .broken(seq: expectedSeq, reason: "Entries are missing from the end of the log")

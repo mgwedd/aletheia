@@ -83,7 +83,7 @@ struct AuditLogSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Security audit log").eyebrowStyle()
             SettingsCaption(AuditLogCopy.caption)
-            if entries.isEmpty {
+            if total == 0 {
                 SettingsCard {
                     SettingsCaption("No activity recorded yet. App unlocks are only logged when app lock is on.")
                 }
@@ -108,12 +108,12 @@ struct AuditLogSection: View {
             HStack(spacing: 8) {
                 Button("Verify integrity & export audit report") { requireAuth(.exportActivityLog) { verifyIntegrityAndExportReport() } }
                     .buttonStyle(.themed)
-                    .disabled(entries.isEmpty)
+                    .disabled(total == 0)
                 Button("Refresh", action: load)
                     .buttonStyle(.themed)
                 Button("Export…") { requireAuth(.exportActivityLog) { exportLog() } }
                     .buttonStyle(.themed)
-                    .disabled(entries.isEmpty)
+                    .disabled(total == 0)
                 Spacer()
             }
             if let verificationMessage {

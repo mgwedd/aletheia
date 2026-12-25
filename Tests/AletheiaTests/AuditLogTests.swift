@@ -296,8 +296,10 @@ final class AuditLogTests: XCTestCase {
         // Asked for the key first by the check and then by the entry, each while it holds the log.
         let slow = AuditLog(root: root, keyProvider: {
             let turn = progress.nextTurn()
-            if turn == 1 { checkBegan.signal() }
-            Thread.sleep(forTimeInterval: 0.2)   // the other side is waiting for the log by now
+            if turn == 1 {
+                checkBegan.signal()
+                Thread.sleep(forTimeInterval: 1)   // the entry is waiting for the log by now, on a busy Mac too
+            }
             if turn == 2 { progress.noteEntry() }
             return key
         })
@@ -328,6 +330,15 @@ final class AuditLogTests: XCTestCase {
         try core.executeRaw("DROP TRIGGER IF EXISTS audit_no_update;")
         try core.executeRaw("UPDATE audit_events SET actor = 'someone:502' WHERE seq = 1101;")
         XCTAssertEqual(brokenEntry(in: log), 1_101)
+    }
+
+    func testARowNumberedBelowTheFirstIsNotOverlooked() throws {
+        try log.record(.appUnlocked)
+        try XCTUnwrap(log.core).executeRaw("""
+        INSERT INTO audit_events (seq, at, actor, action, app_version)
+        VALUES (-9223372036854775808, '2026-01-01T00:00:00Z', 'someone:502', 'app_unlocked', '1.0');
+        """)
+        XCTAssertEqual(brokenEntry(in: log), 1)
     }
 
     func testRowsSignedWithDEKFallbackStillVerify() throws {
