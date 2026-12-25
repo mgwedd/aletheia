@@ -428,25 +428,56 @@ final class AuditLog {
         }
     }
 
+    /// How many entries there are.
+    func entryCount() -> Int {
+        queue.sync { core?.auditEventCount() ?? 0 }
+    }
+
+    /// A page of entries, newest first. Reads those alone: after years of use the
+    /// whole log is too much to hold for a list that shows a page.
+    func newestEntries(offset: Int, limit: Int) -> [AuditEvent] {
+        queue.sync { (core?.newestAuditEvents(offset: offset, limit: limit) ?? []).map(Self.event(from:)) }
+    }
+
+    /// How many entries the check below reads at a time.
+    private static let verificationBatch = 500
+
     /// Recomputes the hash chain over all entries and reports whether verified,
-    /// broken at a specific sequence number, or unverifiable.
+    /// broken at a specific sequence number, or unverifiable. The log is read a
+    /// batch at a time and only the reading holds `queue`: years of entries take
+    /// seconds to check, and an entry recorded meanwhile must not wait for that.
+    /// Rows are only ever added at the end, so the batches make up the log as it
+    /// was when the check began.
     func verifyIntegrity() -> IntegrityVerificationResult {
-        queue.sync {
-            guard let core else {
-                return .unverifiable(reason: "Database core unavailable")
+        guard let core else {
+            return .unverifiable(reason: "Database core unavailable")
+        }
+        let unreadable = IntegrityVerificationResult.unverifiable(reason: "The log couldn't be read to the end")
+        // Together, so every row checked was signed while these were the keys. The
+        // last number given out is read before the newest row, so a row another
+        // connection appends in between isn't taken for a missing one.
+        let start = queue.sync { () -> (keys: [SymmetricKey], lastAssigned: Int64?, newest: Int64?) in
+            let lastAssigned = try? core.lastAssignedAuditSeq()
+            var newest: Int64?
+            do { newest = try core.lastAuditEvent()?.seq ?? 0 } catch {}
+            return (candidateKeys(), lastAssigned, newest)
+        }
+        let keys = start.keys
+        guard !keys.isEmpty else {
+            return .unverifiable(reason: "Signing key is unavailable")
+        }
+        guard let lastAssigned = start.lastAssigned, let newest = start.newest else { return unreadable }
+        var expectedPrevMac: Data? = nil
+        var expectedSeq: Int64 = 1
+        var count = 0
+        var next = Int64.min
+        while true {
+            let batch = queue.sync { () -> [SQLitePersistenceCore.AuditRow]? in
+                try? core.readAuditEvents(from: next, through: newest, limit: Self.verificationBatch)
             }
-            let keys = candidateKeys()
-            guard !keys.isEmpty else {
-                return .unverifiable(reason: "Signing key is unavailable")
-            }
-            // The last number given out is read first, so a row another connection
-            // appends in between isn't taken for a missing one.
-            guard let lastAssigned = try? core.lastAssignedAuditSeq(),
-                  let rows = try? core.readEveryAuditEvent() else {
-                return .unverifiable(reason: "The log couldn't be read to the end")
-            }
-            var expectedPrevMac: Data? = nil
-            var expectedSeq: Int64 = 1
+            guard let rows = batch else { return unreadable }
+            guard let last = rows.last else { break }
+            count += rows.count
             for row in rows {
                 // Rows are numbered from 1 without gaps, and never deleted.
                 if row.seq != expectedSeq {
@@ -472,11 +503,13 @@ final class AuditLog {
                 }
                 expectedPrevMac = rowMac
             }
-            if lastAssigned >= expectedSeq {
-                return .broken(seq: expectedSeq, reason: "Entries are missing from the end of the log")
-            }
-            return .verified(count: rows.count)
+            guard last.seq < newest else { break }
+            next = last.seq + 1
         }
+        if lastAssigned >= expectedSeq {
+            return .broken(seq: expectedSeq, reason: "Entries are missing from the end of the log")
+        }
+        return .verified(count: count)
     }
 
     /// Generate an audit report with header, verification status, and entries.

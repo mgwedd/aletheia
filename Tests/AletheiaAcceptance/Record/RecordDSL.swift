@@ -20,6 +20,8 @@ final class RecordingBench {
     private(set) var lastRefusal: String?
     /// System notifications about the recording, in the order posted.
     private(set) var notifications: [ShownNotification] = []
+    /// What VoiceOver was told about the recording, in order.
+    private(set) var spoken: [String] = []
     var lastSweep: OrphanAudioSweep.Result?
     /// Whether call audio that was cut off can be picked up again.
     var callAudioCanReturn = true
@@ -46,6 +48,7 @@ final class RecordingBench {
         }
         recorder.onStopped = { [weak self] in self?.stopped.append($0) }
         // As the app wires them.
+        recorder.onMoment = { [weak self] in self?.spoken.append($0.spoken) }
         recorder.onNotice = { [weak self] in self?.app.appModel.noteRecordingProblem($0) }
         recorder.onNoticeCleared = { [weak self] in self?.app.appModel.dismissSecurityAlert($0) }
         recorder.onUrgentNotice = { [weak self] alert in
@@ -467,6 +470,12 @@ extension When {
     func stillRecording(_ visit: PatientSession) { stillRecording(visit.session) }
     func leftNothingStaged(for visit: PatientSession) { leftNothingStaged(for: visit.session) }
     func startedTranscriptionOnItsOwn(for visit: PatientSession) { startedTranscriptionOnItsOwn(for: visit.session) }
+
+    /// VoiceOver said exactly these lines, in this order, and named nobody.
+    func voiceOverSaid(_ lines: [String], naming nobody: String) {
+        expectEqual(subject.spoken, lines, "what VoiceOver said")
+        expect(!subject.spoken.contains { $0.contains(nobody) }, "VoiceOver named the patient: \(subject.spoken)")
+    }
 
     /// The timer stands still while paused, however long the Mac waits.
     func timerHolds() {

@@ -35,7 +35,7 @@ struct RestoreBackupView: View {
                     Spacer()
                 }
             }
-            if let message { SettingsCaption(message) }
+            if let message { SettingsCaption(message).spoken(message) }
         }
     }
 

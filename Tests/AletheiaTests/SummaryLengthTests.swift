@@ -30,6 +30,13 @@ final class SummaryLengthTests: XCTestCase {
                        "Point 1 was talked about. Point 2 was talked about. She said she had thought about suicide last month.")
     }
 
+    func testARiskSentenceAboutTheClientPastTheCeilingStays() {
+        for risk in ["He denied wanting to hurt himself.", "She said she had wanted to end her life.", "They took all their pills in May."] {
+            XCTAssertEqual(SummaryLength.trimmed(sentences(6) + " " + risk, ceiling: 10, phrases: phrases),
+                           "Point 1 was talked about. Point 2 was talked about. " + risk)
+        }
+    }
+
     func testTheFirstSentenceStaysEvenOverTheCeiling() {
         let long = "One two three four five six seven eight. Nine ten."
         XCTAssertEqual(SummaryLength.trimmed(long, ceiling: 4, phrases: phrases), "One two three four five six seven eight.")

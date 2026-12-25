@@ -42,6 +42,8 @@ final class TranscriptionCoordinator: ObservableObject {
     /// The session being recorded right now, whose staged audio is still being
     /// written. Set by the app.
     var recordingSessionID: () -> UUID? = { nil }
+    /// Called as each transcription ends. Set by the app.
+    var onEnded: ((TranscriptionOutcome) -> Void)?
 
     init(
         appModel: AppModel, integrations: Integrations, settings: AppSettings,
@@ -187,6 +189,7 @@ final class TranscriptionCoordinator: ObservableObject {
         jobs[sessionID] = nil
         if running?.session.id == sessionID { running = nil }
         outcomes[sessionID] = outcome
+        onEnded?(outcome)
         if let next = queue.finishRunning(), let waiting = pending.removeValue(forKey: next) {
             begin(patient: waiting.patient, session: waiting.session)
         }

@@ -857,6 +857,10 @@ struct SessionDetailView: View {
 
     private func exportSession(as format: ExportFormat) {
         guard appModel.store != nil else { return }
+        if let refusal = unsavedEdits.exportRefusal {
+            exportResult = .failed(refusal)
+            return
+        }
         ExportConfirmation(
             patientName: patient.name, noun: "session (note and transcript)", count: 1, fileType: format.title,
             scope: .session
@@ -874,7 +878,7 @@ struct SessionDetailView: View {
             exportResult = .failed("This session's transcript or note couldn't be read, so nothing was exported.")
             return
         }
-        let base = FileSaver.exportFileName(forPatientNamed: patient.name, String(session.folderName.prefix(10)))
+        let base = FileSaver.exportFileName(forPatientNamed: patient.name, ExportDate.day(session.date))
         let outcome = ExportRenderer.save(document, as: format, baseName: base)
         if case .saved = outcome {
             appModel.recordAudit(.recordExported, subjectID: session.id.uuidString, detail: .exportedSession(format))
@@ -895,13 +899,9 @@ struct SessionDetailView: View {
 
     private func saveNote(as format: ExportFormat) {
         let noteFormat = shownFormat.shortName
-        let dateStr = String(session.folderName.prefix(10))
-        let document = ExportDocument(
-            title: patient.name,
-            subtitle: "\(noteFormat) · \(Self.dateFormatter.string(from: session.date))",
-            markdown: summaryText
-        )
-        let base = FileSaver.exportFileName(forPatientNamed: patient.name, dateStr, noteFormat)
+        let document = ExportDocument.progressNote(
+            patientName: patient.name, formatName: noteFormat, sessionDate: session.date, markdown: summaryText)
+        let base = FileSaver.exportFileName(forPatientNamed: patient.name, ExportDate.day(session.date), noteFormat)
         let outcome = ExportRenderer.save(document, as: format, baseName: base)
         if case .saved = outcome {
             appModel.recordAudit(.recordExported, subjectID: session.id.uuidString, detail: .exportedNote(shownFormat, format))

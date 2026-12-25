@@ -240,6 +240,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/CaptureTimeline.swift, Sources/App/Services/MicFileWriter.swift, Sources/App/Services/CallTrackFile.swift` · `qa: RECORD-09`
 - **REC-100** When call audio is slow to start (the system is asking for permission, or doesn't answer), the microphone is already being recorded and the recording can be paused and stopped. Stop waits no longer than two seconds for call audio to close.
   `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/Services/BoundedWait.swift` · `qa: RECORD-09`
+- **REC-101** When a recording starts, pauses, resumes or ends, from any screen or the menu bar panel and whatever ended it, VoiceOver says "Recording started", "Recording paused", "Recording resumed" or "Recording stopped".
+  `surface: ui` · `evidence: Sources/App/Services/SessionRecorder.swift, Sources/App/AletheiaApp.swift, Sources/App/Views/SpokenNotice.swift` · `qa: RECORD-27`
 
 ## Set-aside recordings (SAR)
 
@@ -310,6 +312,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/VoiceMicControl.swift:115` · `qa: CHAT-07`
 - **VOI-017** When speech recognition ends with an error, dictation stops quietly and the text recognized so far stays in the draft.
   `surface: ui` · `evidence: Sources/App/Services/VoiceInput.swift:262` · `qa: CHAT-07`
+- **VOI-018** When VoiceOver presses the dictation button, or Space does while it has keyboard focus, dictation starts, and the next press stops it; VoiceOver calls the button "Dictate" and then "Stop dictating". Locking the app, turning to another app or typing in the box also stops it, and the words so far stay.
+  `surface: ui` · `evidence: Sources/App/Views/VoiceMicControl.swift, Sources/App/Services/VoiceInput.swift` · `qa: CHAT-07`
 
 ## Transcription (TRN)
 
@@ -429,7 +433,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/TranscriptionProgress.swift:150-166, Sources/App/Views/SessionDetailView.swift:476-486` · `qa: TRANSCRIBE-03`
 - **TRN-058** When the transcript is read aloud by VoiceOver, the call speaker is announced by the patient's first name and overlap marks are not read.
   `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift:179-190` · `qa: TRANSCRIBE-07`
-- **TRN-059** When a transcript is sent to the AI assistant, speakers are given as short codes and the assistant is told to write only "You" and the patient's first name.
+- **TRN-059** When a transcript is sent to the AI assistant, speakers are given as short codes and the assistant is told to write only "You" and the patient's first name. It is also told that with only the microphone, as in a session held in person, both people may be under "You": to tell from the words who is speaking, and to say so when it can't.
   `surface: background` · `evidence: Sources/App/Services/TranscriptCompactor.swift, Sources/App/Services/Prompts.swift:92-112` · `qa: NOTE-14`
 - **TRN-060** When a transcript is prepared for the assistant, the standalone filler words um, uh, erm and hmm are dropped.
   `surface: background` · `evidence: Sources/App/Services/TranscriptCompactor.swift:107-150` · `qa: NOTE-14`
@@ -511,6 +515,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift` · `qa: TRANSCRIBE-25`
 - **TRN-101** When Save is pressed on transcript edits after a note in the session was signed, an alert says why they can't be saved and the edits stay.
   `surface: ui` · `evidence: Sources/App/Services/TranscriptEditBar.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-32`
+- **TRN-102** When a transcription ends, VoiceOver says "Transcript ready" (with the notice, when the session shows one), what a silent recording's notice says, or "Transcription needs attention"; one the user cancelled is not spoken, and no patient is named.
+  `surface: ui` · `evidence: Sources/App/Services/TranscriptionProgress.swift, Sources/App/Services/TranscriptionCoordinator.swift, Sources/App/AletheiaApp.swift` · `qa: TRANSCRIBE-09`
 
 ## Encryption at rest (ENC)
 
@@ -685,6 +691,10 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: LOCK-14`
 - **LCK-030** When an encrypted folder locks with a patient's page open, unlocking comes back to that patient and the session that was open. Only their ids are held meanwhile, in memory.
   `surface: ui` · `evidence: Sources/App/Services/PatientSelection.swift, Sources/App/Views/RootView.swift` · `qa: LOCK-15`
+- **LCK-031** When the app locks, VoiceOver says "Aletheia is locked", and when Touch ID or the password fails (not a cancel) it speaks the reason shown on the lock screen.
+  `surface: ui` · `evidence: Sources/App/AletheiaApp.swift, Sources/App/Services/MenuBarPanel.swift` · `qa: LOCK-03`
+- **LCK-032** While the passphrase prompt or the missing-keystore notice covers a window, VoiceOver finds only that cover, ⌘F and ⌥⌘F do nothing, and the cursor is in the passphrase field; a wrong passphrase or recovery key is spoken as well as shown, each time.
+  `surface: ui` · `evidence: Sources/App/AletheiaApp.swift, Sources/App/Views/FolderUnlockView.swift, Sources/App/Views/GlobalSearchField.swift, Sources/App/Views/SearchHomeView.swift` · `qa: ENCRYPT-07`
 
 ## Audit log (AUD)
 
@@ -895,11 +905,11 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift, Sources/App/Services/ContextBudget.swift` · `qa: NOTE-14`
 - **NOT-039** A longer session, or one too long for this Mac to read at once, gets its note from the summary of every part of the session (shortened evenly across the session if they don't all fit) plus transcript passages, with lines mentioning a risk phrase (suicide, self-harm or violence wording, or the therapist's own added phrases) prioritized first, then the best passages for each section.
   `surface: background` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift` · `qa: NOTE-14`
-- **NOT-040** Risk phrases are editable in Settings: the therapist can add, remove, clear (after confirming "Clear all risk phrases?") and reset (after confirming "Reset risk phrases?") them; empty and duplicate phrases are ignored, and matching is whole-word, case-insensitive and ignores apostrophe style.
+- **NOT-040** Risk phrases are editable in Settings: the therapist can add, remove, clear (after confirming "Clear all risk phrases?") and reset (after confirming "Reset risk phrases?") them; empty and duplicate phrases are ignored, and matching is whole-word, case-insensitive and ignores apostrophe style. In a transcript, a phrase in the first person also finds the therapist asking about it ("hurting myself" finds "hurting yourself").
   `surface: ui` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift, Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-09`
 - **NOT-041** When a transcript is too long to read in one pass, drafting a note first builds the session summary if it is missing or out of date, and the status line reads "Generating <note title>. Processing transcript · Reading section N of M…" with elapsed time.
   `surface: background` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift, Sources/App/Models/NoteProgress.swift` · `qa: NOTE-14`
-- **NOT-042** At Focus effort on a long session the draft is checked against the transcript passages, and the correction is used only if it is at least 60% as long, keeps every section heading, and leaves every risk-related sentence unchanged; otherwise the unchecked draft is kept.
+- **NOT-042** At Focus effort on a long session the draft is checked against the transcript passages, and the correction is used only if it is at least 60% as long, keeps every section heading, and leaves every risk-related sentence unchanged (a risk phrase in any person or tense, as in NOT-088); otherwise the unchecked draft is kept.
   `surface: background` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift, Sources/App/Models/AnswerEffort.swift` · `qa: NOTE-14`
 - **NOT-043** A long-session note is saved with a coverage line saying what was read and whether it was checked (for example "Checked against the passages." or "Not checked: the draft was too long to check."), and a stopped note says "Stopped early: this note is only what was written before you stopped."
   `surface: ui` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-14`
@@ -921,13 +931,13 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/RichClipboard.swift, Sources/App/Views/SessionDetailView.swift` · `qa: NOTE-15`
 - **NOT-052** Copied note text is marked as sensitive so it is excluded from clipboard history and not synced to other devices, like other patient text.
   `surface: invariant` · `evidence: Sources/App/Services/PHIPasteboard.swift, Sources/App/Services/RichClipboard.swift` · `qa: NOTE-15`
-- **NOT-053** A note can be exported from the note pane as PDF (the default), Word or Markdown; the file is named "<patient> - <yyyy-MM-dd> - <format>", and once saved an activity-log entry records the export.
+- **NOT-053** A note can be exported from the note pane as PDF (the default), Word or Markdown; the file is named "<patient> - <yyyy-MM-dd> - <format>" after the session's day, its heading gives the session's date and start time, and once saved an activity-log entry records the export.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Views/ExportButton.swift, Sources/App/Services/ExportFormat.swift` · `qa: EXPORT-10`
 - **NOT-054** A note PDF is US Letter with 54-point margins in a Georgia serif face, black on white, up to 2,000 pages, and is produced in memory with no print panel or temporary file.
   `surface: ui` · `evidence: Sources/App/Services/NotePDF.swift` · `qa: EXPORT-10`
 - **NOT-055** The Word export and the rich copy use the same styled text as the PDF, so headings and lists look the same in all three. Numbered items keep the numbers they were written with, also when bullets, blank lines or a sentence come between them; a list written all in "1." counts up.
   `surface: ui` · `evidence: Sources/App/Services/NotePDF.swift, Sources/App/Services/RichClipboard.swift` · `qa: EXPORT-10`
-- **NOT-056** Exporting a whole session as Markdown produces "# <patient>", "**Date:**", "## Summary" and "## Transcript" sections, or "_No transcript or summary recorded for this session yet._" when both are empty.
+- **NOT-056** Exporting a whole session as Markdown produces "# <patient>", "**Date:**" with the session's date and start time, "## Summary" and "## Transcript" sections, or "_No transcript or summary recorded for this session yet._" when both are empty.
   `surface: ui` · `evidence: Sources/App/Services/MarkdownExporter.swift` · `qa: EXPORT-11`
 - **NOT-057** Note generation uses only the on-device model and makes no network request; note text never leaves the Mac.
   `surface: invariant` · `evidence: Sources/App/Services/Integrations/Integrations.swift, README.md` · `qa: BUILD-07`
@@ -981,7 +991,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Digest/LongSessionNote.swift` · `qa: NOTE-25`
 - **NOT-087** A Summary prompt ends, after the session and the therapist's material, by asking for a summary of the whole session in the model's own words, not a copy of the material, with the depth's length target (`AnswerDepth.target`): about 80–150, 150–300 or 300–600 words. Sectioned notes don't add it; their headings anchor them and a tight budget keeps the room for risk lines. A small model given the target only before a long session wrote about the same length at every depth.
   `surface: background` · `evidence: Sources/App/Services/Prompts.swift` · `qa: NOTE-26`
-- **NOT-088** A Summary longer than its depth's ceiling (`AnswerDepth.summaryWordCeiling`: 150, 300 or 600 words) keeps its leading whole sentences within the ceiling, then every later sentence with a risk phrase; nothing is cut mid-sentence and the first sentence always stays. The trim applies to every snapshot as the note writes and to the saved note. When sentences were left out, the coverage line ends "Shortened to about N words; what came after, often follow-ups, was left out." Sectioned notes, and Summaries written to the user's own instructions, are not trimmed. A small model told the target still wrote about the same length at every depth.
+- **NOT-088** A Summary longer than its depth's ceiling (`AnswerDepth.summaryWordCeiling`: 150, 300 or 600 words) keeps its leading whole sentences within the ceiling, then every later sentence with a risk phrase, in whatever person and tense the note puts it ("hurt myself" finds "wanting to hurt himself"); nothing is cut mid-sentence and the first sentence always stays. The trim applies to every snapshot as the note writes and to the saved note. When sentences were left out, the coverage line ends "Shortened to about N words; what came after, often follow-ups, was left out." Sectioned notes, and Summaries written to the user's own instructions, are not trimmed. A small model told the target still wrote about the same length at every depth.
   `surface: background` · `evidence: Sources/App/Services/Digest/SummaryLength.swift, Sources/App/Services/Digest/LongSessionNote.swift` · `qa: NOTE-27`
 - **NOT-095** When a note being edited goes off screen by a route that cannot ask (another patient, the app lock on an encrypted folder, a change of format from Settings or Open Note), its unsaved edits are held in memory per session and format and come back in the editor, still unsaved, when that note is shown again. Quitting loses them.
   `surface: ui` · `evidence: Sources/App/Views/UnsavedTranscriptGuard.swift, Sources/App/Services/SessionAI/SessionNoteModel.swift` · `qa: NOTE-31`
@@ -1016,7 +1026,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/Digest/DigestBuilder.swift` · `qa: DIGEST-02`
 - **DIG-007** A failed build shows "Couldn't build the digest: …" with a Retry button on the Transcript tab; Retry clears the failure and queues the session first.
   `surface: ui` · `evidence: Sources/App/Views/SessionDetailView.swift, Sources/App/Services/Digest/DigestScheduler.swift` · `qa: DIGEST-05`
-- **DIG-008** A stored summary counts as current only if its file version, instruction version, model and the transcript's fingerprint all match and it calls the client by their present first name (one saved before the name was kept is taken as it is); any change means it is rebuilt. Saved section summaries are not reused under a new first name either.
+- **DIG-008** A stored summary counts as current only if its file version, instruction version, model and the transcript's fingerprint all match and it calls the client by their present first name (one saved before the name was kept is taken as it is); any change means it is rebuilt. Instruction version 2 changed only how a transcript with nothing but "You" lines is read, so a version 1 summary of a transcript with call audio still counts. Saved section summaries are not reused under a new first name either.
   `surface: invariant` · `evidence: Sources/App/Services/Digest/SessionDigest.swift, Sources/App/Services/Digest/DigestBuilder.swift` · `qa: DIGEST-04`
 - **DIG-009** Editing a transcript makes its summary stale and the app prepares a new one; unchanged sections are reused from saved section summaries.
   `surface: background` · `evidence: Sources/App/Services/Digest/DigestBuilder.swift, Sources/App/Services/Digest/DigestScheduler.swift` · `qa: DIGEST-04`
@@ -1060,7 +1070,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: invariant` · `evidence: README.md, Sources/App/Services/Digest/DigestBuilder.swift` · `qa: DIGEST-01`
 - **DIG-028** Summary text is fenced as reference material (not instructions) whenever it is given to the AI.
   `surface: invariant` · `evidence: Sources/App/Services/UntrustedText.swift, Sources/App/Services/Prompts+Digest.swift` · `qa: NOTE-16`
-- **DIG-029** Patient-wide questions that read a history too long to send whole use stored summaries (recent sessions individually, older ones merged by month) when they exist; sessions without a summary yet contribute only their transcript openings.
+- **DIG-029** Patient-wide questions that read a history too long to send whole use stored summaries (recent sessions individually, older ones merged by month) when they exist; sessions without a summary yet contribute only their transcript openings. A summary too long for its room keeps its lines about risk before others, in the order they were written and with "…" where something was cut, and the what-was-read line counts it ("summaries of 9 sessions (5 merged by month, 3 cut short to fit)").
   `surface: background` · `evidence: Sources/App/Services/Digest/PatientZoom.swift, Sources/App/Services/Digest/LocalToolLoop.swift` · `qa: CHAT-12`
 - **DIG-031** The "N of M ready" count treats a current summary built by any model as ready, even if the model in use has since changed.
   `surface: ui` · `evidence: Sources/App/Services/Digest/DigestScheduler.swift, Sources/App/Services/Store.swift` · `qa: DIGEST-01`
@@ -1118,7 +1128,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Models/AnswerEffort.swift, Sources/App/Services/Digest/LocalToolLoop.swift` · `qa: CHAT-12`
 - **CHT-022** When material is too long to send whole, Fast reads at most about 7,500 characters for a session chat and 12,000 for a patient chat, while Normal and Focus may read as much as this Mac can hold.
   `surface: background` · `evidence: Sources/App/Models/AnswerEffort.swift` · `qa: CHAT-12`
-- **CHT-023** When a session is too long to read at once, the session chat answers from the session summary and matching passages, plus follow-up lookups at Normal and Focus.
+- **CHT-023** When a session is too long to read at once, the session chat answers from the session summary and passages in the session's order, plus follow-up lookups at Normal and Focus. The passages are the lines with a risk phrase and their neighbours, whatever is asked, in at most half the room, then the lines matching the question, or the start of the session when none do. The AI is told so, and to say when an answer isn't in the parts it was given.
   `surface: background` · `evidence: Sources/App/Services/Digest/LocalToolLoop.swift` · `qa: CHAT-12`
 - **CHT-024** When a follow-up lookup runs, it is read-only and limited to the current patient or session.
   `surface: invariant` · `evidence: Sources/App/Services/Digest/LocalToolLoop.swift:249-262` · `qa: CHAT-12`
@@ -1132,13 +1142,13 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift, Sources/App/Views/PatientChatView.swift` · `qa: CHAT-11`
 - **CHT-029** When the source-citations feature is not registered, the raw answer is shown without dates or a Sources line.
   `surface: ui` · `evidence: Sources/App/Services/SourceCitationsFeatureModule.swift` · `qa: CHAT-11`
-- **CHT-030** When a patient answer finishes, it shows what was read, for example "Read: notes and comments from 22 sessions · transcript passages from 6 of 22 sessions (search: 14 mentions)", followed by the effort level. Sessions it could not read in full are named by date, the newest three and then "and N more": those only search reached, those with no summary yet, those it could not read, and those whose summary didn't finish ("the summary of 1 session didn't finish, so something may be missing: Mar 5, 2026").
+- **CHT-030** When a patient answer finishes, it shows what was read, for example "Read: notes and comments from 22 sessions · transcript passages from 6 of 22 sessions (search: 14 mentions)", followed by the effort level. Sessions it could not read in full are named by date, the newest three and then "and N more": those only search reached, those with no summary yet, those it could not read, and those whose summary didn't finish ("the summary of 1 session didn't finish, so something may be missing: Mar 5, 2026"). When the question names dates, so that only those sessions are searched, the line says "transcripts only from Mar 1, 2026 to Mar 31, 2026, the dates in your question", and the status line and the AI are told the same dates.
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:170-192, Sources/App/Views/PatientChatView.swift` · `qa: CHAT-12`
 - **CHT-031** When some sessions' transcripts could not be read, the what-was-read label says "N sessions could not be read, so answers may be incomplete", then which sessions by date.
   `surface: ui` · `evidence: Sources/App/Services/Citations.swift:188` · `qa: CHAT-12`
 - **CHT-032** When a session chat answer finishes, no "Read:" line is shown under it; the effort bar says how much is read. An answer that used a summary of the session that never finished says "Part of this session's summary didn't finish, so something may be missing; check the transcript."
   `surface: ui` · `evidence: Sources/App/Services/Digest/LocalToolLoop.swift:1071, Sources/App/Views/SessionDetailView.swift` · `qa: CHAT-03`
-- **CHT-033** When a search finds no match for a word the user asked about, the AI is told to say "no match found in the recorded sessions" rather than that the topic was never discussed; when the search itself could not run, it is told that no count was made and not to call anything undiscussed.
+- **CHT-033** When a search finds no match for a word the user asked about, the AI is told to say "no match found in the recorded sessions" rather than that the topic was never discussed, or, when the question's dates left sessions out, that it was not found in the sessions from those dates; when the search itself could not run, it is told that no count was made and not to call anything undiscussed.
   `surface: ui` · `evidence: Sources/App/Services/Prompts+Search.swift:8-20` · `qa: CHAT-12`
 - **CHT-034** When a patient question is about one thing found by search and the transcripts total more than 18,000 characters, the chat sends the matching passages rather than whole transcripts, while a question that reads across sessions, or transcripts totalling 18,000 characters or less, are sent whole when they fit.
   `surface: background` · `evidence: Sources/App/Services/PatientContextRetriever.swift:50-55, Sources/App/Services/PatientContextRetriever.swift:105-120` · `qa: CHAT-12`
@@ -1267,6 +1277,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift` · `qa: CHAT-49`
 - **CHT-108** When an encrypted data folder locks, or another data folder is opened, while a question is waiting or being answered, the run ends and the question is saved without an answer; the part of the answer already written is not kept.
   `surface: invariant` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/AppModel.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: CHAT-49`
+- **CHT-109** When an answer finishes, VoiceOver says "Answer finished", and "Conversation compacted" when a compaction does, though not behind a lock cover or when nothing new came; it calls each question "Your question" and each answer "Answer".
+  `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift, Sources/App/Models/ChatWords.swift` · `qa: CHAT-01`
 
 ## AI engine & models (AIE)
 
@@ -1537,7 +1549,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/ScheduleNextSessionSheet.swift` · `qa: SESSION-06`
 - **SES-024** When the next session is scheduled, the calendar event is titled "Therapy session" with the note "Therapy session.", carries a start, an end and an optional repeat (Never, weekly, every 2 or 4 weeks, monthly), never includes the patient's name, and an .ics file is saved only when "Save an .ics file" is ticked.
   `surface: ui` · `evidence: Sources/App/Views/ScheduleNextSessionSheet.swift, Sources/App/Views/SessionDetailView.swift` · `qa: SESSION-06`
-- **SES-025** When the therapist exports a single session (offered when there is a transcript or summary), it is saved as PDF, Word or Markdown with the patient's name, the date, a Summary and a Transcript section, each omitted when empty, and an audit entry is written.
+- **SES-025** When the therapist exports a single session (offered when there is a transcript or summary), it is saved as PDF, Word or Markdown with the patient's name, the date and start time, a Summary and a Transcript section, each omitted when empty, and an audit entry is written. The transcript reads word for word: characters such as * and _ in it are never taken for formatting, nor a line such as "Mother:" for a heading.
   `surface: ui` · `evidence: Sources/App/Services/MarkdownExporter.swift, Sources/App/Services/Store.swift, Sources/App/Views/SessionDetailView.swift` · `qa: EXPORT-11`
 - **SES-026** When the Mac is asked a question across a patient's sessions, each session gets a short citation tag (S1, S2…) newest first, with same-day sessions sharing one tag.
   `surface: background` · `evidence: Sources/App/Services/Store.swift` · `qa: CHAT-12`
@@ -1862,6 +1874,8 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/PatientArchive.swift, Sources/App/Services/PsychotherapyExport.swift, Sources/App/Views/ExportStatusToast.swift` · `qa: EXPORT-14`
 - **EXP-051** When an all-records export has finished, it removes from the chosen folder what an interrupted one left there: only folders with the app's own "Aletheia records YYYY-MM-DD (incomplete) <id>" name, or the hidden ".partial-<id>" name earlier versions used.
   `surface: background` · `evidence: Sources/App/Services/AllRecordsExport.swift` · `qa: EXPORT-02`
+- **EXP-052** When the open session has unsaved edits to its transcript or progress note, exporting that session, the patient's records or all records is refused before anything is asked or written: "The open session has edits you haven't saved, so nothing was exported. Save or discard them, then export again." A comment being written doesn't stop an export, since comments are in none of these.
+  `surface: ui` · `evidence: Sources/App/Views/UnsavedTranscriptGuard.swift, Sources/App/Views/SessionDetailView.swift, Sources/App/Views/PatientDetailView.swift, Sources/App/Views/SettingsView.swift` · `qa: EXPORT-15`
 
 ## Network, privacy invariants & helper (NET)
 
@@ -1991,7 +2005,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
 
 - **OSI-001** When the app is unlocked and the user presses "Start recording" in the menu-bar item with a patient selected, a new session starts for that patient and the main window opens on that patient with the new session open.
   `surface: ui` · `evidence: Sources/App/Views/RecordingMenuBar.swift, Sources/App/Services/MenuBarContentPolicy.swift` · `qa: MENUBAR-03`
-- **OSI-002** When a recording is running, the menu-bar icon changes to a record symbol, to a pause symbol when paused, and is a waveform when idle.
+- **OSI-002** When a recording is running, the menu-bar icon changes to a record symbol, to a pause symbol when paused, and is a waveform when idle; VoiceOver calls it "Aletheia, recording", "Aletheia, recording paused" and "Aletheia".
   `surface: ui` · `evidence: Sources/App/AletheiaApp.swift` · `qa: MENUBAR-01`
 - **OSI-003** When a system notification is shown with the default setting, its text is generic and carries no patient name or session date.
   `surface: background` · `evidence: Sources/App/Services/Notifications/SessionNotifications.swift, Sources/App/Services/AppSettings.swift:461` · `qa: NOTIFY-02`
@@ -2334,6 +2348,16 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Shutdown/AppLifecycle.swift, Sources/App/Services/Llama/LlamaEngine.swift` · `qa: MENUBAR-16`
 - **UX-023** When the app receives SIGTERM, SIGINT or SIGHUP, it quits as for ⌘Q, closing any open sheet first, winding down running work and saving interrupted work for the next launch.
   `surface: background` · `evidence: Sources/App/Services/Shutdown/QuitSignals.swift` · `qa: MENUBAR-17`
+- **UX-024** When a warning strip appears above the page (a problem with the recording, a failed save, set-aside recordings, a security alert, a database that cannot be opened), VoiceOver speaks its words, and its close button is named "Dismiss". Behind a lock cover it is spoken once the cover lifts.
+  `surface: ui` · `evidence: Sources/App/Views/DatabaseUnavailableBanner.swift, Sources/App/Views/SpokenNotice.swift` · `qa: NOTIFY-09`
+- **UX-025** When the result of a press shows as a line on the same screen (a backup or restore, a license key, a recovery key saved, a passphrase change, an update check, an activity-log check, a set-aside recording, a data folder, a recording the menu bar panel couldn't start), VoiceOver speaks it.
+  `surface: ui` · `evidence: Sources/App/Views/SpokenNotice.swift, Sources/App/Views/RecordingMenuBar.swift, Sources/App/Views/LicenseViews.swift` · `qa: MENUBAR-08`
+- **UX-026** VoiceOver calls the transcript "Transcript" and a drafted note "Progress note"; a comment's text offers a "Show Passage" action that does what clicking its card does; and each button on the license strip is reached by itself.
+  `surface: ui` · `evidence: Sources/App/Views/TranscriptTextView.swift, Sources/App/Views/NoteReaderView.swift, Sources/App/Views/CommentsRailView.swift, Sources/App/Views/LicenseViews.swift` · `qa: COMMENT-04`
+- **UX-027** With Reduce Motion on, showing or hiding the sidebar, folding a side of the comments split, letting go of a divider and scrolling to a comment happen at once, without a slide.
+  `surface: ui` · `evidence: Sources/App/Views/LiveTimeline.swift, Sources/App/Views/LeadingPaneSplit.swift, Sources/App/Views/TranscriptSplitView.swift, Sources/App/Views/CommentsRailView.swift` · `qa: PATIENT-14`
+- **UX-028** VoiceOver can move the divider beside the patients sidebar, the session list and the Chats list: each up or down is a 20-pt step within its limits.
+  `surface: ui` · `evidence: Sources/App/Views/PaneDividerGrip.swift, Sources/App/Views/LeadingPaneSplit.swift` · `qa: PATIENT-13`
 
 ## Legal & consent (LEG)
 

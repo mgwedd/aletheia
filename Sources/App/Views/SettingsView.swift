@@ -326,7 +326,11 @@ struct SettingsView: View {
                                     .foregroundStyle(Theme.muted.color)
                             }
                             Button("Check for Updates") {
-                                Task { await updateService.checkForUpdates(force: true) }
+                                Task {
+                                    await updateService.checkForUpdates(force: true)
+                                    // Here, not as the line appears: it stays for the next time Settings opens.
+                                    if let status = updateService.manualCheckResult?.statusText { SpokenNotice.post(status) }
+                                }
                             }
                             .buttonStyle(.themed)
                         }
@@ -702,7 +706,7 @@ struct SettingsView: View {
     private var riskPhrasesCard: some View {
         SettingsCard {
             SettingsCardHeader(title: "Risk phrases") { EmptyView() }
-            SettingsCaption("For a session too long to send whole, lines with these phrases are always put into the note first, and the note says so if any don't fit. Matching ignores case and whole words only. The list stays on this Mac.")
+            SettingsCaption("For a session too long to send whole, lines with these phrases are always put into the note first, and the note says so if any don't fit. Questions about the session read them too. Matching ignores case and whole words only. The list stays on this Mac.")
             if settings.riskPhrases.isEmpty {
                 Text("No phrases. No lines will be prioritised for risk in long sessions.")
                     .font(Theme.Typography.body)
@@ -1026,6 +1030,10 @@ struct SettingsView: View {
     /// Asks for a folder, then checks it before writing anything.
     private func chooseExportAllFolder() {
         guard appModel.store != nil, !exports.isRunning else { return }
+        if let refusal = UnsavedTranscriptGuard.ofOpenSession?.unsavedEdits.exportRefusal {
+            errorMessage = refusal
+            return
+        }
         guard let folder = FileSaver.chooseFolder(
             prompt: "Export Here",
             message: "Choose where to put a folder with all your records. Pick an encrypted disk that doesn't sync to the cloud."

@@ -344,4 +344,18 @@ final class RecordSpec: AcceptanceCase {
         then(bench).warnsAlikeInMainWindowAndMenuBar(count: 1)
         then(bench).notifiedOnceEach([Copy.notifyCallAudioStopped])
     }
+
+    func test_RECORD_27() async throws {
+        let visit = try await given.aPatientWithASession(named: "Jane Doe")
+
+        await when.pressRecord(on: bench, visit)
+        when.pause(on: bench)
+        when.resume(on: bench)
+        when.pause(on: bench)
+        await when.stop(on: bench)
+
+        then(bench).voiceOverSaid(
+            ["Recording started", "Recording paused", "Recording resumed", "Recording paused", "Recording stopped"],
+            naming: "Jane")
+    }
 }

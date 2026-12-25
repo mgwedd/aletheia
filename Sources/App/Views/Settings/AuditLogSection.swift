@@ -70,24 +70,26 @@ struct AuditLogSection: View {
     /// Runs an export only after the user re-authenticates.
     let requireAuth: (SensitiveAction, @escaping @MainActor () -> Void) -> Void
 
-    /// Newest first. A snapshot, loaded on appear and after an export.
+    /// The page shown, newest first, and how many entries there are in all.
+    /// Loaded on appear and after an export.
     @State private var entries: [AuditEvent] = []
+    @State private var total = 0
     @State private var page = 0
     @State private var verificationMessage: String?
 
-    private var paging: AuditLogPaging { AuditLogPaging(total: entries.count, page: page) }
+    private var paging: AuditLogPaging { AuditLogPaging(total: total, page: page) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Security audit log").eyebrowStyle()
             SettingsCaption(AuditLogCopy.caption)
-            if entries.isEmpty {
+            if total == 0 {
                 SettingsCard {
                     SettingsCaption("No activity recorded yet. App unlocks are only logged when app lock is on.")
                 }
             } else {
                 SettingsRowsCard {
-                    ForEach(Array(entries[paging.range].enumerated()), id: \.offset) { item in
+                    ForEach(Array(entries.enumerated()), id: \.offset) { item in
                         if item.offset > 0 { SettingsHairline() }
                         row(item.element)
                     }
@@ -95,10 +97,10 @@ struct AuditLogSection: View {
                 HStack(spacing: 8) {
                     SettingsCaption(paging.summary)
                     Spacer()
-                    Button("Newer") { page = paging.currentPage - 1 }
+                    Button("Newer") { show(page: paging.currentPage - 1) }
                         .buttonStyle(.themed)
                         .disabled(!paging.hasNewer)
-                    Button("Older") { page = paging.currentPage + 1 }
+                    Button("Older") { show(page: paging.currentPage + 1) }
                         .buttonStyle(.themed)
                         .disabled(!paging.hasOlder)
                 }
@@ -106,16 +108,16 @@ struct AuditLogSection: View {
             HStack(spacing: 8) {
                 Button("Verify integrity & export audit report") { requireAuth(.exportActivityLog) { verifyIntegrityAndExportReport() } }
                     .buttonStyle(.themed)
-                    .disabled(entries.isEmpty)
+                    .disabled(total == 0)
                 Button("Refresh", action: load)
                     .buttonStyle(.themed)
                 Button("Export…") { requireAuth(.exportActivityLog) { exportLog() } }
                     .buttonStyle(.themed)
-                    .disabled(entries.isEmpty)
+                    .disabled(total == 0)
                 Spacer()
             }
             if let verificationMessage {
-                SettingsCaption(verificationMessage)
+                SettingsCaption(verificationMessage).spoken(verificationMessage)
             }
         }
         .onAppear(perform: load)
@@ -151,10 +153,16 @@ struct AuditLogSection: View {
 
     // MARK: - Loading and export
 
-    /// `entries()` returns oldest first; reverse for a newest-first list.
+    /// Counts the entries again and shows the current page of them.
     private func load() {
-        entries = Array((appModel.audit?.entries() ?? []).reversed())
-        page = min(page, paging.pageCount - 1)
+        show(page: page)
+    }
+
+    private func show(page wanted: Int) {
+        let current = AuditLogPaging(total: appModel.audit?.entryCount() ?? 0, page: wanted)
+        total = current.total
+        page = current.currentPage
+        entries = appModel.audit?.newestEntries(offset: current.range.lowerBound, limit: current.range.count) ?? []
     }
 
     private static func timestamp(_ entry: AuditEvent) -> String {
@@ -183,13 +191,13 @@ struct AuditLogSection: View {
     private func verifyIntegrityAndExportReport() {
         guard let verification = appModel.verifyAuditLog() else { return }
         verificationMessage = verification.message
-        let name = FileSaver.fileName("Aletheia Audit Report", Self.fileStamp())
+        let name = FileSaver.fileName("Aletheia Audit Report", ExportDate.day(Date()))
         let outcome = FileSaver.saveText(verification.report, suggestedName: "\(name).txt")
         finishExport(outcome)
     }
 
     private func exportLog() {
-        let name = FileSaver.fileName("Aletheia Audit Log", Self.fileStamp())
+        let name = FileSaver.fileName("Aletheia Audit Log", ExportDate.day(Date()))
         finishExport(FileSaver.saveText(exportText(), suggestedName: "\(name).txt"))
     }
 
@@ -210,10 +218,4 @@ struct AuditLogSection: View {
         f.timeStyle = .short
         return f
     }()
-
-    private static func fileStamp() -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: Date())
-    }
 }

@@ -113,9 +113,9 @@ enum AnswerEffort: String, CaseIterable, Identifiable, Codable, Hashable {
         case (.note, .focus):
             return "Slowest. Like Normal, with \(lookups) to read parts in full at any length, then one more pass checks a long session's draft against the passages. A session that fits is read whole and not checked."
         case (.sessionChat, .fast):
-            return "Quickest: one pass. A session that fits is read whole; a longer one from its summary and the passages search finds, \(cap)."
+            return "Quickest: one pass. A session that fits is read whole; a longer one from its summary, its risk lines and the passages search finds, \(cap)."
         case (.sessionChat, .normal):
-            return "A session that fits is read whole. A longer one: its summary and the passages search finds, then \(lookups) to read parts closely."
+            return "A session that fits is read whole. A longer one: its summary, its risk lines and the passages search finds, then \(lookups) to read parts closely."
         case (.sessionChat, .focus):
             return "Slowest. A session that fits is read whole. A longer one: like Normal, with \(lookups) and room kept for each."
         case (.patientChat, .fast):

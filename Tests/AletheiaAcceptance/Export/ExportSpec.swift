@@ -152,7 +152,7 @@ final class ExportSpec: AcceptanceCase {
             then(file).opensWith(["Jane Doe", "Summary", "Steady week overall.", "Transcript", "how was the week?"])
         }
         let markdown = try await when.exportWholeSession(session, as: .markdown)
-        then(markdown).opensWith([session.longDate])
+        then(markdown).opensWith([session.longDate, session.startTime])
     }
 
     func test_EXPORT_12() async throws {
@@ -189,5 +189,17 @@ final class ExportSpec: AcceptanceCase {
         let patientFolder = when.openPatientFolder("Jane Doe", in: when.openExportFolder(run))
         then(patientFolder).readMeNames(unreadable: "DAP note")
         then(try when.openSessionFolder(in: patientFolder)).holds([Copy.exportTranscript, "Note - SOAP.txt"])
+    }
+
+    func test_EXPORT_15() async throws {
+        let jane = try await given.patient(named: "Jane Doe")
+        let session = try given.exportSession(for: jane, transcript: "Therapist: hello")
+        let edited = given.unsavedTranscriptEdit("Therapist: hello again", in: session)
+
+        then(when.askToExportWhileEditing(edited)).saysToSaveTheEditsFirst()
+
+        try when.saveTranscriptEdit(edited)
+        then(when.askToExportWhileEditing(edited)).goesAhead()
+        then(try await when.exportWholeSession(session, as: .markdown)).opensWith(["hello again"])
     }
 }

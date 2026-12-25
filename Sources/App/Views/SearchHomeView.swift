@@ -11,6 +11,7 @@ struct SearchHomeView: View {
     let onOpen: (SearchHit) -> Void
     /// Owned by the root, so ⌘F lands here while this screen is showing.
     var isFocused: FocusState<Bool>.Binding
+    @Environment(\.isPatientContentCovered) private var isCovered
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,10 +32,18 @@ struct SearchHomeView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.window.color)
-        .onAppear {
-            // Unless the cursor is already in another text field.
-            if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor { return }
-            DispatchQueue.main.async { isFocused.wrappedValue = true }
+        .onAppear { if !isCovered { takeFocus() } }
+        // Behind a lock cover the cursor stays on the cover's own field, and comes
+        // here once it lifts.
+        .onChange(of: isCovered) { _, covered in
+            // Once the cover's field has gone, or it would still count as another one.
+            if !covered { DispatchQueue.main.async { takeFocus() } }
         }
+    }
+
+    private func takeFocus() {
+        // Unless the cursor is already in another text field.
+        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor { return }
+        DispatchQueue.main.async { isFocused.wrappedValue = true }
     }
 }

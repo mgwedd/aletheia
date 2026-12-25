@@ -141,6 +141,61 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(fake.cancelCount, 0)
     }
 
+    /// VoiceOver and the keyboard can't hold the button.
+    func testOnePressStartsAndTheNextStopsForThoseWhoCannotHoldIt() async {
+        let fake = FakeVoiceInput()
+        let (dictation, box) = makeDictation(fake)
+        XCTAssertEqual(VoiceMicControl.accessibilityName(isRecording: dictation.isRecording), "Dictate")
+
+        await dictation.toggle(currentDraft: box.text) { box.text = $0 }
+        XCTAssertTrue(dictation.isRecording)
+        XCTAssertEqual(VoiceMicControl.accessibilityName(isRecording: dictation.isRecording), "Stop dictating")
+        fake.hear("how has she slept")
+
+        await dictation.toggle(currentDraft: box.text) { box.text = $0 }
+        XCTAssertFalse(dictation.isRecording)
+        XCTAssertEqual(fake.stopCount, 1)
+        XCTAssertEqual(box.text, "how has she slept")
+        fake.finish()
+
+        // The recognizer can end a take by itself; the next press still starts one.
+        await dictation.toggle(currentDraft: box.text) { box.text = $0 }
+        fake.finish()
+        XCTAssertFalse(dictation.isRecording)
+        await dictation.toggle(currentDraft: box.text) { box.text = $0 }
+        XCTAssertTrue(dictation.isRecording)
+        XCTAssertEqual(fake.startCount, 3)
+    }
+
+    /// With one press to start, both hands are free while the microphone is on.
+    func testTypingWhileDictatingStopsItAndKeepsWhatWasTyped() async {
+        let fake = FakeVoiceInput()
+        let (dictation, box) = makeDictation(fake)
+        await dictation.toggle(currentDraft: box.text) { box.text = $0 }
+        dictation.draftChanged(to: box.text)
+        fake.hear("how has she")
+        dictation.draftChanged(to: box.text)
+        XCTAssertTrue(dictation.isRecording, "its own words don't stop it")
+
+        box.text = "how has she been"
+        dictation.draftChanged(to: box.text)
+        XCTAssertFalse(dictation.isRecording)
+        XCTAssertEqual(fake.cancelCount, 1)
+        fake.hear("how has she slept")
+        XCTAssertEqual(box.text, "how has she been")
+    }
+
+    /// Nobody holds the button then, so it can't be left on behind the lock or
+    /// while another app is in use.
+    func testTheMicrophoneGoesOffWhenTheAppLocksOrIsLeft() throws {
+        let mic = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/App/Views/VoiceMicControl.swift"), encoding: .utf8)
+        XCTAssertTrue(mic.contains(".onChange(of: isCovered) { _, covered in if covered { dictation.release() } }"))
+        XCTAssertTrue(mic.contains("NSApplication.didResignActiveNotification"))
+        XCTAssertTrue(mic.contains(".onChange(of: draft) { _, text in dictation.draftChanged(to: text) }"))
+    }
+
     func testEscapeCancelsAndRestoresTheDraft() async {
         let fake = FakeVoiceInput()
         let (dictation, box) = makeDictation(fake)

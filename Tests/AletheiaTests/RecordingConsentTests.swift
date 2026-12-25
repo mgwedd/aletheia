@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import XCTest
 @testable import Aletheia
@@ -110,6 +111,24 @@ final class RecordingConsentTests: XCTestCase {
         XCTAssertEqual(model.consentPolicy(for: adam), .firstSession)
         model.setConsentPolicy(nil, forPatients: [jane.id, adam.id])
         XCTAssertNil(model.patients.first { $0.id == jane.id }?.recordingConsentPolicy)
+    }
+
+    /// Reading the list again after each patient made the change take longer
+    /// with the square of the number of patients.
+    func testSetConsentPolicyForManyPatientsReadsTheListOnce() throws {
+        let model = makeModel()
+        let ids = try (1...6).map { try XCTUnwrap(model.addPatient(name: "Patient \($0)")).id }
+        var listings = 0
+        let watcher = model.$patients.dropFirst().sink { _ in listings += 1 }
+        defer { watcher.cancel() }
+
+        model.setConsentPolicy(.everySession, forPatients: Set(ids))
+
+        XCTAssertEqual(listings, 1)
+        let stored = try XCTUnwrap(model.store).listPatients()
+        XCTAssertEqual(stored.filter { $0.recordingConsentPolicy == .everySession }.count, 6)
+        model.setConsentPolicy(nil, forPatients: [])
+        XCTAssertEqual(listings, 1, "nobody chosen, nothing read")
     }
 
     func testPatientPolicyRoundTripsAndOldFilesLoad() throws {

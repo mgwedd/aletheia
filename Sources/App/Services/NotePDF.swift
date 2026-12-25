@@ -13,8 +13,11 @@ enum NotePDF {
     // MARK: - Styled text
 
     /// The note as styled text: `title` and `subtitle` as a header (each left
-    /// out when empty), then the Markdown blocks.
-    static func attributedText(markdown: String, title: String, subtitle: String) -> NSAttributedString {
+    /// out when empty), then the Markdown blocks. `asWritten` leaves out the tidying
+    /// a generated note gets, for text the therapist typed.
+    static func attributedText(
+        markdown: String, title: String, subtitle: String, asWritten: Bool = false
+    ) -> NSAttributedString {
         let out = NSMutableAttributedString()
         if !title.isEmpty {
             out.append(line(title, font: serif(18, bold: true), color: .black, after: 2))
@@ -23,7 +26,7 @@ enum NotePDF {
             out.append(line(subtitle, font: serif(10), color: .darkGray, after: 14))
         }
 
-        let blocks = MarkdownParser.parse(MarkdownTextStyle.note.prepared(markdown))
+        let blocks = MarkdownParser.parse(asWritten ? markdown : MarkdownTextStyle.note.prepared(markdown))
         for block in blocks {
             switch block {
             case let .heading(level, text):
@@ -133,8 +136,8 @@ enum NotePDF {
     /// The text is laid out across one text container per page and each page is
     /// drawn into a PDF context in memory: no print panel, no temporary file.
     @MainActor
-    static func render(markdown: String, title: String, subtitle: String) -> Data? {
-        let content = attributedText(markdown: markdown, title: title, subtitle: subtitle)
+    static func render(markdown: String, title: String, subtitle: String, asWritten: Bool = false) -> Data? {
+        let content = attributedText(markdown: markdown, title: title, subtitle: subtitle, asWritten: asWritten)
         let storage = NSTextStorage(attributedString: content)
         let layout = NSLayoutManager()
         storage.addLayoutManager(layout)

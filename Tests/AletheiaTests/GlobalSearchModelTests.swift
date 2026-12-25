@@ -353,6 +353,24 @@ final class GlobalSearchModelTests: XCTestCase {
         XCTAssertTrue(try source("Sources/App/Views/RootView.swift").contains("GlobalSearchHotkey(isFocused: isFocused)"))
     }
 
+    /// What is typed after ⌘F must not go into a search field behind a lock cover.
+    @MainActor
+    func testCommandFReachesNothingBehindALockCover() {
+        func key(_ modifiers: NSEvent.ModifierFlags) -> NSEvent {
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+                context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3)!
+        }
+        let transcript = NSTextView()
+        transcript.usesFindBar = true
+        let shortcuts: [NSEvent.ModifierFlags] = [.command, [.command, .option]]
+        for modifiers in shortcuts {
+            guard case .passThrough = GlobalSearchShortcut.route(key(modifiers), firstResponder: transcript, isCovered: true) else {
+                return XCTFail("the shortcut reached behind the cover")
+            }
+        }
+    }
+
     @MainActor
     func testCommandFFindsInATranscriptOrNoteAndFocusesSearchElsewhere() {
         let transcript = NSTextView()
