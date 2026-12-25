@@ -86,6 +86,8 @@ final class VoiceDictation: ObservableObject {
 
     private var isHeld = false
     private var baseDraft = ""
+    /// The draft as this take last left it, to tell its own words from typed ones.
+    private var writtenDraft = ""
     /// Bumped when a take ends, so a late callback from it is ignored.
     private var generation = 0
     private var setDraft: ((String) -> Void)?
@@ -145,6 +147,13 @@ final class VoiceDictation: ObservableObject {
         write(restore)
     }
 
+    /// The draft now reads `text`. If that wasn't dictated, the user typed while the
+    /// microphone was on: stop, or the next word heard would write over it.
+    func draftChanged(to text: String) {
+        guard setDraft != nil, text != writtenDraft else { return }
+        detach()
+    }
+
     /// The draft was sent or replaced: stop writing into it.
     func detach() {
         isHeld = false
@@ -157,12 +166,14 @@ final class VoiceDictation: ObservableObject {
         generation += 1
         let take = generation
         baseDraft = currentDraft
+        writtenDraft = currentDraft
         self.setDraft = setDraft
         do {
             try input.start(
                 onPartial: { [weak self] text in
                     guard let self, self.generation == take, let write = self.setDraft else { return }
-                    write(VoiceDraft.merged(base: self.baseDraft, partial: text))
+                    self.writtenDraft = VoiceDraft.merged(base: self.baseDraft, partial: text)
+                    write(self.writtenDraft)
                 },
                 onFinish: { [weak self] in
                     guard let self, self.generation == take else { return }

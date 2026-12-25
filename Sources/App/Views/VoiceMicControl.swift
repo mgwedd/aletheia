@@ -23,6 +23,7 @@ struct VoiceMicControl: View {
     var onAvailableChange: (Bool) -> Void = { _ in }
 
     @StateObject private var dictation: VoiceDictation
+    @Environment(\.isPatientContentCovered) private var isCovered
     @State private var isPressed = false
     @State private var escMonitor: Any?
 
@@ -73,6 +74,13 @@ struct VoiceMicControl: View {
         .onChange(of: resetToken) { _, _ in dictation.detach() }
         .onChange(of: isSending) { _, sending in if sending { dictation.detach() } }
         .onChange(of: isSessionRecording) { _, recording in if recording { dictation.detach() } }
+        .onChange(of: draft) { _, text in dictation.draftChanged(to: text) }
+        // Started with one press, nobody holds the button: the microphone goes off
+        // when the app locks or the user turns to another app. The words so far stay.
+        .onChange(of: isCovered) { _, covered in if covered { dictation.release() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            dictation.release()
+        }
         .onDisappear {
             dictation.detach()
             removeEscMonitor()
