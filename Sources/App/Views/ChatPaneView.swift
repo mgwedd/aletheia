@@ -99,6 +99,10 @@ struct ChatPaneView: View {
     @State private var voiceResetToken = 0
     /// Whether this Mac can dictate, reported by the mic itself.
     @State private var micAvailable = false
+    /// The messages there were when the model started, so that an answer from
+    /// before isn't said to be finished when nothing new came.
+    @State private var earlierMessages: Set<UUID> = []
+    @Environment(\.isPatientContentCovered) private var isCovered
 
     /// Small print under the question box; also read by the acceptance harness.
     static let accuracyNotice = "AI generated responses can be inaccurate. Double-check responses."
@@ -138,18 +142,21 @@ struct ChatPaneView: View {
         }
         .onChange(of: returnedQuestion?.wrappedValue) { _, _ in takeReturnedQuestion() }
         .onChange(of: isSending) { _, sending in
-            if !sending { sayDone() }
+            if sending { earlierMessages = Set(messages.map(\.id)) } else { sayDone(after: earlierMessages) }
         }
     }
 
-    private func sayDone() {
-        if let words = ChatWords.spokenWhenDone(endingWith: messages.last?.role) { SpokenNotice.post(words) }
+    private func sayDone(after earlier: Set<UUID>) {
+        guard !isCovered, let last = messages.last, !earlier.contains(last.id),
+              let words = ChatWords.spokenWhenDone(endingWith: last.role) else { return }
+        SpokenNotice.post(words)
     }
 
     private func ask(_ question: String) {
+        let earlier = Set(messages.map(\.id))
         onSend(question)
         // Read straight from My Notes, the answer is there already.
-        if messages.last?.fromMyNotes == true { sayDone() }
+        if messages.last?.fromMyNotes == true { sayDone(after: earlier) }
     }
 
     private func takeReturnedQuestion() {

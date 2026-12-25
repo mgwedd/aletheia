@@ -306,7 +306,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/VoiceMicControl.swift:115` · `qa: CHAT-07`
 - **VOI-017** When speech recognition ends with an error, dictation stops quietly and the text recognized so far stays in the draft.
   `surface: ui` · `evidence: Sources/App/Services/VoiceInput.swift:262` · `qa: CHAT-07`
-- **VOI-018** When VoiceOver presses the dictation button, or Space does while it has keyboard focus, dictation starts, and the next press stops it; VoiceOver calls the button "Dictate" and then "Stop dictating".
+- **VOI-018** When VoiceOver presses the dictation button, or Space does while it has keyboard focus, dictation starts, and the next press stops it; VoiceOver calls the button "Dictate" and then "Stop dictating". Locking the app, turning to another app or typing in the box also stops it, and the words so far stay.
   `surface: ui` · `evidence: Sources/App/Views/VoiceMicControl.swift, Sources/App/Services/VoiceInput.swift` · `qa: CHAT-07`
 
 ## Transcription (TRN)
@@ -1271,7 +1271,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/SessionAI/SessionChatModel.swift, Sources/App/Services/SessionAI/PatientChatModel.swift` · `qa: CHAT-49`
 - **CHT-108** When an encrypted data folder locks, or another data folder is opened, while a question is waiting or being answered, the run ends and the question is saved without an answer; the part of the answer already written is not kept.
   `surface: invariant` · `evidence: Sources/App/Services/SessionAI/RunningChats.swift, Sources/App/Services/AppModel.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: CHAT-49`
-- **CHT-109** When an answer finishes, VoiceOver says "Answer finished", and "Conversation compacted" when a compaction does; it calls each question "Your question" and each answer "Answer".
+- **CHT-109** When an answer finishes, VoiceOver says "Answer finished", and "Conversation compacted" when a compaction does, though not behind a lock cover or when nothing new came; it calls each question "Your question" and each answer "Answer".
   `surface: ui` · `evidence: Sources/App/Views/ChatPaneView.swift, Sources/App/Models/ChatWords.swift` · `qa: CHAT-01`
 
 ## AI engine & models (AIE)
@@ -2342,7 +2342,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/Shutdown/AppLifecycle.swift, Sources/App/Services/Llama/LlamaEngine.swift` · `qa: MENUBAR-16`
 - **UX-023** When the app receives SIGTERM, SIGINT or SIGHUP, it quits as for ⌘Q, closing any open sheet first, winding down running work and saving interrupted work for the next launch.
   `surface: background` · `evidence: Sources/App/Services/Shutdown/QuitSignals.swift` · `qa: MENUBAR-17`
-- **UX-024** When a warning strip appears above the page (a problem with the recording, a failed save, set-aside recordings, a security alert, a database that cannot be opened), VoiceOver speaks its words, and its close button is named "Dismiss".
+- **UX-024** When a warning strip appears above the page (a problem with the recording, a failed save, set-aside recordings, a security alert, a database that cannot be opened), VoiceOver speaks its words, and its close button is named "Dismiss". Behind a lock cover it is spoken once the cover lifts.
   `surface: ui` · `evidence: Sources/App/Views/DatabaseUnavailableBanner.swift, Sources/App/Views/SpokenNotice.swift` · `qa: NOTIFY-09`
 - **UX-025** When the result of a press shows as a line on the same screen (a backup or restore, a license key, a recovery key saved, a passphrase change, an update check, an activity-log check, a set-aside recording, a data folder, a recording the menu bar panel couldn't start), VoiceOver speaks it.
   `surface: ui` · `evidence: Sources/App/Views/SpokenNotice.swift, Sources/App/Views/RecordingMenuBar.swift, Sources/App/Views/LicenseViews.swift` · `qa: MENUBAR-08`

@@ -324,10 +324,13 @@ struct SettingsView: View {
                                 Text(status)
                                     .font(Theme.Typography.caption)
                                     .foregroundStyle(Theme.muted.color)
-                                    .spoken(status)
                             }
                             Button("Check for Updates") {
-                                Task { await updateService.checkForUpdates(force: true) }
+                                Task {
+                                    await updateService.checkForUpdates(force: true)
+                                    // Here, not as the line appears: it stays for the next time Settings opens.
+                                    if let status = updateService.manualCheckResult?.statusText { SpokenNotice.post(status) }
+                                }
                             }
                             .buttonStyle(.themed)
                         }

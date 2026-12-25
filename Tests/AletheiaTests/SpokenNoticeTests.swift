@@ -57,6 +57,45 @@ final class SpokenNoticeTests: XCTestCase {
         XCTAssertEqual(heard, ["First", "Second"])
     }
 
+    private final class Cover: ObservableObject { @Published var isUp = true }
+
+    private struct CoveredHost: View {
+        @ObservedObject var cover: Cover
+        @ObservedObject var line: Line
+        var body: some View {
+            Text("Line").spoken(line.text).environment(\.isPatientContentCovered, cover.isUp)
+        }
+    }
+
+    func testALineBehindALockCoverIsSpokenOnceItLifts() {
+        let cover = Cover()
+        let line = Line()
+        line.text = "First"
+        show(CoveredHost(cover: cover, line: line))
+        XCTAssertEqual(heard, [], "nothing is said from behind the lock")
+        cover.isUp = false
+        settle()
+        XCTAssertEqual(heard, ["First"])
+        cover.isUp = true
+        settle()
+        cover.isUp = false
+        settle()
+        XCTAssertEqual(heard, ["First"], "said once, not after every unlock")
+    }
+
+    func testLinesPostedTogetherAreSpokenAsOne() {
+        XCTAssertEqual(SpokenNotice.together(["Recording started"]), "Recording started")
+        XCTAssertEqual(SpokenNotice.together(["Recording started", "Storage is low."]), "Recording started. Storage is low.")
+        XCTAssertEqual(SpokenNotice.together([]), "")
+    }
+
+    /// The last check's answer stays on the screen; opening Settings doesn't say it again.
+    func testAnUpdateCheckIsSpokenByThePressAndNotByTheLine() throws {
+        let settings = try source("Sources/App/Views/SettingsView.swift")
+        XCTAssertTrue(settings.contains("if let status = updateService.manualCheckResult?.statusText { SpokenNotice.post(status) }"))
+        XCTAssertFalse(settings.contains(".spoken(status)"))
+    }
+
     func testAProblemWithTheRecordingIsSpokenAsItsStripAppears() {
         show(SecurityAlertStrip(message: SecurityAlert.recordingNotSaving.message, onDismiss: {}))
         XCTAssertEqual(heard, [SecurityAlert.recordingNotSaving.message])
@@ -101,6 +140,20 @@ final class SpokenNoticeTests: XCTestCase {
         chat.isSending = false
         settle()
         XCTAssertEqual(heard, ["Answer finished"])
+    }
+
+    /// A question taken back while it waited leaves the answer before it last.
+    func testAnAnswerFromBeforeIsNotSaidToBeFinished() {
+        let chat = Conversation()
+        chat.messages = [ChatMessage(role: .user, text: "Earlier"), ChatMessage(role: .assistant, text: "Reply")]
+        show(AskHost(chat: chat))
+        chat.messages.append(ChatMessage(role: .user, text: "And now?"))
+        chat.isSending = true
+        settle()
+        chat.messages.removeLast()
+        chat.isSending = false
+        settle()
+        XCTAssertEqual(heard, [])
     }
 
     func testNothingIsSaidWhenNoAnswerCame() {
