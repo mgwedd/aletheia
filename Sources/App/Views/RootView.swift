@@ -7,7 +7,7 @@ enum SidebarToggle {
     static func title(shown: Bool) -> String { shown ? "Hide Sidebar" : "Show Sidebar" }
 
     @MainActor static func toggle(_ settings: AppSettings) {
-        withAnimation(.easeInOut(duration: 0.2)) { settings.sidebarShown.toggle() }
+        withAnimation(QuietUI.motion(.easeInOut(duration: 0.2))) { settings.sidebarShown.toggle() }
     }
 }
 

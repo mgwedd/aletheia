@@ -640,11 +640,27 @@ final class SQLitePersistenceCore: PersistenceCore {
     }
 
     /// The rows that can be read, oldest first.
-    func allAuditEvents() -> [AuditRow] { readAuditRows().rows }
+    func allAuditEvents() -> [AuditRow] {
+        readAuditRows("ORDER BY seq ASC;").rows
+    }
 
-    /// Every row, oldest first, or an error when SQLite stopped before the end.
-    func readEveryAuditEvent() throws -> [AuditRow] {
-        let read = readAuditRows()
+    /// A page of the rows that can be read, newest first, without reading the rest.
+    func newestAuditEvents(offset: Int, limit: Int) -> [AuditRow] {
+        readAuditRows("ORDER BY seq DESC LIMIT ? OFFSET ?;", Int64(limit), Int64(offset)).rows
+    }
+
+    /// How many rows there are; 0 when that can't be read.
+    func auditEventCount() -> Int {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM audit_events;", -1, &stmt, nil) == SQLITE_OK else { return 0 }
+        defer { sqlite3_finalize(stmt) }
+        return sqlite3_step(stmt) == SQLITE_ROW ? Int(sqlite3_column_int64(stmt, 0)) : 0
+    }
+
+    /// The first `limit` rows numbered from `start` through `end`, oldest first, or
+    /// an error when SQLite stopped early. Reads a long log in pieces.
+    func readAuditEvents(from start: Int64, through end: Int64, limit: Int) throws -> [AuditRow] {
+        let read = readAuditRows("WHERE seq >= ? AND seq <= ? ORDER BY seq ASC LIMIT ?;", start, end, Int64(limit))
         if let failure = read.failure { throw failure }
         return read.rows
     }
@@ -663,14 +679,15 @@ final class SQLitePersistenceCore: PersistenceCore {
         }
     }
 
-    private func readAuditRows() -> (rows: [AuditRow], failure: DatabaseOpenFailure?) {
+    private func readAuditRows(_ clauses: String, _ values: Int64...) -> (rows: [AuditRow], failure: DatabaseOpenFailure?) {
         let sql = """
         SELECT seq, at, actor, action, subject_id, detail, app_version, prev_mac, mac
-        FROM audit_events ORDER BY seq ASC;
+        FROM audit_events \(clauses)
         """
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return ([], currentFailure(fallback: .unknown)) }
         defer { sqlite3_finalize(stmt) }
+        for (offset, value) in values.enumerated() { sqlite3_bind_int64(stmt, Int32(offset + 1), value) }
         var rows: [AuditRow] = []
         var code = sqlite3_step(stmt)
         while code == SQLITE_ROW {

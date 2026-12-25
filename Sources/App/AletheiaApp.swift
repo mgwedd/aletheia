@@ -178,6 +178,10 @@ struct AletheiaApp: App {
             integrations?.digestScheduler.recordingStopped()
             transcription?.startAfterRecording($0)
         }
+        // VoiceOver says how the recording and transcription get on: the menu bar
+        // can run them with no window open, so it isn't left to a screen.
+        recorder.onMoment = { SpokenNotice.post($0.spoken) }
+        transcription.onEnded = { if let words = $0.spoken { SpokenNotice.post(words) } }
         recorder.onNotice = { [weak appModel] in appModel?.noteRecordingProblem($0) }
         recorder.callAudioAbsence = CallAudioAbsence(defaults: UserDefaults.standard)
         recorder.onNoticeCleared = { [weak appModel] in appModel?.dismissSecurityAlert($0) }
@@ -252,10 +256,12 @@ struct AletheiaApp: App {
         self.windowShield = windowShield
         appLock.onUnlockFailed = { [weak appModel] reason in
             appModel?.noteUnlockFailure(reason)
+            SpokenNotice.post(reason)
         }
         appLock.onLocked = { [weak appModel] in
             appModel?.access.reset()
             appModel?.recordAudit(.appLocked)
+            SpokenNotice.post(MenuBarPanel.Strings.locked)
         }
         _appLock = StateObject(wrappedValue: appLock)
 
@@ -453,7 +459,7 @@ struct AletheiaApp: App {
                 .modifier(LockCover(appLock: appLock, encryption: encryption, settings: settings, appModel: appModel))
         }
 
-        MenuBarExtra("Aletheia Recording", systemImage: menuBarSymbol) {
+        MenuBarExtra(MenuBarPanel.iconName(isRecording: recorder.isRecording, isPaused: recorder.isPaused), systemImage: menuBarSymbol) {
             RecordingMenuBar()
                 .noWritingTools()
                 .environmentObject(recorder)
@@ -503,16 +509,19 @@ private struct LockCover: ViewModifier {
             hasDataFolder: settings.dataRootURL != nil,
             encryption: encryption.state
         )
-        let interactive = LockCoverPolicy.contentInteractionEnabled(isLocked: appLock.isLocked)
-            && !covers.contains(.converting)
+        let unlocked = LockCoverPolicy.contentInteractionEnabled(isLocked: appLock.isLocked)
+        let interactive = unlocked && !covers.contains(.converting)
         return content
             .environment(\.lockGeneration, appLock.lockGeneration)
             .environment(\.isPatientContentCovered, !covers.isEmpty)
             // While locked the cover is only a picture: take away hit testing,
             // keyboard focus and Accessibility from what is underneath it.
             .allowsHitTesting(interactive)
-            .accessibilityHidden(!interactive)
             .disabled(!interactive)
+            // Under any cover, so VoiceOver finds the passphrase prompt and not the
+            // page behind it. Not `disabled` too: setup, a sheet of this window, may
+            // still be open over that prompt.
+            .accessibilityHidden(!covers.isEmpty)
             .onChange(of: appLock.isLocked) { _, locked in
                 guard LockCoverPolicy.resignsFirstResponder(onLockChangingTo: locked) else { return }
                 for window in NSApp.windows { window.makeFirstResponder(nil) }
@@ -521,25 +530,30 @@ private struct LockCover: ViewModifier {
             // before its notes can be read or written. Added first so Tier-1
             // (added last) draws above it when both covers apply.
             .overlay {
-                if covers.contains(.passphrase) {
-                    FolderUnlockView()
-                        .environmentObject(encryption)
-                        .environmentObject(settings)
-                        .environmentObject(appModel)
-                        .transition(.opacity)
+                Group {
+                    if covers.contains(.passphrase) {
+                        FolderUnlockView()
+                            .environmentObject(encryption)
+                            .environmentObject(settings)
+                            .environmentObject(appModel)
+                            .transition(.opacity)
+                    }
+                    if covers.contains(.keystoreMissing) {
+                        EncryptionKeystoreMissingView()
+                            .environmentObject(encryption)
+                            .environmentObject(settings)
+                            .environmentObject(appModel)
+                            .transition(.opacity)
+                    }
+                    if covers.contains(.converting) {
+                        EncryptionConversionView()
+                            .environmentObject(encryption)
+                            .transition(.opacity)
+                    }
                 }
-                if covers.contains(.keystoreMissing) {
-                    EncryptionKeystoreMissingView()
-                        .environmentObject(encryption)
-                        .environmentObject(settings)
-                        .environmentObject(appModel)
-                        .transition(.opacity)
-                }
-                if covers.contains(.converting) {
-                    EncryptionConversionView()
-                        .environmentObject(encryption)
-                        .transition(.opacity)
-                }
+                // Behind the app lock too, when both apply.
+                .disabled(!unlocked)
+                .accessibilityHidden(!unlocked)
             }
             // Tier-1 protection: applied last so LockView always sits on top of
             // everything, including the passphrase sheet.

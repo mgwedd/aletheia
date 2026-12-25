@@ -372,12 +372,14 @@ struct PatientAskSteps: Equatable {
 
     /// What search found, said before the model reads it: "1 mention, in the
     /// Oct 13 session", "5 mentions, across 3 sessions", "No mention of
-    /// “dream” in any session". Nil when the question had nothing to search for.
+    /// “dream” in any session" (or "in the sessions from Mar 1, 2026 to Mar 31,
+    /// 2026" when the question named dates). Nil when the question had nothing to search for.
     static func finding(_ coverage: TranscriptCoverage) -> String? {
         guard coverage.searched, !coverage.searchTerms.isEmpty else { return nil }
         let total = coverage.mentions + coverage.similarMentions
         guard total > 0 else {
-            return "No mention of \(quotedList(coverage.searchTerms, joiner: " or")) in any session"
+            let searched = coverage.dateRange.map { "the sessions from \($0.text)" } ?? "any session"
+            return "No mention of \(quotedList(coverage.searchTerms, joiner: " or")) in \(searched)"
         }
         let mentions = "\(total) mention\(total == 1 ? "" : "s")"
         if coverage.sessionsWithMentions == 1, let date = coverage.mentionDate {

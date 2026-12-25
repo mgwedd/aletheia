@@ -79,9 +79,10 @@ enum NoteMarkdown {
     ]
 
     /// A line that is only a short label ending in a colon
-    /// ("Follow-ups to revisit next session:"), returned without the colon.
+    /// ("Follow-ups to revisit next session:"), returned without the colon. An
+    /// escaped colon is text (`MarkdownExporter.verbatim`).
     static func standaloneLabel(_ trimmed: String) -> String? {
-        guard trimmed.hasSuffix(":"), !trimmed.hasSuffix("::") else { return nil }
+        guard trimmed.hasSuffix(":"), !trimmed.hasSuffix("::"), !trimmed.hasSuffix("\\:") else { return nil }
         let label = String(trimmed.dropLast()).trimmingCharacters(in: .whitespaces)
         guard isLabel(label, maxWords: 6, maxLength: 60) else { return nil }
         return label

@@ -342,7 +342,11 @@ struct ThemeSecureField: View {
     let label: String
     @Binding var text: String
     var submit: (() -> Void)?
+    /// Puts the cursor here as soon as the field can be typed in: not while the
+    /// app lock covers it.
+    var takesFocus = false
     @FocusState private var focused: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -357,6 +361,11 @@ struct ThemeSecureField: View {
                 .themeField(isFocused: focused)
                 .accessibilityLabel(label)
                 .onSubmit { submit?() }
+                .onChange(of: isEnabled, initial: true) { _, enabled in
+                    guard takesFocus, enabled else { return }
+                    // Once the update that uncovered it has landed.
+                    DispatchQueue.main.async { focused = true }
+                }
         }
     }
 }
@@ -431,6 +440,7 @@ struct RecoveryKeyActions: View {
                     .font(Theme.Typography.caption)
                     .foregroundStyle(status.ok ? Theme.ok.color : Theme.recording.color)
                     .fixedSize(horizontal: false, vertical: true)
+                    .spoken(status.text)
             }
         }
         .dismissOnLock { RecoveryKeyDocument.closePrintSheet() }
@@ -476,6 +486,7 @@ struct NewRecoveryKeySheet: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(Theme.recordingTint.color, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+                        .spoken(errorMessage)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -606,6 +617,7 @@ struct ChangePassphraseSheet: View {
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.recording.color)
                         .fixedSize(horizontal: false, vertical: true)
+                        .spoken(errorMessage)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -693,6 +705,7 @@ struct EncryptionKeystoreMissingView: View {
                     Text(errorMessage)
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.recording.color)
+                        .spoken(errorMessage)
                 }
                 HStack(spacing: 8) {
                     Button("Use a different data folder…") {

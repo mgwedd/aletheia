@@ -3,6 +3,7 @@ import XCTest
 
 private final class ToolLoopStubAssistant: Assistant, @unchecked Sendable {
     var prompts: [String] = []
+    var systems: [String] = []
     var recordedCalls: [(task: AITask, grammar: LocalLLMGrammar?)] = []
     var planReplies: [String] = []
     var answerReply = "FINAL ANSWER"
@@ -13,6 +14,7 @@ private final class ToolLoopStubAssistant: Assistant, @unchecked Sendable {
     func hasModel(_ name: String) async -> Bool { true }
     func generate(model: String, system: String, prompt: String) async throws -> String {
         prompts.append(prompt)
+        systems.append(system)
         if prompt.contains("Transcript section") {
             return "section digest"
         }
@@ -118,6 +120,78 @@ final class LocalToolLoopTests: XCTestCase {
         XCTAssertTrue(plan.monthBlocks[1].text.contains("===== Earlier Sessions: January 2026 [S4, S5] ====="))
     }
 
+    /// The digest prompts put risk flags near the end: a summary cut to fit keeps them.
+    func testACutDigestKeepsItsRiskLines() {
+        let topics = (1...30).map { "- Talked about topic \($0) and the garden [0:00–9:30]" }
+        let digest = (topics + ["**Risk flags:**", "- Told You she had thought of not waking up [40:00–49:00]", "**Follow-ups:**", "- Sleep diary"])
+            .joined(separator: "\n")
+        for oneLine in [false, true] {
+            let (text, cut) = DigestShortening.fit(digest, to: 300, onOneLine: oneLine)
+            XCTAssertTrue(cut)
+            XCTAssertLessThanOrEqual(text.count, 300)
+            XCTAssertTrue(text.hasPrefix("- Talked about topic 1 "), text)
+            XCTAssertTrue(text.contains("thought of not waking up"), text)
+            XCTAssertTrue(text.hasSuffix("[digest cut]"), text)
+            XCTAssertFalse(text.contains("Sleep diary"), text)
+        }
+        let whole = DigestShortening.fit(digest, to: digest.count)
+        XCTAssertEqual(whole.text, digest)
+        XCTAssertFalse(whole.cut)
+        // More risk than room: both the start and the risk lines keep a part.
+        let heavy = (topics + (1...30).map { "- Risk: said she thought about suicide on day \($0)" }).joined(separator: "\n")
+        let short = DigestShortening.fit(heavy, to: 200)
+        XCTAssertLessThanOrEqual(short.text.count, 200)
+        XCTAssertTrue(short.text.contains("topic 1 ") && short.text.contains("on day 1"), short.text)
+        XCTAssertLessThanOrEqual(DigestShortening.fit(digest, to: 20).text.count, 20)
+
+        // Risk that isn't named as such, and the word that denies it, in the digest's own order.
+        let denied = (["- She denied:", "- wanting to die", "**Themes:**"] + topics).joined(separator: "\n")
+        XCTAssertTrue(DigestShortening.fit(denied, to: 100).text.hasPrefix("- She denied:\n- wanting to die\n**Themes:**\n"))
+        let late = (topics + ["- Said she wanted to kill herself in May [40:00–49:00]", "- Sleep diary"]).joined(separator: "\n")
+        XCTAssertTrue(DigestShortening.fit(late, to: 200).text.contains("…\n- Said she wanted to kill herself in May"))
+        // Written as one paragraph: the part around the risk is kept, and marked at both ends.
+        let paragraph = String(repeating: "They spoke about work. ", count: 20) + "She denied SI. " + String(repeating: "Then the garden. ", count: 20)
+        let part = DigestShortening.fit(paragraph, to: 150)
+        XCTAssertLessThanOrEqual(part.text.count, 150)
+        XCTAssertTrue(part.text.hasPrefix("…") && part.text.contains("She denied SI."), part.text)
+
+        // A long-session note or answer shortens the same way.
+        let shortened = LongSessionNote.fit(digest, to: 300)
+        XCTAssertTrue(shortened.shortened)
+        XCTAssertLessThanOrEqual(shortened.text.count, 300)
+        XCTAssertTrue(shortened.text.contains("thought of not waking up"), shortened.text)
+    }
+
+    func testCutDigestsKeepRiskInThePatientHistoryAndAreCounted() throws {
+        let topics = (1...30).map { "- Talked about topic \($0) and the garden [0:00–9:30]" }.joined(separator: "\n")
+        let days = [date(2026, 4, 10), date(2026, 1, 25), date(2026, 1, 15), date(2026, 1, 5)]
+        let items = days.enumerated().map { index, day in
+            PatientDigestMerger.DatedDigest(
+                tag: "S\(index + 1)", date: day, folderName: "f\(index + 1)",
+                digest: topics + "\n- Risk: denied any plan in session \(index + 1) [40:00–49:00]")
+        }
+        let plan = PatientDigestMerger.plan(digests: items, recentIndividualLimit: 1, characterBudget: 2_400)
+        XCTAssertEqual(plan.digestSessionCount, 4)
+        XCTAssertEqual(plan.cutSessionCount, 4)
+        let text = (Array(plan.individualByDate.values) + plan.monthBlocks.map(\.text)).joined(separator: "\n")
+        for number in 1...4 { XCTAssertTrue(text.contains("denied any plan in session \(number)"), text) }
+
+        var coverage = TranscriptCoverage(transcriptSessions: 4, digestSessions: 4, monthMergedSessions: 3)
+        coverage.layered = true
+        coverage.cutDigestSessions = plan.cutSessionCount
+        XCTAssertEqual(coverage.label, "Read: summaries of 4 sessions (3 merged by month, 4 cut short to fit)")
+
+        let session = LocalToolSession(
+            id: UUID(), tag: "S1", date: date(2026, 4, 10), folderName: "f4", transcript: "[00:01] You: Hi.",
+            digest: SessionDigest(
+                model: "m", promptVersion: Prompts.digestVersion, transcriptFingerprint: "fp",
+                sections: [], sessionDigest: items[0].digest, createdAt: Date()),
+            notes: "", comments: [])
+        let looked = LocalToolScope(sessions: [session]).execute(LocalToolCall(tool: "get_digest", session: "S1"), maxCharacters: 400)
+        XCTAssertLessThanOrEqual(looked.output.count, 400)
+        XCTAssertTrue(looked.output.contains("denied any plan in session 1"), looked.output)
+    }
+
     // MARK: - LocalToolScope execution & validation
 
     func testSearchToolFindsMatchesAndHonorsDateBounds() {
@@ -134,6 +208,15 @@ final class LocalToolLoopTests: XCTestCase {
         XCTAssertFalse(filteredOut.isError)
         XCTAssertTrue(filteredOut.output.contains("0 matches"))
         XCTAssertTrue(filteredOut.readTranscriptTags.isEmpty)
+    }
+
+    /// A date in the query leaves sessions out: the count says how many were searched, and when.
+    func testASearchSaysHowManySessionsADateInItsQueryLeft() {
+        let scope = LocalToolScope(sessions: sampleSessions())
+        let range = "\(Citations.shortDate(date(2026, 1, 1))) to \(Citations.shortDate(date(2026, 1, 31)))"
+        XCTAssertEqual(scope.execute(LocalToolCall(tool: "search", query: "Dana in January 2026")).output,
+                       "Search for \"Dana in January 2026\": 0 matches across 1 session from \(range).")
+        XCTAssertTrue(scope.execute(LocalToolCall(tool: "search", query: "Dana")).output.contains("in 1 of 2 sessions."))
     }
 
     /// With one session, a date in the question or the call is a topic, not a choice of sessions.
@@ -510,6 +593,56 @@ final class LocalToolLoopTests: XCTestCase {
             XCTAssertTrue(progress.completedStages.contains("Searched session · 1 matching passage"),
                           "\(question): \(progress.completedStages)")
         }
+    }
+
+    /// A long session's answer gets the lines with risk wording whatever is asked,
+    /// in the session's order, and the prompt says what the passages are.
+    func testLongSessionChatReadsTheRiskLinesInOrder() async throws {
+        let lines = (0..<360).map { i -> String in
+            let stamp = String(format: "[%02d:%02d]", (i * 20) / 60, (i * 20) % 60)
+            switch i {
+            case 100: return "\(stamp) Call audio: Nothing about risk or safety here."
+            case 240: return "\(stamp) You: Any thoughts of hurting yourself?"
+            case 241: return "\(stamp) Call audio: No, not since the spring."
+            case 300: return "\(stamp) Call audio: The risk at work is the deadline, a safety audit."
+            default: return "\(stamp) You: Tell me more about topic \(i) and how the week went with work and family."
+            }
+        }.joined(separator: "\n")
+        let stored = SessionDigest(
+            model: "m", promptVersion: Prompts.digestVersion, transcriptFingerprint: NoteFreshness.fingerprint(of: lines),
+            sections: [.init(start: 0, end: 7200, digest: "part 1")],
+            sessionDigest: "[00:00–120:00] Family.", createdAt: Date())
+
+        func system(_ question: String, phrases: [String]) async throws -> String {
+            let stub = ToolLoopStubAssistant()
+            var service = AssistantService(assistant: stub, model: "m")
+            service.budget = ContextBudget(tokens: 8_192)
+            let stream = LongSessionChat.stream(
+                transcript: lines, history: [], question: question, effort: .fast, riskPhrases: phrases, sessionID: UUID(),
+                service: service, builder: DigestBuilder(queue: InferenceQueue()),
+                loadDigest: { stored }, saveDigest: { _ in }, live: { _, _ in }, coverage: { _ in })
+            for try await _ in stream {}
+            return try XCTUnwrap(stub.systems.last)
+        }
+
+        let asked = try await system("Were there any risk or safety concerns?", phrases: LongSessionNote.defaultRiskPhrases)
+        let first = try XCTUnwrap(asked.range(of: "Nothing about risk or safety here."))
+        let question = try XCTUnwrap(asked.range(of: "Any thoughts of hurting yourself?"))
+        let denial = try XCTUnwrap(asked.range(of: "No, not since the spring."))
+        let last = try XCTUnwrap(asked.range(of: "a safety audit."))
+        XCTAssertLessThan(first.lowerBound, question.lowerBound)
+        XCTAssertLessThan(question.lowerBound, denial.lowerBound)
+        XCTAssertLessThan(denial.lowerBound, last.lowerBound)
+        XCTAssertTrue(asked.contains(Prompts.longSessionChatPreface))
+        XCTAssertFalse(asked.contains(Prompts.longSessionPreface))
+        XCTAssertTrue(asked.contains("say you don't see it in the parts of this session you were given"))
+
+        // Nothing matches: the start of the session, and the risk lines still.
+        let unmatched = try await system("Zeppelin?", phrases: LongSessionNote.defaultRiskPhrases)
+        XCTAssertTrue(unmatched.contains("Tell me more about topic 0 and"))
+        XCTAssertTrue(unmatched.contains("Any thoughts of hurting yourself?"))
+        let cleared = try await system("Zeppelin?", phrases: [])
+        XCTAssertFalse(cleared.contains("Any thoughts of hurting yourself?"), "the therapist's own list decides")
     }
 
     /// A long-session chat that builds the digest inline keeps each section

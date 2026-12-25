@@ -108,7 +108,7 @@ struct LeadingPaneSplit<Pane: View, Content: View>: View {
                         if let collapseWidth, proposed < collapseWidth {
                             guard isShown else { return }
                             width = widthBeforeDrag ?? width
-                            withAnimation(Self.slide) { stretchedWidth = nil; isShown = false }
+                            withAnimation(QuietUI.motion(Self.slide)) { stretchedWidth = nil; isShown = false }
                             return
                         }
                         let fitted = limit(proposed, total)
@@ -118,14 +118,14 @@ struct LeadingPaneSplit<Pane: View, Content: View>: View {
                         if isShown {
                             stretchedWidth = stretched
                         } else {
-                            withAnimation(Self.slide) { stretchedWidth = stretched; isShown = true }
+                            withAnimation(QuietUI.motion(Self.slide)) { stretchedWidth = stretched; isShown = true }
                         }
                     },
                     onEnd: {
                         dragStart = nil
                         widthBeforeDrag = nil
                         if stretchedWidth != nil {
-                            withAnimation(.easeOut(duration: 0.25)) { stretchedWidth = nil }
+                            withAnimation(QuietUI.motion(.easeOut(duration: 0.25))) { stretchedWidth = nil }
                         }
                     }
                 )

@@ -153,6 +153,16 @@ final class PromptsTests: XCTestCase {
         XCTAssertTrue(prompt.contains("<transcript>\n[00:01] Y: PASSAGE\n</transcript>"))
     }
 
+    /// Only a whole transcript can show that something wasn't in the session.
+    func testAnAnswerFromPartsOfASessionSaysSoWhenItIsNotInThem() {
+        let whole = Prompts.sessionChat(transcript: "[00:01] You: LINE", history: [])
+        XCTAssertTrue(whole.contains("say you don't see it in this session."))
+        let parts = Prompts.sessionChat(material: .excerpts(digest: "DIGEST", passages: "[00:01] You: LINE"), history: [])
+        XCTAssertTrue(parts.contains("say you don't see it in the parts of this session you were given."))
+        XCTAssertTrue(parts.contains(Prompts.longSessionChatPreface))
+        XCTAssertFalse(parts.contains("each part of the note"))
+    }
+
     /// The search counts and "do not say it wasn't discussed" are the app's
     /// instructions, not material.
     func testSearchGuidanceIsOutsideTheTags() {

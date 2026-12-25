@@ -10,6 +10,12 @@ enum MenuBarPanel {
         return isPaused ? "pause.circle.fill" : "record.circle.fill"
     }
 
+    /// What VoiceOver calls the icon, which otherwise says the state by its shape alone.
+    static func iconName(isRecording: Bool, isPaused: Bool) -> String {
+        guard isRecording else { return "Aletheia" }
+        return isPaused ? "Aletheia, recording paused" : "Aletheia, recording"
+    }
+
     enum Strings {
         static let locked = "Aletheia is locked"
         static let unlock = "Unlock"

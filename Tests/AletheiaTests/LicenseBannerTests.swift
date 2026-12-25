@@ -51,6 +51,22 @@ final class LicenseBannerTests: XCTestCase {
         XCTAssertTrue(text.contains("Settings > License key"), text)
     }
 
+    /// The day in words and the date after it name the same day.
+    func testTheExpiryWarningCountsCalendarDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        func at(_ day: Int, _ hour: Int) throws -> Date {
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour)))
+        }
+        let ends = try at(15, 18)
+        for (day, hour, words) in [(15, 9, "today"), (14, 23, "tomorrow"), (14, 9, "tomorrow"), (13, 9, "in 2 days"), (2, 9, "in 13 days")] {
+            let now = try at(day, hour)
+            let left = Int((ends.timeIntervalSince(now) / 86_400).rounded(.up))
+            XCTAssertEqual(LicenseBanner.expiryDay(ends, daysLeft: left, now: now, calendar: calendar), words, "December \(day), \(hour):00")
+        }
+        XCTAssertEqual(LicenseBanner.expiryDay(nil, daysLeft: 1, now: ends), "tomorrow")
+    }
+
     func testGetAKeyOpensTheBetaApplicationPage() {
         XCTAssertEqual(LicenseLinks.applicationURL.absoluteString, "https://astrealabs.com/aletheia/beta")
         XCTAssertEqual(LicenseLinks.applicationURL.scheme, "https")

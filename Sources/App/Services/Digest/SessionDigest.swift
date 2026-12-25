@@ -41,7 +41,7 @@ struct SessionDigest: Codable, Equatable {
     /// prompts. Anything else means it must be rebuilt.
     func isCurrent(transcript: String, model: String) -> Bool {
         version == Self.currentVersion
-            && promptVersion == Prompts.digestVersion
+            && Prompts.digestIsCurrent(version: promptVersion, transcript: transcript)
             && self.model == model
             && transcriptFingerprint == NoteFreshness.fingerprint(of: transcript)
     }

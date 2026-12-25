@@ -241,7 +241,13 @@ struct RecordingMenuBar: View {
                 consentFields
             }
             Button {
-                if let patient = selectedPatient { Task { await start(for: patient) } }
+                if let patient = selectedPatient {
+                    Task {
+                        await start(for: patient)
+                        // Every refusal, the same one twice included.
+                        if let startProblem { SpokenNotice.post(startProblem) }
+                    }
+                }
             } label: {
                 Label(MenuBarPanel.Strings.startRecording, systemImage: "record.circle")
                     .frame(maxWidth: .infinity)
@@ -287,6 +293,7 @@ struct RecordingMenuBar: View {
             ThemeSegmentedControl(
                 options: ConsentMethod.allCases.map { ThemeTab(value: $0, title: $0.title) },
                 selection: $consent.method)
+                .accessibilityLabel(RecordingConsent.methodLabel)
             Toggle(RecordingConsent.attestationText, isOn: $consent.confirmed)
                 .toggleStyle(.checkbox)
                 .font(Theme.Typography.caption)

@@ -14,7 +14,8 @@ extension Prompts {
         open the answer with them; answer the question itself. Never count \
         yourself. Say a \
         word was not discussed only if its own line reports 0 matches, and \
-        then say "no match found in the recorded sessions", never "never \
+        then say "no match found in the recorded sessions" (when only some \
+        dates were searched, in the sessions from those dates), never "never \
         discussed". A word's other counts do not cover a different word. \
         Similar spellings are counted separately from exact mentions; do not \
         call them exact. If a word has matches, it did come up, even where the \
@@ -85,11 +86,12 @@ extension Prompts {
             } else if !whole {
                 lines.append("Not every transcript fits: \(included).")
             }
-            if let range = result.dateRange {
-                let f = DateFormatter()
-                f.dateStyle = .medium
-                lines.append("Only sessions from \(f.string(from: range.start)) to \(f.string(from: range.end)) were searched.")
-            }
+        }
+        if let range = result.dateRange {
+            // Without words to search for, the dates still choose the transcripts.
+            let only = result.unavailable || result.terms.isEmpty
+                ? "Only transcripts from \(range.text) are included." : "Only sessions from \(range.text) were searched."
+            lines.append(only + " Say so in the answer: other sessions may differ.")
         }
         if unreadableSessions > 0 {
             lines.append("\(unreadableSessions) session transcript\(unreadableSessions == 1 ? "" : "s") could not be read and \(unreadableSessions == 1 ? "was" : "were") not searched.")

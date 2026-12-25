@@ -79,7 +79,7 @@ struct FolderUnlockView: View {
             .foregroundStyle(Theme.muted.color)
             .fixedSize(horizontal: false, vertical: true)
 
-        ThemeSecureField(label: "Passphrase", text: $passphrase, submit: unlockWithPassphrase)
+        ThemeSecureField(label: "Passphrase", text: $passphrase, submit: unlockWithPassphrase, takesFocus: true)
     }
 
     @ViewBuilder
@@ -165,7 +165,7 @@ struct FolderUnlockView: View {
             passphrase = ""
             errorMessage = nil
         } catch {
-            errorMessage = failureMessage(for: error)
+            show(failureMessage(for: error))
         }
     }
 
@@ -176,7 +176,7 @@ struct FolderUnlockView: View {
             recoveryKey = ""
             errorMessage = nil
         } catch {
-            errorMessage = failureMessage(for: error)
+            show(failureMessage(for: error))
         }
     }
 
@@ -195,7 +195,14 @@ struct FolderUnlockView: View {
             try settings.setDataRoot(url)
             appModel.rebuildStore()
         } catch {
-            errorMessage = error.localizedDescription
+            show(error.localizedDescription)
         }
+    }
+
+    /// Spoken here, not as the line appears, so the same answer to a second try
+    /// is said again.
+    private func show(_ message: String) {
+        errorMessage = message
+        SpokenNotice.post(message)
     }
 }

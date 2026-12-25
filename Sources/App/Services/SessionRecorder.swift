@@ -6,6 +6,20 @@ enum RecordingState: Equatable {
     case error(String)
 }
 
+/// A recording's start, end and pauses, as VoiceOver says them (`SpokenNotice`).
+enum RecordingMoment: Equatable {
+    case started, paused, resumed, stopped
+
+    var spoken: String {
+        switch self {
+        case .started: return "Recording started"
+        case .paused: return "Recording paused"
+        case .resumed: return "Recording resumed"
+        case .stopped: return "Recording stopped"
+        }
+    }
+}
+
 /// Pure duration logic, so the "did you forget to stop?" threshold is testable
 /// without a running recorder.
 enum RecordingLimit {
@@ -148,7 +162,16 @@ final class SessionRecorder: ObservableObject {
         }
     }
 
-    @Published private(set) var state: RecordingState = .idle
+    @Published private(set) var state: RecordingState = .idle {
+        didSet {
+            switch (oldValue, state) {
+            case (.recording, .recording): break
+            case (_, .recording): onMoment?(.started)
+            case (.recording, _): onMoment?(.stopped)
+            default: break
+            }
+        }
+    }
     /// True from the moment `start()` is accepted until it is recording or has
     /// failed: asking for permission and opening the captures takes a moment,
     /// and a second start in that window must not open them twice.
@@ -181,6 +204,9 @@ final class SessionRecorder: ObservableObject {
     /// Called after a recording has been stopped and saved (not when sealing it
     /// failed), with the session it belonged to.
     var onStopped: ((ActiveRecording) -> Void)?
+    /// Called as a recording starts, pauses, resumes and ends, whichever screen or
+    /// menu did it and whatever ended it.
+    var onMoment: ((RecordingMoment) -> Void)?
     /// Called once when a recording passes `RecordingLimit.reminderThreshold`,
     /// whatever screen (if any) is showing.
     var onLongRunning: ((ActiveRecording) -> Void)?
@@ -509,6 +535,7 @@ final class SessionRecorder: ObservableObject {
         isPaused = true
         clock?.pause(at: Date())
         resetLevels()
+        onMoment?(.paused)
     }
 
     /// Resume writing after a `pause()`.
@@ -518,6 +545,7 @@ final class SessionRecorder: ObservableObject {
         systemAudio.isPaused = false
         isPaused = false
         clock?.resume(at: Date())
+        onMoment?(.resumed)
     }
 
     func stop() async {

@@ -137,6 +137,41 @@ final class AppModelSpotlightTests: XCTestCase {
         }
     }
 
+    /// The entries are built again each time the patient list is read; only the
+    /// sessions of a patient whose folder or name changed are read for it.
+    func testReindexingReadsOnlyThePatientsThatChanged() throws {
+        AppSettings.shared.spotlightIndexingEnabled = true
+        let model = makeModel()
+        let store = try XCTUnwrap(model.store)
+        let jane = try XCTUnwrap(model.addPatient(name: "Jane Doe"))
+        func day(_ year: Int) -> Date { Calendar.current.date(from: DateComponents(year: year, month: 3, day: 4, hour: 12))! }
+        let session = try store.createSession(for: jane, on: day(2024))
+        // As it is once the session is a while old.
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSinceNow: -3_600)], ofItemAtPath: store.patientDir(for: jane).path)
+        func dates() throws -> [Date] {
+            model.refreshPatients()
+            return try XCTUnwrap(indexer.replaced.last).compactMap(\.contentModificationDate).sorted()
+        }
+        XCTAssertEqual(try dates(), [day(2024)])
+
+        // Emptying the file shows whether it is read again.
+        let identity = store.sessionDir(for: jane, session: session).appendingPathComponent("session.json")
+        let stored = try Data(contentsOf: identity)
+        let file = try FileHandle(forWritingTo: identity)
+        try file.truncate(atOffset: 0)
+        try file.close()
+        XCTAssertEqual(try dates(), [day(2024)], "nothing changed in the folder, so its sessions aren't read again")
+        try stored.write(to: identity)
+
+        _ = try store.createSession(for: jane, on: day(2025))
+        XCTAssertEqual(try dates(), [day(2024), day(2025)], "a new session is listed")
+        try model.savePatient(id: jane.id) { $0.name = "Mary Poe" }
+        XCTAssertEqual(try XCTUnwrap(indexer.replaced.last).first?.title, "M.P.")
+        try model.deletePatient(try XCTUnwrap(model.patients.first))
+        XCTAssertEqual(indexer.replaced.last, [])
+    }
+
     func testNotOptedInEmptiesTheIndex() throws {
         AppSettings.shared.spotlightIndexingEnabled = false
         let model = makeModel()

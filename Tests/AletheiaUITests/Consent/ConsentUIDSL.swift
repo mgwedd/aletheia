@@ -201,9 +201,15 @@ extension When {
     /// Makes the window `width` points wide, by dragging its right edge.
     func narrowWindow(to width: CGFloat) {
         let window = app.app.windows.firstMatch
-        let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
-        let target = edge.withOffset(CGVector(dx: -(window.frame.width - width), dy: 0))
-        edge.click(forDuration: 0.1, thenDragTo: target)
+        let isNarrow = { window.frame.width <= width + 20 }
+        // On a slow Mac the press can land before the window's thin edge takes it, and nothing moves.
+        for _ in 0..<3 where !isNarrow() {
+            let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            let target = edge.withOffset(CGVector(dx: -(window.frame.width - width), dy: 0))
+            edge.click(forDuration: 0.1, thenDragTo: target)
+            app.settles(within: 5, isNarrow)
+        }
+        XCTAssertTrue(isNarrow(), "the window is still \(window.frame.width) wide")
     }
 }
 

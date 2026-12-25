@@ -8,6 +8,12 @@ final class MenuBarPanelTests: XCTestCase {
         XCTAssertEqual(MenuBarPanel.iconSymbol(isRecording: true, isPaused: true), "pause.circle.fill")
     }
 
+    func testTheIconsNameSaysTheRecordingState() {
+        XCTAssertEqual(MenuBarPanel.iconName(isRecording: false, isPaused: false), "Aletheia")
+        XCTAssertEqual(MenuBarPanel.iconName(isRecording: true, isPaused: false), "Aletheia, recording")
+        XCTAssertEqual(MenuBarPanel.iconName(isRecording: true, isPaused: true), "Aletheia, recording paused")
+    }
+
     func testStateOrder() {
         XCTAssertEqual(MenuBarPanel.state(isLocked: true, isRecording: true, isPaused: false), .locked)
         XCTAssertEqual(MenuBarPanel.state(isLocked: false, isRecording: false, isPaused: false), .idle)

@@ -115,6 +115,19 @@ final class PaneDividerGripView: NSView {
         return bounds.contains(convert(point, from: nil))
     }
 
+    /// How far one VoiceOver step moves the divider.
+    static let accessibilityStep: CGFloat = 20
+
+    // VoiceOver calls this a splitter, so its up and down move it, as a short drag would.
+    override func accessibilityPerformIncrement() -> Bool { step(by: Self.accessibilityStep) }
+    override func accessibilityPerformDecrement() -> Bool { step(by: -Self.accessibilityStep) }
+
+    private func step(by distance: CGFloat) -> Bool {
+        onDrag(distance)
+        onEnd()
+        return true
+    }
+
     override func mouseEntered(with event: NSEvent) {
         hovered = true
         onActive(true)

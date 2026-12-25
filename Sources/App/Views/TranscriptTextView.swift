@@ -73,6 +73,9 @@ struct TranscriptTextView: NSViewRepresentable {
     /// the label as stored.
     var callAudioName: String = ""
 
+    /// What VoiceOver calls the text.
+    static let accessibilityName = "Transcript"
+
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -114,6 +117,7 @@ struct TranscriptTextView: NSViewRepresentable {
         textView.isAutomaticLinkDetectionEnabled = false
         textView.isEditable = isEditable
         textView.isSelectable = true
+        textView.setAccessibilityLabel(Self.accessibilityName)
         textView.drawsBackground = true
         textView.backgroundColor = Theme.panel.nsColor
         textView.font = Coordinator.font

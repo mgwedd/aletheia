@@ -57,6 +57,7 @@ final class DigestScheduler: ObservableObject {
     /// Tells the current loop apart from one that was stopped and replaced.
     private var loopID = UUID()
     private var scanning: Task<Void, Never>?
+    private let scanMemory = DigestScanMemory()
     private var poller: Task<Void, Never>?
     /// A session whose note is to be written on its own.
     private struct NoteWork {
@@ -166,10 +167,11 @@ final class DigestScheduler: ObservableObject {
         guard let ctx = context() else { return }
         let store = ctx.store
         let room = ctx.service.budget.availableCharacters(reserving: DigestSchedulePolicy.promptOverhead)
+        let memory = scanMemory
         looking.insert(patient.id)
         Task { [weak self] in
             let result = await Task.detached(priority: .utility) {
-                DigestScheduler.scanSessions(store: store, patients: [patient], room: room)
+                DigestScheduler.scanSessions(store: store, patients: [patient], room: room, memory: memory)
             }.value
             self?.looking.remove(patient.id)
             self?.merge(result, patient: patient.id)
@@ -330,9 +332,10 @@ final class DigestScheduler: ObservableObject {
         let store = ctx.store
         let patients = ctx.patients
         let room = ctx.service.budget.availableCharacters(reserving: DigestSchedulePolicy.promptOverhead)
+        let memory = scanMemory
         scanning = Task { [weak self] in
             let result = await Task.detached(priority: .utility) {
-                DigestScheduler.scanSessions(store: store, patients: patients, room: room)
+                DigestScheduler.scanSessions(store: store, patients: patients, room: room, memory: memory)
             }.value
             guard let self else { return }
             self.scanning = nil
@@ -444,8 +447,12 @@ final class DigestScheduler: ObservableObject {
     }
 
     /// Which sessions of `patients` need a summary and which have one (from any
-    /// model: the text is about the same transcript). No model calls.
-    nonisolated static func scanSessions(store: Store, patients: [Patient], room: Int) -> ScanResult {
+    /// model: the text is about the same transcript). No model calls. Sessions
+    /// `memory` knows are read again only if their files changed since: the whole
+    /// library is looked through every `rescanInterval` for as long as the app is open.
+    nonisolated static func scanSessions(
+        store: Store, patients: [Patient], room: Int, memory: DigestScanMemory
+    ) -> ScanResult {
         var result = ScanResult()
         for patient in patients {
             if Task.isCancelled { break }
@@ -454,11 +461,21 @@ final class DigestScheduler: ObservableObject {
             var items: [(session: SessionRecord, characters: Int, readsWhole: Bool, ready: Bool)] = []
             var history = 0
             for session in sessions {
+                // Taken before reading, so a save in between reads as a change next time.
+                let stamp = store.summaryStamp(for: patient, session: session)
+                if let known = memory.finding(for: session.id, stamp: stamp, clientName: patient.name) {
+                    items.append((session, known.characters, known.readsWhole, known.ready))
+                    history += known.characters
+                    continue
+                }
                 guard let read = try? store.readTranscript(for: patient, session: session),
                       !read.isEmpty else { continue }
                 let ready = store.anyCurrentDigest(for: patient, session: session, transcript: read) != nil
-                items.append((session, read.count, LongSessionNote.readsWhole(read), ready))
-                history += read.count
+                let found = DigestScanMemory.Finding(
+                    characters: read.count, readsWhole: LongSessionNote.readsWhole(read), ready: ready)
+                memory.remember(found, for: session.id, stamp: stamp, clientName: patient.name)
+                items.append((session, found.characters, found.readsWhole, found.ready))
+                history += found.characters
             }
             var count = Count(ready: 0, needed: 0)
             for item in items where DigestSchedulePolicy.needsSummary(
@@ -476,6 +493,48 @@ final class DigestScheduler: ObservableObject {
             if count.needed > 0 { result.counts[patient.id] = count }
         }
         return result
+    }
+}
+
+/// What the scheduler's scans found in each session, for as long as its transcript
+/// and summary files stay as they were. Holds sizes and yes-or-no answers, no
+/// text and no names. Thread-safe.
+final class DigestScanMemory: @unchecked Sendable {
+    struct Finding: Equatable {
+        let characters: Int
+        let readsWhole: Bool
+        let ready: Bool
+    }
+
+    private struct Entry {
+        let stamp: Store.SummaryStamp
+        /// A summary counts only while it calls the client by their current name.
+        let nameHash: Int
+        let finding: Finding
+    }
+
+    private let lock = NSLock()
+    private var entries: [UUID: Entry] = [:]
+
+    /// nil when the session is new here, or its files or its client's name changed.
+    func finding(for session: UUID, stamp: Store.SummaryStamp?, clientName: String) -> Finding? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let stamp, let entry = entries[session],
+              entry.stamp == stamp, entry.nameHash == clientName.hashValue else { return nil }
+        return entry.finding
+    }
+
+    /// A summary that is there but didn't count is looked at again each time: it
+    /// may only have failed to read.
+    func remember(_ finding: Finding, for session: UUID, stamp: Store.SummaryStamp?, clientName: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let stamp, finding.ready || !stamp.hasDigest else {
+            entries[session] = nil
+            return
+        }
+        entries[session] = Entry(stamp: stamp, nameHash: clientName.hashValue, finding: finding)
     }
 }
 

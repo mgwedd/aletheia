@@ -131,6 +131,18 @@ final class SessionSearchTests: XCTestCase {
         XCTAssertNil(range("what does she say about her mother"))
     }
 
+    /// A Mac set to another calendar still finds March 2026.
+    func testDateWordsMeanTheSameOnAnyCalendar() {
+        for identifier in [Calendar.Identifier.buddhist, .japanese, .islamicUmmAlQura, .persian] {
+            let local = Calendar(identifier: identifier)
+            for question in ["in March 2026", "since June", "last year", "past 2 weeks"] {
+                let found = SessionSearch.dateRange(in: question, now: now, calendar: local)
+                XCTAssertEqual(found?.start, range(question)?.0, "\(identifier): \(question)")
+                XCTAssertEqual(found?.end, range(question)?.1, "\(identifier): \(question)")
+            }
+        }
+    }
+
     func testDateFilterLimitsWhichSessionsAreSearched() {
         let docs = [
             doc("[00:01] Patient: Dana called.", 2026, 9, 20, tag: "S1"),

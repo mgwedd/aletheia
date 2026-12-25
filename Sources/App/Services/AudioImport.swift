@@ -90,7 +90,8 @@ enum AudioImport {
     /// Converts each `(source, destination)` pair and seals it with `protector`.
     /// Every file is converted before any is sealed, so a file that isn't
     /// usable audio leaves nothing behind. Throws `AudioImportError.unreadable`
-    /// for a file that isn't usable audio.
+    /// for a file that isn't usable audio, and `.sessionHasRecording` when one was
+    /// put in the session while a long file was being converted.
     static func importRecordings(_ pairs: [(source: URL, destination: URL)], protector: FileProtector) throws {
         var scratches: [URL] = []
         defer { scratches.forEach(PrivateStaging.remove) }
@@ -100,6 +101,9 @@ enum AudioImport {
             let scratch = try PrivateStaging.scratchFile(prefix: "import", ext: "caf")
             scratches.append(scratch)
             try convert(pair.source, to: scratch)
+        }
+        if pairs.contains(where: { FileManager.default.fileExists(atPath: $0.destination.path) }) {
+            throw AudioImportError.sessionHasRecording
         }
         var sealed: [URL] = []
         do {
@@ -113,8 +117,13 @@ enum AudioImport {
         }
     }
 
+    /// The sample rates AAC can hold, up to 48 kHz. Old dictation files can have others.
+    private static let aacSampleRates: Set<Double> = [
+        8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000,
+    ]
+
     /// Writes `source` to `destination` as a CAF file: AAC when the source fits
-    /// it (up to 48 kHz, stereo), 16-bit PCM otherwise.
+    /// it (its rate is one of `aacSampleRates`, mono or stereo), 16-bit PCM otherwise.
     static func convert(_ source: URL, to destination: URL) throws {
         let input: AVAudioFile
         do { input = try AVAudioFile(forReading: source) } catch { throw AudioImportError.unreadable }
@@ -137,7 +146,7 @@ enum AudioImport {
     }
 
     static func outputSettings(sampleRate: Double, channels: AVAudioChannelCount) -> [String: Any] {
-        if sampleRate <= 48_000, channels <= 2 {
+        if aacSampleRates.contains(sampleRate), channels <= 2 {
             return [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
                 AVSampleRateKey: sampleRate,
