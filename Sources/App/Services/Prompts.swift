@@ -122,6 +122,8 @@ enum Prompts {
     /// The transcript guide, telling the model what to call each speaker in
     /// anything it writes: the microphone speaker is "You" (the therapist), the
     /// call-audio speaker is the patient's first name ("the client" if unknown).
+    /// A session held in person has only the microphone, so its "You" lines hold
+    /// both people and can't all be the therapist's.
     /// The letter codes are shorthand for reading only and must never be written.
     static func legend(clientName: String) -> String {
         let first = clientFirstName(clientName)
@@ -135,16 +137,16 @@ enum Prompts {
         on, not from voice analysis. "Y" (You) is the microphone, normally the \
         therapist. "C" (Call audio) is normally \
         the client, \(client). In a session recorded with the microphone only, both people \
-        may appear as "Y". A "~" after the letter ("Y~", "C~") means \
-        "(overlapping)": both tracks had speech at the same time, so the two \
-        people spoke over each other. "(repeated ×N)" after a sentence means the same \
+        may appear as "Y": tell from the words who is speaking, and say so when you \
+        can't. A "~" after the letter ("Y~", "C~") means "(overlapping)": the two \
+        people spoke at the same time. "(repeated ×N)" after a sentence means the same \
         sentence was repeated N times in a row (often a transcription loop, but it \
         can be the speaker repeating it). Filler sounds such as "um" and "uh" were left out. Line order \
         is approximate to within a few seconds.
         Naming speakers: Y and C are reading shorthand only. Never write "Y", \
-        "C", "Y:" or "C:" in your answer. Refer to the Y speaker as "You" (the \
-        therapist reading this) and to the C speaker as \(clientQuoted). Never \
-        call the client "Y" or "C".
+        "C", "Y:" or "C:" in your answer. Refer to the therapist, normally Y, \
+        as "You" (they are reading this) and to the client, normally C, as \
+        \(clientQuoted).
         """
     }
 
@@ -333,13 +335,13 @@ enum Prompts {
         with their own notes and margin comments when they're provided — their \
         notes and comments are their clinical judgment and should be given \
         weight. If the answer isn't in any of that material, say you don't see \
-        it in this session. Never speculate.
+        it in \(material.isWhole ? "this session" : "the parts of this session you were given"). Never speculate.
 
         \(materialRule)
 
         \(legend(clientName: clientName))
         \(backgroundMaterial(patientBackground))
-        \(sessionMaterial(material))
+        \(sessionMaterial(material, preface: longSessionChatPreface))
         \(therapistMaterial(notes: notes, comments: comments))
         \(earlierConversation(history))
         """
@@ -379,15 +381,25 @@ enum Prompts {
     from the passages. Do not add detail that neither contains.
     """
 
-    /// The session's material in its tags: the whole transcript, or the
-    /// long-session preface (an instruction, so outside the tags), the digest
-    /// and the passages, then any follow-up lookups.
-    static func sessionMaterial(_ material: SessionMaterial) -> String {
+    /// The same for a question about the session (`LongSessionChat`).
+    static let longSessionChatPreface = """
+    This session is too long to include in full. Below is a digest of the whole \
+    session, then passages from the original transcript, in order: lines with \
+    explicit risk wording, as many as fit, and lines that match the question (or, \
+    if none do, the start of the session); […] marks skipped lines. Use the digest \
+    for the overall picture. Take quotes, risk statements and denials only from \
+    the passages. Do not add detail that neither contains.
+    """
+
+    /// The session's material in its tags: the whole transcript, or `preface`
+    /// (an instruction, so outside the tags; `longSessionPreface` for a note),
+    /// the digest and the passages, then any follow-up lookups.
+    static func sessionMaterial(_ material: SessionMaterial, preface: String = longSessionPreface) -> String {
         switch material {
         case .transcript(let transcript):
             return "Transcript:\n" + UntrustedText(.transcript, TranscriptCompactor.compact(transcript)).rendered
         case .excerpts(let digest, let passages, let followUps):
-            var parts = [longSessionPreface]
+            var parts = [preface]
             if !digest.isEmpty { parts.append(longSessionDigest(digest)) }
             parts.append(
                 "Passages from the original transcript:\n"
@@ -543,4 +555,10 @@ enum SessionMaterial: Equatable {
     /// fit), passages of the transcript, and any follow-up lookups as
     /// rendered by `LocalToolLoop.refine` (already in their tags).
     case excerpts(digest: String, passages: String, followUps: String = "")
+
+    /// Whether every word of the session is in it.
+    var isWhole: Bool {
+        if case .transcript = self { return true }
+        return false
+    }
 }

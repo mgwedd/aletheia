@@ -415,6 +415,34 @@ final class LongSessionNoteTests: XCTestCase {
         for line in risky { XCTAssertTrue(isRisk(line), line) }
     }
 
+    /// The therapist's own question is what a "No" answers, so it is found like the statement.
+    func testAPhraseIsFoundWhenTheTherapistAsksAboutIt() {
+        for line in [
+            "Have you been thinking about killing yourself?", "Any thoughts of hurting yourself this week?",
+            "Do you ever think of ending your life?", "Did you want to harm yourself?", "Has he hit you before? He hit you.",
+            "Do you wish you were dead?",
+        ] { XCTAssertTrue(isRisk(line), line) }
+        XCTAssertFalse(isRisk("He said he liked himself more"))
+        XCTAssertTrue(isRisk("How is your goldfish?", ["my goldfish"]))
+        XCTAssertFalse(isRisk("His goldfish died", ["my goldfish"]), "in speech, only what is said by or to the client")
+        XCTAssertFalse(isRisk("How is your goldfish?", ["the goldfish"]))
+    }
+
+    /// A note reports a phrase about the client, in another person and tense.
+    func testAPhraseIsFoundAsANoteReportsIt() {
+        let matcher = RiskPhraseMatcher(defaultPhrases, in: .note)
+        for sentence in [
+            "Sam denied wanting to hurt himself.", "She had thought about how she would kill herself.",
+            "He denied any plan to take his own life.", "They said they wanted to die.", "She doesn\u{2019}t want to live.",
+            "Jane said she cut herself in March.", "He wished he was dead.", "She took all her pills last year.",
+            "Client reported that he hit her.", "Client denies SI.",
+        ] { XCTAssertNotNil(matcher.firstMatch(in: sentence), sentence) }
+        for sentence in [
+            "He talked about himself and his work.", "She wants to live closer to her sister.", "They plan to walk more in the evening.",
+            "He took his medication as prescribed.", "Her hopes for the year were discussed.",
+        ] { XCTAssertNil(matcher.firstMatch(in: sentence), sentence) }
+    }
+
     func testAmbiguousShortPhrasesAreNotDefaults() {
         for line in [
             "I give up on this recipe", "He shot me a look",
@@ -786,6 +814,12 @@ final class LongSessionNoteTests: XCTestCase {
         let calm = draft.replacingOccurrences(of: " Client denies SI/HI.", with: "")
         let invented = draft
         XCTAssertEqual(LongSessionNote.rejection(invented, draft: calm, format: .soap, phrases: defaultPhrases), .alteredRisk)
+    }
+
+    func testAFlippedDenialInTheThirdPersonIsRejected() {
+        let draft = "## Subjective\nShe slept badly all week. She denied wanting to hurt herself. She worried about work.\n\n## Plan\nTry the sleep diary next week."
+        let flipped = draft.replacingOccurrences(of: "denied wanting", with: "described wanting")
+        XCTAssertEqual(LongSessionNote.rejection(flipped, draft: draft, format: .soap, phrases: defaultPhrases), .alteredRisk)
     }
 
     func testACorrectionThatLeavesRiskSentencesAloneIsAccepted() {

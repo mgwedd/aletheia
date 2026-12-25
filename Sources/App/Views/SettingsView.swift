@@ -702,7 +702,7 @@ struct SettingsView: View {
     private var riskPhrasesCard: some View {
         SettingsCard {
             SettingsCardHeader(title: "Risk phrases") { EmptyView() }
-            SettingsCaption("For a session too long to send whole, lines with these phrases are always put into the note first, and the note says so if any don't fit. Matching ignores case and whole words only. The list stays on this Mac.")
+            SettingsCaption("For a session too long to send whole, lines with these phrases are always put into the note first, and the note says so if any don't fit. Questions about the session read them too. Matching ignores case and whole words only. The list stays on this Mac.")
             if settings.riskPhrases.isEmpty {
                 Text("No phrases. No lines will be prioritised for risk in long sessions.")
                     .font(Theme.Typography.body)
