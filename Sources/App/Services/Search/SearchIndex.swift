@@ -568,12 +568,22 @@ final class SearchIndex {
         var mark = Self.compactedMark
         each(db, "PRAGMA application_id") { mark = sqlite3_column_int($0, 0) }
         guard mark != Self.compactedMark else { return }
-        guard execUnlessHurried(db, "INSERT INTO passage(passage) VALUES('optimize')"),
+        guard unlessHurried(db, { exec(db, "INSERT INTO passage(passage) VALUES('optimize')") }),
               exec(db, "CREATE VIRTUAL TABLE IF NOT EXISTS temp.vocab USING fts5vocab(main, passage, row)"),
               exec(db, "BEGIN") else { return }
         var unlisted: [String] = []
-        each(db, "SELECT term FROM word WHERE term NOT IN (SELECT term FROM temp.vocab)") { unlisted.append(Self.text($0, 0)) }
+        let listed = unlessHurried(db) {
+            each(db, "SELECT term FROM word WHERE term NOT IN (SELECT term FROM temp.vocab)") { unlisted.append(Self.text($0, 0)) }
+        }
+        guard listed else {
+            exec(db, "ROLLBACK")
+            return
+        }
         for word in unlisted {
+            guard !isHurried else {
+                exec(db, "ROLLBACK")
+                return
+            }
             // FTS5 splits a word with combining marks that `word` holds whole, so ask before removing it.
             var used = false
             each(db, "SELECT 1 FROM passage WHERE passage MATCH ?1 LIMIT 1", binds: [.text("\"\(word)\"")]) { _ in used = true }
@@ -583,19 +593,20 @@ final class SearchIndex {
             exec(db, "ROLLBACK")
             return
         }
-        if execUnlessHurried(db, "VACUUM") { exec(db, "PRAGMA application_id = \(Self.compactedMark)") }
+        if unlessHurried(db, { exec(db, "VACUUM") }) { exec(db, "PRAGMA application_id = \(Self.compactedMark)") }
     }
 
-    /// Runs `sql`, a statement that rewrites a large part of the file, unless
-    /// `lockNow` is waiting, and stops part-way (SQLite undoes it) once it is.
-    private func execUnlessHurried(_ db: OpaquePointer, _ sql: String) -> Bool {
+    /// Runs `statement`, one that goes through a large part of the file, unless
+    /// `lockNow` is waiting, and stops it part-way (SQLite undoes it) once it is.
+    /// Returns whether it ran to its end.
+    private func unlessHurried(_ db: OpaquePointer, _ statement: () -> Bool) -> Bool {
         guard !isHurried else { return false }
         sqlite3_progress_handler(db, 1_000, { context in
             guard let context else { return 0 }
             return Unmanaged<SearchIndex>.fromOpaque(context).takeUnretainedValue().isHurried ? 1 : 0
         }, Unmanaged.passUnretained(self).toOpaque())
         defer { sqlite3_progress_handler(db, 0, nil, nil) }
-        return exec(db, sql)
+        return statement()
     }
 
     /// Counts, for tests and the benchmark.

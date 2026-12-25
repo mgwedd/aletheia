@@ -77,7 +77,7 @@ final class SearchIndexTests: XCTestCase {
                 index.close(stoppingRewrite: true)
                 closed.signal()
             }
-            Thread.sleep(forTimeInterval: 0.3)   // the close is waiting by now
+            Thread.sleep(forTimeInterval: 1)   // the close is waiting by now, on a busy Mac too
             return true
         }
         index.compactIfNeeded()
