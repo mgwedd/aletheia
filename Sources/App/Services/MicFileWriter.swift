@@ -51,6 +51,9 @@ final class MicFileWriter {
     private let url: URL
     private var file: AVAudioFile?
     private var framesWritten: Int64 = 0
+    /// What the converter took in and gave back, each in its own sample rate,
+    /// since it was last empty.
+    private var converterFrames: (taken: Int64, given: Int64) = (0, 0)
     private var headerFlush = HeaderFlushSchedule()
     private var converter: AVAudioConverter?
     private var converterSource: AVAudioFormat?
@@ -58,6 +61,14 @@ final class MicFileWriter {
     init(url: URL, format: AVAudioFormat) throws {
         self.url = url
         file = try AVAudioFile(forWriting: url, settings: format.settings)
+    }
+
+    /// Frames of the file the converter still holds: it works in blocks, which at a
+    /// low sample rate is up to half a second.
+    private var framesHeld: Int64 {
+        guard let file, let source = converterSource else { return 0 }
+        let due = Double(converterFrames.taken) * file.processingFormat.sampleRate / source.sampleRate
+        return max(0, Int64(due.rounded()) - converterFrames.given)
     }
 
     /// The format the file stores; buffers in other formats are converted to it.
@@ -70,15 +81,21 @@ final class MicFileWriter {
         guard buffer.frameLength > 0 else { return }
         let target = file.processingFormat
         if let offset {
-            let gap = TrackPadding.frames(before: offset, written: framesWritten, sampleRate: target.sampleRate)
-            if gap > 0 { try writeSilence(frames: gap, to: file) }
+            let rate = target.sampleRate
+            if TrackPadding.frames(before: offset, written: framesWritten + framesHeld, sampleRate: rate) > 0 {
+                try writeHeldFrames(to: file)
+                try writeSilence(
+                    frames: TrackPadding.frames(before: offset, written: framesWritten, sampleRate: rate), to: file)
+            }
         }
         if buffer.format == target {
+            try writeHeldFrames(to: file)
             try append(buffer, to: file)
             return
         }
 
         if converterSource != buffer.format || converter == nil {
+            try writeHeldFrames(to: file)
             guard let made = AVAudioConverter(from: buffer.format, to: target) else {
                 throw MicFileWriterError.conversionFailed
             }
@@ -86,6 +103,7 @@ final class MicFileWriter {
             made.downmix = target.channelCount < buffer.format.channelCount
             converter = made
             converterSource = buffer.format
+            converterFrames = (0, 0)
         }
         guard let converter else { throw MicFileWriterError.conversionFailed }
 
@@ -107,7 +125,35 @@ final class MicFileWriter {
             return buffer
         }
         if status == .error { throw conversionError ?? MicFileWriterError.conversionFailed }
+        converterFrames.taken += Int64(buffer.frameLength)
+        converterFrames.given += Int64(converted.frameLength)
         if converted.frameLength > 0 { try append(converted, to: file) }
+    }
+
+    /// Writes what the converter still holds, before anything that doesn't go
+    /// through it: silence, a buffer in another format, or the end of the file.
+    private func writeHeldFrames(to file: AVAudioFile) throws {
+        guard let converter, framesHeld > 0 else { return }
+        // It takes no more input after the end of a stream until it is reset.
+        defer {
+            converter.reset()
+            converterFrames = (0, 0)
+        }
+        let target = file.processingFormat
+        guard let rest = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: AVAudioFrameCount(max(1, target.sampleRate)))
+        else { throw MicFileWriterError.conversionFailed }
+        var status = AVAudioConverterOutputStatus.haveData
+        while status == .haveData {
+            rest.frameLength = 0
+            var conversionError: NSError?
+            status = converter.convert(to: rest, error: &conversionError) { _, outStatus in
+                outStatus.pointee = .endOfStream
+                return nil
+            }
+            if status == .error { throw conversionError ?? MicFileWriterError.conversionFailed }
+            guard rest.frameLength > 0 else { return }
+            try append(rest, to: file)
+        }
     }
 
     private func append(_ buffer: AVAudioPCMBuffer, to file: AVAudioFile) throws {
@@ -144,6 +190,8 @@ final class MicFileWriter {
 
     /// Closes the file (AVAudioFile finalises on release).
     func close() {
+        // What is in the file is kept, also when these last moments can't be added.
+        if let file { try? writeHeldFrames(to: file) }
         file = nil
         converter = nil
         converterSource = nil

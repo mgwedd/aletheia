@@ -81,14 +81,15 @@ final class CaptureTimelineTests: XCTestCase {
         return url
     }
 
-    /// One second of a steady level.
-    private func second(rate: Double, channels: AVAudioChannelCount) throws -> AVAudioPCMBuffer {
+    /// A steady level, one second of it unless told otherwise.
+    private func second(rate: Double, channels: AVAudioChannelCount, seconds: Double = 1) throws -> AVAudioPCMBuffer {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: channels))
-        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate)))
-        buffer.frameLength = AVAudioFrameCount(rate)
+        let frames = Int(rate * seconds)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)))
+        buffer.frameLength = AVAudioFrameCount(frames)
         let data = try XCTUnwrap(buffer.floatChannelData)
         for channel in 0..<Int(channels) {
-            for frame in 0..<Int(rate) { data[channel][frame] = 0.25 }
+            for frame in 0..<frames { data[channel][frame] = 0.25 }
         }
         return buffer
     }
@@ -134,6 +135,26 @@ final class CaptureTimelineTests: XCTestCase {
         try writer.write(second(rate: 8_000, channels: 1), at: 4)
         writer.close()
         XCTAssertEqual(try sound(in: url), [true, false, false, false, true])
+    }
+
+    /// The converter holds up to half a second back at 8 kHz. That is not a gap, and
+    /// it is all in the file when the input changes back and when the file is closed.
+    func testSoundTheConverterHoldsBackIsNeitherAGapNorLost() throws {
+        let url = tempURL()
+        let writer = try MicFileWriter(url: url, format: second(rate: 48_000, channels: 1).format)
+        try writer.write(second(rate: 48_000, channels: 1), at: 0)
+        for tenth in 0..<17 {
+            try writer.write(second(rate: 8_000, channels: 1, seconds: 0.1), at: 1 + Double(tenth) / 10)
+        }
+        try writer.write(second(rate: 48_000, channels: 1), at: 2.7)
+        for tenth in 0..<13 {
+            try writer.write(second(rate: 8_000, channels: 1, seconds: 0.1), at: 3.7 + Double(tenth) / 10)
+        }
+        writer.close()
+
+        let file = try AVAudioFile(forReading: url)
+        XCTAssertEqual(Double(file.length) / file.processingFormat.sampleRate, 5, accuracy: 0.1)
+        XCTAssertEqual(try sound(in: url), [true, true, true, true, true])
     }
 
     func testAPausedSpanIsNotFilledIn() throws {
