@@ -185,4 +185,18 @@ final class SettingsSpec: AcceptanceCase {
         then(longAnswer).neverUnloadsWhileTheModelIsNeeded()
         then(longAnswer).unloadsAFullTimeoutAfterLastNeeded()
     }
+
+    func test_SETTINGS_23() async throws {
+        for cancelled in [try await when.cancelTheSpeechModelDownload(), try await when.cancelTheAIModelDownload()] {
+            then(cancelled).showsNoError()
+            then(cancelled).leavesNothingBehind()
+            then(cancelled).offersDownloadAgain()
+        }
+    }
+
+    func test_SETTINGS_24() async throws {
+        let continued = try await when.downloadAModelInTwoGoes()
+        then(continued).continuedFromWhereItStopped()
+        then(continued).usedOnlyTheWholeCheckedFile()
+    }
 }

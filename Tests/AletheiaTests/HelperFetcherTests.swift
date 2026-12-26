@@ -7,6 +7,8 @@ private final class StubProtocol: URLProtocol {
     enum Reply {
         case ok(Data)
         case status(Int)
+        /// HTTP 206 with this Content-Range.
+        case partial(Data, range: String?)
         case redirect(to: String)
         /// Sends `count` chunks of `size` bytes, a few ms apart, until the task is cancelled.
         case chunks(count: Int, size: Int)
@@ -45,6 +47,12 @@ private final class StubProtocol: URLProtocol {
         case .status(let code):
             let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+        case .partial(let data, let range):
+            let response = HTTPURLResponse(url: url, statusCode: 206, httpVersion: nil,
+                                           headerFields: range.map { ["Content-Range": $0] })!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
         case .redirect(let target):
             let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: nil,
@@ -184,6 +192,130 @@ final class HelperFetcherTests: XCTestCase {
         } catch let error as HelperError {
             XCTAssertEqual(error, .badStatus(404))
         }
+    }
+
+    // MARK: - Continuing a file
+
+    /// A file that already holds `start`, open for writing at its end.
+    private func openFile(after start: String) throws -> (FileHandle, URL) {
+        let (handle, file) = try tempHandle()
+        try handle.write(contentsOf: Data(start.utf8))
+        return (handle, file)
+    }
+
+    func testAWholeFileIsAskedForWithoutARange() async throws {
+        StubProtocol.reset { _ in .ok(Data("hello".utf8)) }
+        let (handle, file) = try tempHandle()
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await makeFetcher().stream(from: URL(string: "https://huggingface.co/a")!, into: handle) { _, _ in }
+        XCTAssertNil(try XCTUnwrap(StubProtocol.seen.first).value(forHTTPHeaderField: "Range"))
+    }
+
+    /// The rest is asked for after a redirect too, and added to what is there.
+    func testAFileIsContinuedFromWhereItStands() async throws {
+        StubProtocol.reset { request in
+            request.url?.host == "huggingface.co"
+                ? .redirect(to: "https://cdn-lfs.hf.co/file")
+                : .partial(Data("world".utf8), range: "bytes 6-10/11")
+        }
+        let (handle, file) = try openFile(after: "hello ")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let last = LockedBox<(Int64, Int64)>((0, 0))
+        try await makeFetcher().stream(from: URL(string: "https://huggingface.co/a")!, into: handle) { written, expected in
+            last.value = (written, expected)
+        }
+        try handle.close()
+        XCTAssertEqual(StubProtocol.seen.map { $0.value(forHTTPHeaderField: "Range") }, ["bytes=6-", "bytes=6-"])
+        XCTAssertEqual(StubProtocol.seen.map(\.httpMethod), ["GET", "GET"])
+        XCTAssertEqual(try Data(contentsOf: file), Data("hello world".utf8))
+        XCTAssertEqual(last.value.0, 11, "progress counts the bytes that were there")
+        XCTAssertEqual(last.value.1, 11)
+    }
+
+    /// Anything but exactly the rest of the file is refused with nothing written.
+    func testAnAnswerThatDoesNotContinueTheFileIsRefused() async throws {
+        let body = Data("other".utf8)
+        let answers: [StubProtocol.Reply] = [
+            .ok(body), .status(416), .partial(body, range: nil), .partial(body, range: "bytes 0-4/11"),
+            .partial(body, range: "bytes 6-8/11"), .partial(body, range: "bytes 6-10/*"),
+        ]
+        for answer in answers {
+            StubProtocol.reset { _ in answer }
+            let (handle, file) = try openFile(after: "hello ")
+            defer { try? FileManager.default.removeItem(at: file) }
+            do {
+                try await makeFetcher().stream(from: URL(string: "https://huggingface.co/a")!, into: handle) { _, _ in }
+                XCTFail("\(answer) must be refused")
+            } catch let error as HelperError {
+                XCTAssertEqual(error, .cannotResume, "\(answer)")
+                XCTAssertEqual(error.code, NetworkHelperConstants.cannotResumeCode)
+            }
+            try handle.close()
+            XCTAssertEqual(try Data(contentsOf: file), Data("hello ".utf8), "\(answer)")
+        }
+    }
+
+    /// The app decides where a file stands, so the server is only ever told a
+    /// small step number, and the bytes after that step are written again.
+    func testAContinuedAssetStartsAtAWholeStep() async throws {
+        let step = Int(HelperFetcher.resumeStep)
+        StubProtocol.reset { _ in .partial(Data("world".utf8), range: "bytes \(step)-\(step + 4)/\(step + 5)") }
+        let (handle, file) = try tempHandle()
+        defer { try? FileManager.default.removeItem(at: file) }
+        try handle.seek(toOffset: UInt64(step))
+        try handle.write(contentsOf: Data("wor".utf8))
+        try await makeFetcher().download(.whisperBaseEn, into: handle) { _, _ in }
+        try handle.close()
+        XCTAssertEqual(StubProtocol.seen.map { $0.value(forHTTPHeaderField: "Range") }, ["bytes=\(step)-"])
+        let written = try Data(contentsOf: file)
+        XCTAssertEqual(written.count, step + 5)
+        XCTAssertEqual(Data(written.suffix(5)), Data("world".utf8))
+    }
+
+    func testResumeOffsetsAreWholeStepsUpToALimit() {
+        let step = HelperFetcher.resumeStep
+        XCTAssertEqual(HelperFetcher.resumeOffset(from: 0), 0)
+        XCTAssertEqual(HelperFetcher.resumeOffset(from: step - 1), 0)
+        XCTAssertEqual(HelperFetcher.resumeOffset(from: step), step)
+        XCTAssertEqual(HelperFetcher.resumeOffset(from: 3 * step + 7), 3 * step)
+        let last = HelperFetcher.maxResumeSteps * step
+        XCTAssertEqual(HelperFetcher.resumeOffset(from: UInt64.max), last)
+        for model in LlamaModel.allCases {
+            XCTAssertLessThan(UInt64(model.expectedBytes), last, "\(model) could not be continued to its end")
+        }
+    }
+
+    func testAMissingFileIsStillReportedAsSuchWhenContinuing() async throws {
+        StubProtocol.reset { _ in .status(404) }
+        let (handle, file) = try openFile(after: "hello ")
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            try await makeFetcher().stream(from: URL(string: "https://huggingface.co/a")!, into: handle) { _, _ in }
+            XCTFail("404 must fail")
+        } catch let error as HelperError {
+            XCTAssertEqual(error, .badStatus(404))
+        }
+    }
+
+    func testAnUnsolicitedPartIsRefused() async throws {
+        StubProtocol.reset { _ in .partial(Data("world".utf8), range: "bytes 6-10/11") }
+        let (handle, file) = try tempHandle()
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
+            try await makeFetcher().stream(from: URL(string: "https://huggingface.co/a")!, into: handle) { _, _ in }
+            XCTFail("a part must not pass for the whole file")
+        } catch let error as HelperError {
+            XCTAssertEqual(error, .badStatus(206))
+        }
+    }
+
+    func testContentRangeIsReadStrictly() {
+        XCTAssertEqual(HelperFetcher.totalBytes(inContentRange: "bytes 6-10/11", from: 6), 11)
+        for bad in ["bytes 6-10/12", "bytes 6-5/6", "bytes 6-/11", "bytes 6-10", "items 6-10/11", "",
+                    "bytes 6-\(Int64.max)/\(Int64.min)", "bytes 60-10/11"] {
+            XCTAssertNil(HelperFetcher.totalBytes(inContentRange: bad, from: 6), bad)
+        }
+        XCTAssertNil(HelperFetcher.totalBytes(inContentRange: nil, from: 6))
     }
 
     func testAppcastMustBeAJSONObject() async throws {

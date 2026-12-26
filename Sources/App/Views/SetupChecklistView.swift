@@ -120,7 +120,7 @@ struct SetupChecklistView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.accent.color)
             } else if let action = item.action {
-                actionButton(action, isCurrent: isCurrent)
+                actionOrCancelButton(action, isCurrent: isCurrent)
             }
         }
         .padding(.horizontal, 20)
@@ -128,6 +128,18 @@ struct SetupChecklistView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(isCurrent ? Theme.accentTint.color : .clear)
         .accessibilityElement(children: .contain)
+    }
+
+    /// The step's button, or Cancel while its model downloads.
+    @ViewBuilder
+    private func actionOrCancelButton(_ action: SetupAction, isCurrent: Bool) -> some View {
+        if action == .downloadTranscriptionModel, whisperDownloader.isDownloading {
+            CancelDownloadButton { whisperDownloader.cancel() }
+        } else if action == .downloadBuiltInModel, llamaDownloader.isDownloading {
+            CancelDownloadButton { llamaDownloader.cancel() }
+        } else {
+            actionButton(action, isCurrent: isCurrent)
+        }
     }
 
     @ViewBuilder

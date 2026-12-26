@@ -130,6 +130,15 @@ final class AIEngineProblemTests: XCTestCase {
     }
 
     @MainActor
+    func testACancelledDownloadIsNoFailure() async {
+        let controller = AIEngineRecoveryController()
+        let ok = await controller.run(.builtInModelMissing) { _, _ in throw CancellationError() }
+        XCTAssertFalse(ok, "the request that needed the model isn't retried")
+        XCTAssertFalse(controller.isWorking)
+        XCTAssertNil(controller.failure)
+    }
+
+    @MainActor
     func testControllerShowsStatusAndZeroProgressForADownloadWhileItRuns() async {
         let controller = AIEngineRecoveryController()
         var duringStatus = ""
