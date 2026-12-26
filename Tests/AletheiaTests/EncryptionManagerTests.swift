@@ -29,8 +29,8 @@ final class EncryptionManagerTests: XCTestCase {
 
     func testEnableCreatesKeystoreAndUnlocks() throws {
         let m = manager(root: tempRoot)
-        var changed = 0
-        m.onProtectionChanged = { changed += 1 }
+        var changes: [EncryptionManager.State] = []
+        m.onProtectionChanged = { [unowned m] in changes.append(m.state) }
 
         try m.enableAndWait(passphrase: "recovery phrase", iterations: fastIterations)
 
@@ -38,7 +38,7 @@ final class EncryptionManagerTests: XCTestCase {
         XCTAssertTrue(m.isEnabled)
         XCTAssertTrue(m.protector.isEncrypting)
         XCTAssertTrue(Keystore.exists(at: tempRoot))
-        XCTAssertEqual(changed, 1)
+        XCTAssertEqual(changes, [.converting, .unlocked], "the stores are closed for the conversion, then opened")
     }
 
     func testEnableTwiceThrows() throws {

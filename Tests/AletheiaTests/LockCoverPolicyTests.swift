@@ -127,7 +127,9 @@ final class PatientChatWindowTests: XCTestCase {
         let body = String(source[start.lowerBound...])
         for needle in [
             "LockCoverPolicy.contentInteractionEnabled(isLocked: appLock.isLocked)",
-            ".allowsHitTesting(interactive)", ".accessibilityHidden(!interactive)", ".disabled(!interactive)",
+            ".allowsHitTesting(interactive)", ".disabled(!interactive)",
+            // The covers behind the app lock; the conversion's own stays readable.
+            ".disabled(!unlocked)", ".accessibilityHidden(!unlocked)",
             // The passphrase and missing-keystore covers hide the page from VoiceOver too.
             ".accessibilityHidden(!covers.isEmpty)",
             "LockCoverPolicy.resignsFirstResponder(", "makeFirstResponder(nil)",
