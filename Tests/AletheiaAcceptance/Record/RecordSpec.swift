@@ -326,6 +326,25 @@ final class RecordSpec: AcceptanceCase {
         then(bench).menuBarShowsTheHeadphonesTip(false)
     }
 
+    func test_RECORD_26() async throws {
+        let visit = try await given.aPatientWithASession()
+        try given.callAudioIsAvailable(bench)
+        await when.pressRecord(on: bench, visit)
+
+        await when.callAudioIsCutOff(on: bench)
+        then(bench).hasConnectedCallAudio(times: 2)
+        then(bench).stillRecording(visit.session)
+        then(bench).saysOnlyTheMicrophoneIsRecorded(false)
+        then(bench).warnsOfNothing()
+
+        given.callAudioCannotReturn(bench)
+        await when.callAudioIsCutOff(on: bench)
+        then(bench).stillRecording(visit.session)
+        then(bench).saysOnlyTheMicrophoneIsRecorded(true)
+        then(bench).warnsAlikeInMainWindowAndMenuBar(count: 1)
+        then(bench).notifiedOnceEach([Copy.notifyCallAudioStopped])
+    }
+
     func test_RECORD_27() async throws {
         let visit = try await given.aPatientWithASession(named: "Jane Doe")
 

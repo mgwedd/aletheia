@@ -7,6 +7,8 @@ struct CallAudioDiagnostics: Equatable {
     /// What the most recent Record did about call audio.
     enum StartResult: Equatable {
         case notTried
+        /// Asked for; ScreenCaptureKit hasn't answered.
+        case starting
         case started
         /// `CallAudioStartPolicy` said not to try.
         case skipped
@@ -15,6 +17,7 @@ struct CallAudioDiagnostics: Equatable {
         var label: String {
             switch self {
             case .notTried: return "no recording yet this launch"
+            case .starting: return "asked for, not started yet"
             case .started: return "started"
             case .skipped: return "skipped (access not confirmed, already tried this launch)"
             case .failed(let reason): return "failed: \(reason)"
@@ -47,7 +50,7 @@ struct CallAudioDiagnostics: Equatable {
     var hasProblem: Bool {
         switch lastStart {
         case .skipped, .failed: return true
-        case .notTried, .started: return streamDisrupted || disruptions > 0
+        case .notTried, .starting, .started: return streamDisrupted || disruptions > 0
         }
     }
 

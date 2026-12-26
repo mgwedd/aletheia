@@ -3,7 +3,7 @@ import ScreenCaptureKit
 import XCTest
 @testable import Aletheia
 
-/// `SystemAudioCapture.start()` makes one `SCShareableContent` call, so a
+/// `SystemAudioCapture.startStream()` makes one `SCShareableContent` call, so a
 /// declined grant must surface as Aletheia's own actionable message rather
 /// than a raw ScreenCaptureKit error. The live calls can't run here, but the
 /// mapping they feed into can.
@@ -35,34 +35,51 @@ final class SystemAudioCaptureTests: XCTestCase {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("call-\(UUID().uuidString).caf")
         defer { try? FileManager.default.removeItem(at: url) }
         let capture = SystemAudioCapture()
-        capture.fileURL = url
+        try capture.open(at: url)
 
         capture.isPaused = true
-        capture.write(try buffer(), level: 0.5)
+        capture.track.write(try buffer(), level: 0.5)
         XCTAssertEqual(capture.writtenLevel.latest(maxAge: 60), 0, "a dropped buffer isn't recorded sound")
 
         capture.isPaused = false
-        capture.write(try buffer(), level: 0.5)
+        capture.track.write(try buffer(), level: 0.5)
         XCTAssertEqual(capture.writtenLevel.latest(maxAge: 60), 0.5)
     }
 
-    @MainActor
-    func testAFailedWriteIsReportedOnceAndNotAsAStoppedStream() throws {
+    func testAFailedWriteIsReportedOnce() throws {
         let missing = FileManager.default.temporaryDirectory
             .appendingPathComponent("missing-\(UUID().uuidString)", isDirectory: true)
+        let track = CallTrackFile()
+        track.open(at: missing.appendingPathComponent("call.caf"))
+
+        XCTAssertNotNil(track.write(try buffer(), level: 0.5))
+        XCTAssertNil(track.write(try buffer(), level: 0.5), "once is enough")
+        XCTAssertEqual(track.writtenLevel.latest(maxAge: 60), 0)
+    }
+
+    @MainActor
+    func testAPauseBeforeTheStreamHasOpenedIsKept() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("call-\(UUID().uuidString).caf")
+        defer { try? FileManager.default.removeItem(at: url) }
         let capture = SystemAudioCapture()
-        capture.fileURL = missing.appendingPathComponent("call.caf")
-        var failures = 0
-        var stops = 0
-        capture.onWriteFailure = { _ in failures += 1 }
-        capture.onError = { _ in stops += 1 }
+        try capture.open(at: url)
+        capture.isPaused = true
 
-        capture.write(try buffer(), level: 0.5)
-        capture.write(try buffer(), level: 0.5)
+        capture.track.write(try buffer(), level: 0.5)
 
-        XCTAssertEqual(failures, 1)
-        XCTAssertEqual(stops, 0)
-        XCTAssertEqual(capture.writtenLevel.latest(maxAge: 60), 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "nothing said while paused is saved")
+    }
+
+    func testAudioFromAStreamThatWasGivenUpOnIsNotWanted() {
+        let track = CallTrackFile()
+        let old = NSObject(), new = NSObject()
+        track.open(at: FileManager.default.temporaryDirectory.appendingPathComponent("call-\(UUID().uuidString).caf"))
+        track.accept(from: ObjectIdentifier(old))
+        track.accept(from: ObjectIdentifier(new))
+        XCTAssertFalse(track.accepts(ObjectIdentifier(old)))
+        XCTAssertTrue(track.accepts(ObjectIdentifier(new)))
+        track.close()
+        XCTAssertFalse(track.accepts(ObjectIdentifier(new)))
     }
 
     // MARK: single display fetch

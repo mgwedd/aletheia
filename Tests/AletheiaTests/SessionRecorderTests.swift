@@ -1,5 +1,6 @@
 import Combine
 import CryptoKit
+import ScreenCaptureKit
 import XCTest
 @testable import Aletheia
 
@@ -479,24 +480,203 @@ final class SessionRecorderTests: XCTestCase {
         XCTAssertEqual(seen().urgent, [.callAudioNotRecorded], "its silence isn't a second notice")
     }
 
-    func testCallAudioThatStopsPartWayIsReportedOnce() {
+    func testCallAudioThatStopsPartWayIsReportedOnce() async {
         struct Gone: Error {}
         let recorder = SessionRecorder()
         let seen = watched(recorder)
+        recorder.callAudioRestarts = CallAudioRestartPolicy(delays: [])
         recorder.beginSimulatedRecordingForTesting()
-        recorder.callAudioStopped(Gone())
-        recorder.callAudioStopped(Gone())
+        for _ in 0..<2 {
+            recorder.callAudioStopped(Gone())
+            await recorder.callAudioTask?.value
+        }
         XCTAssertEqual(seen().urgent, [.callAudioStopped])
         XCTAssertNotNil(recorder.callAudioProblem)
+        XCTAssertTrue(recorder.isRecording)
     }
 
-    func testCallAudioThatDidNotStartIsNotAlsoReportedAsStopped() {
+    // MARK: Call audio that is slow, or stops part-way
+
+    /// Starts a recording whose call stream opens, and reopens, through `opening`.
+    private func record(
+        with recorder: SessionRecorder, into dest: URL, opening: @escaping () async throws -> Void
+    ) async {
+        recorder.callAudioGrants = CallAudioGrantStore(
+            defaults: UserDefaults(suiteName: "SessionRecorderTests-\(UUID().uuidString)")!, build: "test")
+        recorder.callStreamStartOverride = opening
+        _ = await recorder.start(
+            micURL: dest.appendingPathComponent("mic.caf"), callURL: dest.appendingPathComponent("call.caf"),
+            context: context(UUID()))
+    }
+
+    func testRecordingIsUnderWayAndCanBeStoppedWhileCallAudioNeverAnswers() async {
+        let (recorder, tempRoot, _, dest) = makeStagingRecorder()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        let began = Date()
+        // Waiting on another task's value ignores cancellation, as a hung system call does.
+        let hung = Task.detached { try? await Task.sleep(nanoseconds: 60_000_000_000) }
+        defer { hung.cancel() }
+        await record(with: recorder, into: dest) { _ = await hung.value }
+
+        XCTAssertTrue(recorder.isRecording)
+        XCTAssertFalse(recorder.isStarting)
+        XCTAssertTrue(recorder.warnings.isEmpty)
+        await recorder.stop()
+
+        XCTAssertEqual(recorder.state, .idle)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dest.appendingPathComponent("mic.caf").path))
+        XCTAssertLessThan(Date().timeIntervalSince(began), 30)
+    }
+
+    func testCallAudioThatStopsIsOpenedAgainWithoutBotheringAnyone() async {
+        struct Gone: Error {}
+        let (recorder, tempRoot, _, dest) = makeStagingRecorder()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        let seen = watched(recorder)
+        recorder.callAudioRestarts = CallAudioRestartPolicy(delays: [0])
+        var opened = 0
+        await record(with: recorder, into: dest) { opened += 1 }
+        await recorder.callAudioTask?.value
+        XCTAssertEqual(opened, 1)
+
+        recorder.callAudioStopped(Gone())
+        await recorder.callAudioTask?.value
+
+        XCTAssertEqual(opened, 2)
+        XCTAssertTrue(recorder.isRecording)
+        XCTAssertTrue(seen().shown.isEmpty)
+        XCTAssertNil(recorder.callAudioProblem)
+        await recorder.stop()
+    }
+
+    func testCallAudioThatCannotBeOpenedAgainIsGivenUpAndReported() async {
+        struct Gone: Error {}
+        let (recorder, tempRoot, _, dest) = makeStagingRecorder()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        let seen = watched(recorder)
+        recorder.callAudioRestarts = CallAudioRestartPolicy(delays: [0, 0])
+        var opened = 0
+        await record(with: recorder, into: dest) {
+            opened += 1
+            if opened > 1 { throw Gone() }
+        }
+        await recorder.callAudioTask?.value
+
+        recorder.callAudioStopped(Gone())
+        await recorder.callAudioTask?.value
+
+        XCTAssertEqual(opened, 3, "the first stream and two more tries")
+        XCTAssertEqual(seen().urgent, [.callAudioStopped])
+        XCTAssertNotNil(recorder.callAudioProblem)
+        XCTAssertTrue(recorder.isRecording, "the microphone carries on")
+        await recorder.stop()
+    }
+
+    func testCallAudioTheUserStoppedIsNotOpenedAgain() async {
+        let (recorder, tempRoot, _, dest) = makeStagingRecorder()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        let seen = watched(recorder)
+        recorder.callAudioRestarts = CallAudioRestartPolicy(delays: [0, 0])
+        var opened = 0
+        await record(with: recorder, into: dest) { opened += 1 }
+        await recorder.callAudioTask?.value
+
+        recorder.callAudioStopped(
+            NSError(domain: SCStreamErrorDomain, code: SCStreamError.Code.userStopped.rawValue))
+        await recorder.callAudioTask?.value
+
+        XCTAssertEqual(opened, 1)
+        XCTAssertEqual(seen().urgent, [.callAudioStopped])
+        await recorder.stop()
+    }
+
+    func testCallAudioThatIsAwayForLongerIsReportedAndTheReportWithdrawnWhenItReturns() async {
+        struct Gone: Error {}
+        let (recorder, tempRoot, _, dest) = makeStagingRecorder()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        let seen = watched(recorder)
+        recorder.callAudioRestarts = CallAudioRestartPolicy(delays: [0])
+        recorder.callLossGrace = 0
+        var opened = 0
+        var canReturn = false
+        await record(with: recorder, into: dest) {
+            opened += 1
+            while opened > 1, !canReturn { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        await recorder.callAudioTask?.value
+
+        recorder.callAudioStopped(Gone())
+        let deadline = Date().addingTimeInterval(5)
+        while recorder.warnings.isEmpty, Date() < deadline { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(recorder.warnings, [.callAudioStopped])
+
+        canReturn = true
+        await recorder.callAudioTask?.value
+        XCTAssertEqual(seen().cleared, [.callAudioStopped])
+        XCTAssertTrue(recorder.warnings.isEmpty)
+        XCTAssertNil(recorder.callAudioProblem)
+        await recorder.stop()
+    }
+
+    func testASilentCallThatIsPickedUpAgainIsNotNotifiedTwice() async {
         struct Gone: Error {}
         let recorder = SessionRecorder()
         let seen = watched(recorder)
+        recorder.callAudioRestarts = CallAudioRestartPolicy(delays: [0])
+        recorder.callLossGrace = 0
+        var canReturn = false
+        recorder.callStreamStartOverride = {
+            while !canReturn { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        func listen() {
+            for _ in 0..<10 { recorder.updateLevels(dt: 1, rawMicLevel: 0.4, rawCallLevel: 0) }
+        }
+        recorder.beginSimulatedRecordingForTesting(grace: 5)
+        listen()
+        recorder.callAudioStopped(Gone())
+        let deadline = Date().addingTimeInterval(5)
+        while !recorder.warnings.contains(.callAudioStopped), Date() < deadline {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        listen()
+        XCTAssertEqual(recorder.warnings, [.callAudioStopped], "one reason at a time")
+
+        canReturn = true
+        await recorder.callAudioTask?.value
+        listen()
+
+        XCTAssertEqual(recorder.warnings, [.callAudioSilent])
+        XCTAssertEqual(seen().urgent, [.callAudioSilent, .callAudioStopped])
+    }
+
+    func testStoppingTheRecordingEndsTheTriesToGetCallAudioBack() async {
+        struct Gone: Error {}
+        let (recorder, tempRoot, _, dest) = makeStagingRecorder()
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        let seen = watched(recorder)
+        recorder.callAudioRestarts = CallAudioRestartPolicy(delays: [30])
+        var opened = 0
+        await record(with: recorder, into: dest) { opened += 1 }
+        await recorder.callAudioTask?.value
+        recorder.callAudioStopped(Gone())
+
+        await recorder.stop()
+        await recorder.callAudioTask?.value
+
+        XCTAssertEqual(opened, 1)
+        XCTAssertTrue(seen().shown.isEmpty)
+        XCTAssertEqual(recorder.state, .idle)
+    }
+
+    func testCallAudioThatDidNotStartIsNotAlsoReportedAsStopped() async {
+        struct Gone: Error {}
+        let recorder = SessionRecorder()
+        let seen = watched(recorder)
+        recorder.callAudioRestarts = CallAudioRestartPolicy(delays: [])
         recorder.beginSimulatedRecordingForTesting()
         recorder.callAudioDidNotStart("denied", expected: true)
         recorder.callAudioStopped(Gone())
+        await recorder.callAudioTask?.value
         XCTAssertEqual(seen().shown, [.callAudioNotRecorded])
     }
 
@@ -505,6 +685,7 @@ final class SessionRecorderTests: XCTestCase {
         let (recorder, tempRoot, _, dest) = makeStagingRecorder()
         defer { try? FileManager.default.removeItem(at: tempRoot) }
         let seen = watched(recorder)
+        recorder.callAudioRestarts = CallAudioRestartPolicy(delays: [])
         recorder.audioCaptureStartOverride = { _, _ in
             await MainActor.run { recorder.callAudioStopped(Gone()) }
         }
@@ -512,6 +693,7 @@ final class SessionRecorderTests: XCTestCase {
             micURL: dest.appendingPathComponent("mic.caf"), callURL: dest.appendingPathComponent("call.caf"),
             context: context(UUID()))
         recorder.audioCaptureStartOverride = nil
+        await recorder.callAudioTask?.value
         XCTAssertEqual(seen().urgent, [.callAudioStopped])
         await recorder.stop()
     }

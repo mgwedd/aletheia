@@ -78,6 +78,11 @@ final class MicRecorder {
 
     private var fileURL: URL?
 
+    /// Shared with the call track, so a gap in this one is filled and the two stay in step.
+    private let timeline: CaptureTimeline
+
+    init(timeline: CaptureTimeline = CaptureTimeline()) { self.timeline = timeline }
+
     func start(to url: URL) throws {
         guard !isRunning else { throw MicRecorderError.alreadyRunning }
         guard Self.permissionStatus == .authorized else { throw MicRecorderError.permissionDenied }
@@ -169,17 +174,24 @@ final class MicRecorder {
         // instead (see SpeakerLeakageFilter); headphones avoid it entirely.
         // AVAudioEngine allows one tap per bus, so any earlier one goes first.
         engine.inputNode.removeTap(onBus: 0)
-        engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+        engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, time in
             guard let self else { return }
+            let arrival = CaptureTimeline.now()
             let level = AudioLevel.level(of: buffer)
             if let level { self.levelSource.publish(level) }
-            guard !self.isPaused else { return }
+            guard !self.isPaused else {
+                self.writer?.flushHeaderIfDue()
+                return
+            }
+            let start = CaptureTimeline.startTime(
+                stamp: time.isHostTimeValid ? AVAudioTime.seconds(forHostTime: time.hostTime) : nil,
+                arrival: arrival,
+                duration: Double(buffer.frameLength) / buffer.format.sampleRate)
             do {
-                try self.writer?.write(buffer)
+                try self.writer?.write(buffer, at: self.timeline.offset(of: start))
                 if let level { self.writtenLevel.publish(level) }
-                if let fileURL = self.fileURL {
-                    AudioCrashSafety.flushHeader(at: fileURL)
-                }
+            } catch MicFileWriterError.closed {
+                // The recording was stopped while this buffer was on its way.
             } catch {
                 self.noteWriteFailure(error)
             }
