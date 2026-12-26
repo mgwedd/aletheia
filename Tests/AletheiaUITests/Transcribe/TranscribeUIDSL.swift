@@ -9,7 +9,8 @@ extension Copy {
     static let transcribeAgain = "Transcribe Again"
     static let callAudio = "Call audio"
     static let onlyYourMicrophone = "Only your microphone was recorded"
-    static let dismissNotice = "Dismiss"
+    /// By identifier: the license strip above has a Dismiss of its own.
+    static let dismissNotice = "dismiss-transcript-notice"
 }
 
 /// The transcript tab on screen.

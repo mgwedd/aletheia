@@ -136,6 +136,11 @@ enum FixtureMode {
         }
     }
 
+    /// When a seeded consent was given. Fixed, so that the line which shows it is
+    /// as long at any hour: "10:50 PM" needs more room than "8:53 PM".
+    private static let consentTime = Calendar.current.date(
+        from: DateComponents(year: 2025, month: 11, day: 14, hour: 16, minute: 36)) ?? Date()
+
     /// Builds the scenario's data once per run, before the first window exists.
     @MainActor static func seed(_ model: AppModel) {
         guard isFirstLaunchOfRun else { return }
@@ -173,7 +178,7 @@ enum FixtureMode {
                 try? store.saveSessionChat(messages, for: patient, session: session)
             }
             if seed.consentRecorded == true {
-                var capture = ConsentCapture()
+                var capture = ConsentCapture(openedAt: consentTime)
                 capture.confirmed = true
                 _ = try? model.recordConsent(capture, patient: patient, session: session)
             }
