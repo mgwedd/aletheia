@@ -281,9 +281,27 @@ final class PatientArchiveTests: XCTestCase {
         XCTAssertEqual(PatientArchive.fileSafe("..hidden"), "hidden")
         XCTAssertEqual(PatientArchive.fileSafe("  "), "Untitled")
         XCTAssertEqual(PatientArchive.fileSafe(String(repeating: "x", count: 200)).count, 80)
+        XCTAssertEqual(PatientArchive.fileSafe("नेहा शर्मा"), "नेहा शर्मा")
         let result = files(name: "../../etc/passwd", [session(date(2026, 1, 5), transcript: "x")])
         XCTAssertTrue(result.allSatisfy { ZipArchive.isValid(path: $0.path) }, "\(result.map(\.path))")
         XCTAssertEqual(files(name: "", [session(date(2026, 1, 5), transcript: "x")]).first?.path, "Patient records/Read me.txt")
+    }
+
+    /// A long name in a script that takes several bytes a letter still exports: every
+    /// path fits the zip's limit.
+    func testALongNameInAnyScriptStillMakesAZip() throws {
+        for name in [String(repeating: "漢字", count: 40), String(repeating: "क्षि ", count: 40), String(repeating: "👩‍👩‍👧", count: 40)] {
+            let date = Date(timeIntervalSince1970: 1_800_000_000)
+            let session = ArchiveSession(
+                date: date, transcript: "Hello.", notes: [ArchiveNote(formatName: "Progress summary", text: "Steady.")],
+                summary: "", consent: ["Who: Patient"])
+            var written = PatientArchive.files(
+                patientName: name, background: "", sessions: [session, session], exportedOn: date)
+            written += try PsychotherapyExport.archiveFiles(
+                patientName: name, entries: [PsychotherapyNoteEntry(date: date, note: "Private.", comments: [])],
+                exportedOn: date, authorized: true)
+            for file in written { XCTAssertTrue(ZipArchive.isValid(path: file.path), file.path) }
+        }
     }
 
     func testNotesBecomePlainTextWithoutMarkdownSymbols() {

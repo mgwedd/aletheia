@@ -372,11 +372,52 @@ final class DigestResumeTests: XCTestCase {
 
         // Each 50-minute transcript is about 1,250 characters; the long history (~5,000) is over this room.
         let room = 4_000
-        let result = DigestScheduler.scanSessions(store: store, patients: [short, long], room: room)
+        let result = DigestScheduler.scanSessions(store: store, patients: [short, long], room: room, memory: DigestScanMemory())
 
         XCTAssertNil(result.counts[short.id], "a history that fits needs no summaries")
         XCTAssertEqual(result.counts[long.id], DigestScheduler.Count(ready: 1, needed: 4), "a summary from any model counts as ready")
         XCTAssertEqual(Set(result.work.map(\.sessionID)), Set(sessions.dropFirst().map(\.id)))
+    }
+
+    /// The whole library is looked through every few minutes while the app is open.
+    func testScanReadsOnlyTheSessionsThatChangedSinceTheLastOne() throws {
+        let store = Store(root: root)
+        let patient = try store.createPatient(name: "Dana Cole")
+        let session = try store.createSession(for: patient)
+        let text = transcript(minutes: 200)
+        try store.saveTranscript(text, for: patient, session: session)
+        try store.saveDigest(SessionDigest(
+            model: "any", promptVersion: Prompts.digestVersion, transcriptFingerprint: NoteFreshness.fingerprint(of: text),
+            sections: [], sessionDigest: "s", createdAt: Date()
+        ), for: patient, session: session)
+        let file = store.sessionDir(for: patient, session: session).appendingPathComponent("transcript.txt")
+        let time = Date(timeIntervalSinceReferenceDate: 780_000_000)
+        try FileManager.default.setAttributes([.modificationDate: time], ofItemAtPath: file.path)
+
+        let memory = DigestScanMemory()
+        func count(as name: String = "Dana Cole") -> DigestScheduler.Count? {
+            let listed = Patient(id: patient.id, name: name, slug: patient.slug)
+            return DigestScheduler.scanSessions(store: store, patients: [listed], room: 1_000, memory: memory).counts[patient.id]
+        }
+        XCTAssertEqual(count(), DigestScheduler.Count(ready: 1, needed: 1))
+
+        // Other text of the same size and time: only reading it would show that the summary is out of date.
+        try Data(String(text.reversed()).utf8).write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: time], ofItemAtPath: file.path)
+        XCTAssertEqual(count(), DigestScheduler.Count(ready: 1, needed: 1), "an unchanged file is not read again")
+
+        // A real save is noticed, and so is the summary written for it.
+        let edited = text + "\n[200:00] You: one more line"
+        try store.saveTranscript(edited, for: patient, session: session)
+        XCTAssertEqual(count(), DigestScheduler.Count(ready: 0, needed: 1))
+        try store.saveDigest(SessionDigest(
+            model: "any", promptVersion: Prompts.digestVersion, transcriptFingerprint: NoteFreshness.fingerprint(of: edited),
+            sections: [], sessionDigest: "Dana spoke.", createdAt: Date(), clientName: "Dana"
+        ), for: patient, session: session)
+        XCTAssertEqual(count(), DigestScheduler.Count(ready: 1, needed: 1))
+
+        // A summary that calls the client by an earlier name doesn't count.
+        XCTAssertEqual(count(as: "Robin Cole"), DigestScheduler.Count(ready: 0, needed: 1))
     }
 
     // MARK: Pausing

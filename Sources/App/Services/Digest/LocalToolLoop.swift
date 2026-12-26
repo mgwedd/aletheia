@@ -34,6 +34,8 @@ enum PatientDigestMerger {
         let digestSessionCount: Int
         /// Subset of `digestSessionCount` that were merged into month blocks.
         let monthMergedSessionCount: Int
+        /// Subset of `digestSessionCount` whose digest was cut short to fit.
+        let cutSessionCount: Int
     }
 
     private static let monthFormatter: DateFormatter = {
@@ -58,7 +60,7 @@ enum PatientDigestMerger {
         characterBudget: Int
     ) -> Plan {
         guard !digests.isEmpty, characterBudget > 80 else {
-            return Plan(individualByDate: [:], monthBlocks: [], digestSessionCount: 0, monthMergedSessionCount: 0)
+            return Plan(individualByDate: [:], monthBlocks: [], digestSessionCount: 0, monthMergedSessionCount: 0, cutSessionCount: 0)
         }
         let ordered = digests.sorted { $0.date > $1.date }
         let recentSlice = Array(ordered.prefix(max(0, recentIndividualLimit)))
@@ -67,6 +69,7 @@ enum PatientDigestMerger {
         var remaining = characterBudget
         var individualByDate: [Date: String] = [:]
         var digestCount = 0
+        var cutCount = 0
 
         // Reserve up to half of the digest budget for older month-merged history when older sessions exist.
         let recentCap = olderSlice.isEmpty ? characterBudget : max(characterBudget / 2, characterBudget - olderSlice.count * 450)
@@ -79,8 +82,9 @@ enum PatientDigestMerger {
             let available = min(remaining, recentCap - recentUsed) - prefix.count - 2
                 - UntrustedText.tagOverhead(.digest)
             guard available > 60 else { break }
-            let body = fitDigest(trimmed, limit: available)
-            let block = prefix + UntrustedText(.digest, body).rendered
+            let fitted = DigestShortening.fit(trimmed, to: available)
+            if fitted.cut { cutCount += 1 }
+            let block = prefix + UntrustedText(.digest, fitted.text).rendered
             individualByDate[item.date] = individualByDate[item.date].map { $0 + "\n\n" + block } ?? block
             let cost = block.count + 2
             remaining -= cost
@@ -93,7 +97,8 @@ enum PatientDigestMerger {
                 individualByDate: individualByDate,
                 monthBlocks: [],
                 digestSessionCount: digestCount,
-                monthMergedSessionCount: 0
+                monthMergedSessionCount: 0,
+                cutSessionCount: cutCount
             )
         }
 
@@ -137,13 +142,9 @@ enum PatientDigestMerger {
                 let lead = "[\(item.tag)] \(dateStr): "
                 let roomForItem = min(perSessionLimit, remaining - usedInMonth) - lead.count - 1
                 guard roomForItem > 40 else { break }
-                let compact = item.digest
-                    .split(whereSeparator: \.isNewline)
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " ")
-                let body = fitDigest(compact, limit: roomForItem)
-                let entry = lead + body
+                let fitted = DigestShortening.fit(item.digest, to: roomForItem, onOneLine: true)
+                if fitted.cut { cutCount += 1 }
+                let entry = lead + fitted.text
                 lines.append(entry)
                 includedTags.append(item.tag)
                 includedSources.append(CitationSource(tag: item.tag, date: item.date, folderName: item.folderName))
@@ -169,14 +170,9 @@ enum PatientDigestMerger {
             individualByDate: individualByDate,
             monthBlocks: monthBlocks,
             digestSessionCount: digestCount,
-            monthMergedSessionCount: monthMergedCount
+            monthMergedSessionCount: monthMergedCount,
+            cutSessionCount: cutCount
         )
-    }
-
-    private static func fitDigest(_ text: String, limit: Int) -> String {
-        guard text.count > limit else { return text }
-        guard limit > 24 else { return String(text.prefix(max(0, limit))) }
-        return String(text.prefix(limit - 18)) + "… [digest cut]"
     }
 }
 
@@ -337,6 +333,9 @@ struct LocalToolScope {
         }
         let totalHits = result.totalMentions
         let sessionHits = result.sessionsWithHits
+        // What was searched: a date in the query itself narrows it further.
+        let searched = "\(result.sessionsSearched) session\(result.sessionsSearched == 1 ? "" : "s")"
+            + (result.dateRange.map { " from \($0.text)" } ?? "")
         let stage = "Searched \"\(query)\" · \(totalHits) hit\(totalHits == 1 ? "" : "s") in \(sessionHits) session\(sessionHits == 1 ? "" : "s")"
 
         guard !result.hits.isEmpty else {
@@ -344,14 +343,14 @@ struct LocalToolScope {
                 call: call,
                 isError: false,
                 stageTitle: stage,
-                output: "Search for \"\(query)\": 0 matches across \(filtered.count) session\(filtered.count == 1 ? "" : "s").",
+                output: "Search for \"\(query)\": 0 matches across \(searched).",
                 readTranscriptTags: [],
                 readDigestTags: []
             )
         }
 
         var lines: [String] = [
-            "Search for \"\(query)\": \(totalHits) match\(totalHits == 1 ? "" : "es") in \(sessionHits) of \(filtered.count) session\(filtered.count == 1 ? "" : "s")."
+            "Search for \"\(query)\": \(totalHits) match\(totalHits == 1 ? "" : "es") in \(sessionHits) of \(searched)."
         ]
         var used = lines[0].count
         var readTags = Set<String>()
@@ -495,9 +494,7 @@ struct LocalToolScope {
                     text += "\n\nSection details:\n" + sectionText
                 }
             }
-            if text.count > limit {
-                text = String(text.prefix(limit - 15)) + "… [truncated]"
-            }
+            text = DigestShortening.fit(text, to: limit).text
             return LocalToolOutcome(
                 call: call,
                 isError: false,
@@ -929,12 +926,14 @@ enum LocalToolLoop {
 /// Answers a chat question about a single session when its transcript exceeds
 /// the context budget. Short sessions that fit are passed straight through to
 /// `service.streamAnswerAboutSession`. Overflow sessions use the session digest,
-/// question-matched transcript passages, and (at `Normal` / `Focus`) the bounded
+/// the transcript's lines about risk and those matching the question, and (at `Normal` / `Focus`) the bounded
 /// `LocalToolLoop`.
 @MainActor
 enum LongSessionChat {
     static let headerReserve = 1_200
     static let digestShare = 2_500
+    /// The most of the session's start that goes in when no line matches the question.
+    static let openingLimit = 1_800
     /// Said with an answer whose session summary is `incomplete`.
     static let unfinishedSummaryNotice =
         "Part of this session's summary didn't finish, so something may be missing; check the transcript."
@@ -948,6 +947,7 @@ enum LongSessionChat {
         question: String,
         effort: AnswerEffort = .default,
         depth: AnswerDepth = .default,
+        riskPhrases: [String] = LongSessionNote.defaultRiskPhrases,
         sessionID: UUID,
         sessionDate: Date = Date(),
         folderName: String = "",
@@ -1050,42 +1050,36 @@ enum LongSessionChat {
                     )
                     let searchResult = SessionSearch.search(
                         [doc], question: question, characterBudget: passageLimit, filtersByDate: false)
-                    var passageBlocks: [String] = []
-                    var usedPassageChars = 0
-                    var passageLineCount = 0
-                    for hit in searchResult.hits {
-                        let block = hit.context.joined(separator: "\n")
-                        if usedPassageChars + block.count + 6 > passageLimit { break }
-                        passageBlocks.append(block)
-                        usedPassageChars += block.count + 6
-                        passageLineCount += hit.context.count
-                    }
-                    if passageBlocks.isEmpty {
-                        let lines = LongSessionNote.nonBlankLines(transcript).map(String.init)
-                        var fallback: [String] = []
+                    var blocks = searchResult.hits.map { LongSessionNote.LineBlock($0) }
+                    if blocks.isEmpty {
+                        // Nothing matches: the start of the session, line by line.
                         var chars = 0
-                        let cap = min(passageLimit, 1_800)
-                        for line in lines {
-                            if chars + line.count + 1 > cap { break }
-                            fallback.append(line)
+                        for (index, line) in transcript.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
                             chars += line.count + 1
-                        }
-                        if !fallback.isEmpty {
-                            passageBlocks = [fallback.joined(separator: "\n")]
-                            passageLineCount = fallback.count
+                            if chars > openingLimit { break }
+                            blocks.append(LongSessionNote.LineBlock(start: index, lines: [String(line)]))
                         }
                     }
+                    // Lines about risk are in every answer's passages, as `longSessionChatPreface`
+                    // says, in at most half the room, so the question keeps the other half.
+                    let candidates = blocks
+                    let found = await LongSessionNote.offMain {
+                        LongSessionNote.passages(
+                            in: transcript, blocks: [candidates], limit: passageLimit, strongCap: passageLimit / 3,
+                            riskLimit: passageLimit / 6, phrases: riskPhrases)
+                    }
+                    try Task.checkCancellation()
 
-                    let passagesText = passageBlocks.joined(separator: "\n[…]\n")
                     let searchStage = searchResult.unavailable
                         ? "Search could not run"
                         : "Searched session · \(searchResult.hits.count) matching passage\(searchResult.hits.count == 1 ? "" : "s")"
                     live(nil) { $0.recordCompletedStage(searchStage) }
 
-                    let baseMaterial = Prompts.sessionMaterial(.excerpts(digest: digestText, passages: passagesText))
+                    let baseMaterial = Prompts.sessionMaterial(
+                        .excerpts(digest: digestText, passages: found.text), preface: Prompts.longSessionChatPreface)
                     let totalLines = LongSessionNote.nonBlankLines(transcript).count
                     func makeCoverageLabel(toolLookups: Int) -> String {
-                        var text = "Read: a summary of the whole session (\(digest.sections.count) part\(digest.sections.count == 1 ? "" : "s")) plus \(passageLineCount) of \(totalLines) transcript lines"
+                        var text = "Read: a summary of the whole session (\(digest.sections.count) part\(digest.sections.count == 1 ? "" : "s")) plus \(found.lineCount) of \(totalLines) transcript lines"
                         if toolLookups > 0 {
                             text += " and \(toolLookups) follow-up lookup\(toolLookups == 1 ? "" : "s")"
                         }
@@ -1131,7 +1125,7 @@ enum LongSessionChat {
                     }
 
                     var chatService = service
-                    chatService.systemPrompt = makeSystem(.excerpts(digest: digestText, passages: passagesText, followUps: followUps))
+                    chatService.systemPrompt = makeSystem(.excerpts(digest: digestText, passages: found.text, followUps: followUps))
                     _ = try await builder.runStage(
                         prompt,
                         turns: turns,

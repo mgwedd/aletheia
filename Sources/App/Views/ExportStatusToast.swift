@@ -62,7 +62,7 @@ struct ExportStatusToast: View {
             }
             .controlSize(.small)
         }
-        .onAppear { Self.announce("Export ready") }
+        .onAppear { SpokenNotice.post("Export ready") }
     }
 
     private func failed(_ message: String) -> some View {
@@ -81,7 +81,7 @@ struct ExportStatusToast: View {
                     .controlSize(.small)
             }
         }
-        .onAppear { Self.announce("Export didn't finish") }
+        .onAppear { SpokenNotice.post("Export didn't finish") }
     }
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -104,11 +104,5 @@ struct ExportStatusToast: View {
         guard let patientCount = outcome.patientCount else { return "\(sessions), \(files) in a zip of text files.\(missing)" }
         let patients = patientCount == 1 ? "1 patient" : "\(patientCount) patients"
         return "\(patients), \(sessions), \(files) in a folder.\(missing)"
-    }
-
-    private static func announce(_ text: String) {
-        guard let app = NSApp else { return }
-        NSAccessibility.post(element: app, notification: .announcementRequested,
-                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 }

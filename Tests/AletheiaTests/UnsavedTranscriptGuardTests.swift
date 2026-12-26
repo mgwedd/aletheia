@@ -71,6 +71,43 @@ final class UnsavedTranscriptGuardTests: XCTestCase {
         XCTAssertEqual(both.promptMessage, "This session has changes you haven't saved: the transcript and the progress note.")
     }
 
+    /// Exports are made from what is saved, so they wait for the transcript and the
+    /// note. A comment is in none of them.
+    func testExportsWaitForUnsavedTranscriptAndNoteEdits() throws {
+        for edits: UnsavedEdits in [.transcript, .note, [.transcript, .comment]] {
+            let refusal = try XCTUnwrap(edits.exportRefusal)
+            XCTAssertTrue(refusal.contains("nothing was exported"), refusal)
+        }
+        XCTAssertNil(UnsavedEdits.comment.exportRefusal)
+        XCTAssertNil(UnsavedEdits().exportRefusal)
+    }
+
+    /// Settings exports from its own sheet and asks the open session through this.
+    func testTheOpenSessionsGuardCanBeFoundUntilItCloses() {
+        let guardian = UnsavedTranscriptGuard()
+        let owner = UUID()
+        guardian.attach(owner: owner, edits: { .transcript }, save: { false }, discard: {})
+        XCTAssertTrue(UnsavedTranscriptGuard.ofOpenSession === guardian)
+        XCTAssertNotNil(UnsavedTranscriptGuard.ofOpenSession?.unsavedEdits.exportRefusal)
+        guardian.detach(owner: owner)
+        XCTAssertNil(UnsavedTranscriptGuard.ofOpenSession)
+    }
+
+    /// Every export of the clinical record looks at the open session's edits first.
+    func testEveryRecordExportChecksForUnsavedEdits() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        for (file, function) in [
+            ("SessionDetailView", "private func exportSession("), ("PatientDetailView", "private func exportRecords("),
+            ("SettingsView", "private func chooseExportAllFolder("),
+        ] {
+            let source = try String(contentsOf: root.appendingPathComponent("Sources/App/Views/\(file).swift"), encoding: .utf8)
+            let start = try XCTUnwrap(source.range(of: function), file)
+            let body = source[start.upperBound...].components(separatedBy: "\n    }\n")[0]
+            XCTAssertTrue(body.contains("nsavedEdits.exportRefusal"), "\(file) exports without checking")
+        }
+    }
+
     func testStashedNoteDraftIsKeptPerSessionAndFormat() {
         let id = UUID()
         UnsavedNoteDrafts.stash("S: edited", saved: "S: calm", for: id, format: .soap)

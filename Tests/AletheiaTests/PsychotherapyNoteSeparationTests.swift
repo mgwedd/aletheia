@@ -1,3 +1,4 @@
+import PDFKit
 import XCTest
 @testable import Aletheia
 
@@ -77,6 +78,27 @@ final class PsychotherapyNoteSeparationTests: XCTestCase {
         XCTAssertThrowsError(try PsychotherapyExport.sessionDocument(
             patientName: "Jane Doe", date: date(5), note: " \n", authorized: true)
         ) { XCTAssertEqual($0 as? PsychotherapyExport.ExportError, .nothingToExport) }
+    }
+
+    /// The therapist typed this note, so an opener the tidying drops from a generated
+    /// note stays in it, in the single file and in the zip.
+    @MainActor func testExportsKeepTheWholeNoteAsTyped() throws {
+        let note = "Here are the topics she avoided:\n\n- her brother\n- the move"
+        let document = try PsychotherapyExport.sessionDocument(
+            patientName: "Jane Doe", date: date(5), note: note, authorized: true)
+        let word = try XCTUnwrap(ExportRenderer.data(for: .word, document: document))
+        let readBack = try NSAttributedString(
+            data: word, options: [.documentType: NSAttributedString.DocumentType.officeOpenXML], documentAttributes: nil)
+        XCTAssertTrue(readBack.string.contains("Here are the topics she avoided:"), readBack.string)
+        let pdf = try XCTUnwrap(ExportRenderer.data(for: .pdf, document: document))
+        XCTAssertTrue(PDFDocument(data: pdf)?.string?.contains("Here are the topics she avoided:") ?? false)
+
+        let files = try PsychotherapyExport.archiveFiles(
+            patientName: "Jane Doe", entries: [PsychotherapyNoteEntry(date: date(5), note: note, comments: [])],
+            exportedOn: date(6), authorized: true)
+        let text = try XCTUnwrap(files.first { $0.path.hasSuffix("/Psychotherapy note.txt") }).text
+        XCTAssertTrue(text.contains("Here are the topics she avoided:"), text)
+        XCTAssertTrue(text.contains("her brother"), text)
     }
 
     @MainActor func testExportErrorsReadInPlainWords() {

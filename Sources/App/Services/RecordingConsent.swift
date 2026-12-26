@@ -7,6 +7,8 @@ enum RecordingConsent {
     static let attestationText = "I obtained consent from everyone in this session to record it and to process the recording with AI."
 
     static let sheetTitle = "Record consent"
+    /// What VoiceOver calls the choice between the ways to consent.
+    static let methodLabel = "How consent was given"
     static let startRecordingTitle = "Start recording"
     static let chooseAudioTitle = "Choose Audio File…"
     static let saveConsentTitle = "Save"

@@ -3,14 +3,15 @@ import Foundation
 /// Holds a Summary note to its depth's word range. Small models drift past
 /// the target they are given, so a Summary longer than `AnswerDepth.summaryWordCeiling`
 /// keeps its whole sentences up to the ceiling, plus every later sentence with a
-/// risk phrase: a risk statement or denial is never dropped to make the length.
+/// risk phrase, in whatever person and tense the note puts it: a risk statement or
+/// denial is never dropped to make the length.
 /// No sentence is cut part-way. A note written to the therapist's own
 /// instructions is not trimmed (`LongSessionNote`).
 enum SummaryLength {
     /// `text`, or its leading whole sentences within `ceiling` words followed by
     /// any later sentence holding one of `phrases`.
     nonisolated static func trimmed(_ text: String, ceiling: Int, phrases: [String]) -> String {
-        fitted(text, ceiling: ceiling, matcher: RiskPhraseMatcher(phrases)).text
+        fitted(text, ceiling: ceiling, matcher: RiskPhraseMatcher(phrases, in: .note)).text
     }
 
     /// The trimmed text, and whether any sentence was left out of it.
@@ -45,7 +46,7 @@ enum SummaryLength {
         _ written: AsyncThrowingStream<String, Error>, ceiling: Int, phrases: [String],
         onLeftOut: (@Sendable () -> Void)? = nil
     ) -> AsyncThrowingStream<String, Error> {
-        let matcher = RiskPhraseMatcher(phrases)
+        let matcher = RiskPhraseMatcher(phrases, in: .note)
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {

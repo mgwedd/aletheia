@@ -2,12 +2,16 @@ import SwiftUI
 import AppKit
 
 /// The round mic at the trailing edge of the chat composer: press and hold to
-/// dictate, release to stop. Draws nothing at all when on-device recognition
+/// dictate, release to stop. VoiceOver's press and Space, which can't hold it,
+/// start it and stop it in turn. Draws nothing at all when on-device recognition
 /// isn't available, permission was refused, a reply is being sent, or a
 /// session is being recorded (`VoiceInputPolicy.showsMic`).
 struct VoiceMicControl: View {
     static let accessibilityIdentifier = "chat.voice.mic"
     static let tooltip = "Press and hold to record"
+    /// What VoiceOver calls it, which is what a press does.
+    static func accessibilityName(isRecording: Bool) -> String { isRecording ? "Stop dictating" : "Dictate" }
+    static let accessibilityHelp = "Press once to start and again to stop. Recognized on this Mac."
 
     @Binding var draft: String
     var isSending: Bool
@@ -19,6 +23,7 @@ struct VoiceMicControl: View {
     var onAvailableChange: (Bool) -> Void = { _ in }
 
     @StateObject private var dictation: VoiceDictation
+    @Environment(\.isPatientContentCovered) private var isCovered
     @State private var isPressed = false
     @State private var escMonitor: Any?
 
@@ -49,10 +54,17 @@ struct VoiceMicControl: View {
                     .gesture(hold)
                     .help(Self.tooltip)
                     .accessibilityElement()
-                    .accessibilityLabel("Dictate")
-                    .accessibilityHint(Text(Self.tooltip + ". Recognized on this Mac."))
+                    .accessibilityLabel(Self.accessibilityName(isRecording: dictation.isRecording))
+                    .accessibilityHint(Text(Self.accessibilityHelp))
                     .accessibilityIdentifier(Self.accessibilityIdentifier)
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { toggle() }
+                    // Reached with Tab while keyboard navigation is on, as a button is.
+                    .focusable(interactions: .activate)
+                    .onKeyPress(.space, phases: .down) { _ in
+                        toggle()
+                        return .handled
+                    }
             }
         }
         .onChange(of: available, initial: true) { _, now in onAvailableChange(now) }
@@ -62,6 +74,13 @@ struct VoiceMicControl: View {
         .onChange(of: resetToken) { _, _ in dictation.detach() }
         .onChange(of: isSending) { _, sending in if sending { dictation.detach() } }
         .onChange(of: isSessionRecording) { _, recording in if recording { dictation.detach() } }
+        .onChange(of: draft) { _, text in dictation.draftChanged(to: text) }
+        // Started with one press, nobody holds the button: the microphone goes off
+        // when the app locks or the user turns to another app. The words so far stay.
+        .onChange(of: isCovered) { _, covered in if covered { dictation.release() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            dictation.release()
+        }
         .onDisappear {
             dictation.detach()
             removeEscMonitor()
@@ -85,6 +104,12 @@ struct VoiceMicControl: View {
                 isPressed = false
                 dictation.release()
             }
+    }
+
+    private func toggle() {
+        guard !isPressed else { return }
+        let current = draft
+        Task { await dictation.toggle(currentDraft: current) { draft = $0 } }
     }
 
     private func installEscMonitor() {

@@ -96,8 +96,12 @@ struct GlobalSearchField: View {
 /// It listens for the key itself rather than through SwiftUI's
 /// `keyboardShortcut`: while an AppKit text view (the transcript, a note) has
 /// the cursor, that view claims ⌘F for its find bar and SwiftUI never sees it.
+///
+/// Not while a lock cover is up: the field is behind it, and what was typed
+/// next, a passphrase say, would go there.
 struct GlobalSearchHotkey: NSViewRepresentable {
     var isFocused: FocusState<Bool>.Binding
+    @Environment(\.isPatientContentCovered) private var isCovered
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -109,6 +113,7 @@ struct GlobalSearchHotkey: NSViewRepresentable {
 
     func updateNSView(_ view: NSView, context: Context) {
         let binding = isFocused
+        context.coordinator.isCovered = isCovered
         context.coordinator.focusSearch = { [weak view] in
             // SwiftUI's focus doesn't take the cursor from an AppKit text view, so
             // release it first, and toggle the state so a stale `true` re-focuses.
@@ -124,6 +129,7 @@ struct GlobalSearchHotkey: NSViewRepresentable {
 
     final class Coordinator {
         var focusSearch: () -> Void = {}
+        var isCovered = false
         private var monitor: Any?
 
         func attach(to view: NSView) {
@@ -131,7 +137,7 @@ struct GlobalSearchHotkey: NSViewRepresentable {
                 guard let self, let window = view?.window, event.window === window else { return event }
                 // Local monitors run on the main thread.
                 return MainActor.assumeIsolated {
-                    switch GlobalSearchShortcut.route(event, firstResponder: window.firstResponder) {
+                    switch GlobalSearchShortcut.route(event, firstResponder: window.firstResponder, isCovered: self.isCovered) {
                     case .focusSearch:
                         self.focusSearch()
                         return nil

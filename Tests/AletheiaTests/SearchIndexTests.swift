@@ -55,6 +55,43 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertEqual(index.counts().passages, 2)
     }
 
+    /// Locking the app closes the index on the main thread. Rewriting the file of
+    /// a large library takes seconds, so it must give way, and be done later.
+    func testClosingForALockStopsARewriteAndTheNextOneFinishesIt() throws {
+        let index = try XCTUnwrap(self.index)
+        let file = try XCTUnwrap(index.url)
+        func holdsRemovedWord() throws -> Bool { try Data(contentsOf: file).range(of: Data("garden".utf8)) != nil }
+        let (store, patient, session) = try makeStore()
+        try store.saveTranscript("[00:01] A: We talked about the garden.", for: patient, session: session)
+        index.flush()
+        try store.saveTranscript("[00:01] A: We talked about the lake.", for: patient, session: session)
+        index.flush()
+        XCTAssertTrue(try holdsRemovedWord(), "only a rewrite takes a removed word out of the file")
+
+        let closed = DispatchSemaphore(value: 0)
+        var asked = false
+        index.mayOpen = {   // asked by the rewrite as it starts, with the index held
+            guard !asked else { return true }
+            asked = true
+            DispatchQueue.global().async {
+                index.close(stoppingRewrite: true)
+                closed.signal()
+            }
+            Thread.sleep(forTimeInterval: 1)   // the close is waiting by now, on a busy Mac too
+            return true
+        }
+        index.compactIfNeeded()
+        closed.wait()
+        index.mayOpen = { true }
+        XCTAssertFalse(index.isOpen)
+        XCTAssertTrue(try holdsRemovedWord(), "the rewrite was given up")
+
+        index.reopen()
+        index.compactIfNeeded()
+        index.close()
+        XCTAssertFalse(try holdsRemovedWord(), "and done the next time")
+    }
+
     func testDeletingAPatientDropsItsTextStoredWithoutThePatientID() throws {
         let (store, patient, session) = try makeStore()
         try store.saveTranscript("[00:01] A: We talked about the garden.", for: patient, session: session)

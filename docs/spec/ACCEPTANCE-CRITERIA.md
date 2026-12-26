@@ -85,6 +85,7 @@ Import Audio… is for trying a build: only a test license offers it, and RECORD
 - **RECORD-23** Pick three or more files in **Import Audio…** → an alert asks for one file or two, and nothing is saved.
 - **RECORD-24** Open a session with a customer license → it offers **Record Session** but no **Import Audio…**.
 - **RECORD-25** Click **Record Session** for the first time on this Mac → before recording starts, a "Use headphones" alert says that on speakers your client's words can appear twice in the transcript, with **Start Recording** and **Cancel**; it never appears again, and until then the menu bar panel shows the same tip.
+- **RECORD-27** With VoiceOver on, start, pause, resume and stop a recording, from the session or the menu bar panel → VoiceOver says each one as it happens, naming no patient.
 
 
 ## 5. Transcribe (TRANSCRIBE)
@@ -243,10 +244,11 @@ Before you start: two patients with transcripts, notes and comments, one session
 - **EXPORT-08** Export a patient whose name has slashes or colons → illegal characters in the folder name become "-".
 - **EXPORT-09** Click **Export all records** on a patient's page → a single zip of text files appears, one folder per session.
 - **EXPORT-10** Click **Export** on a note and choose PDF, Word or Markdown → a save panel suggests a name and the file opens correctly.
-- **EXPORT-11** Export a whole session from its header → the file holds the patient's name, date, Summary and Transcript.
+- **EXPORT-11** Export a whole session from its header → the file holds the patient's name, the session's date and start time, Summary and Transcript.
 - **EXPORT-12** Pick a folder on a disk that isn't encrypted → a "This disk isn't encrypted" warning appears and nothing has been written to the folder.
 - **EXPORT-13** Click **Export psychotherapy notes…** for a patient with no psychotherapy notes or private comments → "No psychotherapy notes to export" appears before any confirmation or save panel, and nothing is written.
 - **EXPORT-14** Export all records when one saved note can't be read → the export finishes, the toast says 1 item couldn't be read, and the patient's "Read me.txt" names the session and the note, and says what an export never includes.
+- **EXPORT-15** Change a session's transcript or note without saving, then export the session, the patient's records or all records → a message says to save or discard the edits first, and nothing is exported.
 
 ## 12. Lock and privacy shield (LOCK)
 Before you start: a Mac that can authenticate with Touch ID or a password.

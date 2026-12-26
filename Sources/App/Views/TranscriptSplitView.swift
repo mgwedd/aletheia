@@ -55,7 +55,7 @@ struct TranscriptSplitView<Transcript: View, Comments: View>: View {
             }
             .onChange(of: revealToken) { _, _ in
                 let next = TranscriptSplit.revealingComments(collapsed: collapsed, total: total)
-                if next != collapsed { withAnimation(Self.animation) { collapsed = next } }
+                if next != collapsed { withAnimation(QuietUI.motion(Self.animation)) { collapsed = next } }
             }
         }
     }
@@ -94,15 +94,15 @@ struct TranscriptSplitView<Transcript: View, Comments: View>: View {
         switch result {
         case .resize(let newRatio):
             // A drag out of a strip opens the side as it crosses its slack.
-            if collapsed != nil { withAnimation(Self.animation) { collapsed = nil } }
+            if collapsed != nil { withAnimation(QuietUI.motion(Self.animation)) { collapsed = nil } }
             if newRatio != ratio { ratio = newRatio }
         case .collapse(let side):
-            if collapsed != side { withAnimation(Self.animation) { collapsed = side } }
+            if collapsed != side { withAnimation(QuietUI.motion(Self.animation)) { collapsed = side } }
         }
     }
 
     private func open(_ side: TranscriptSplit.Side, total: CGFloat) {
-        withAnimation(Self.animation) {
+        withAnimation(QuietUI.motion(Self.animation)) {
             ratio = TranscriptSplit.defaultRatio
             collapsed = TranscriptSplit.expanded(opening: side, total: total)
         }

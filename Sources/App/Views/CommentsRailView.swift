@@ -101,7 +101,7 @@ struct CommentsRailView: View {
                     if resolved.contains(where: { $0.id == id }) {
                         resolvedExpanded = true
                     }
-                    withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }
+                    withAnimation(QuietUI.motion(.snappy)) { proxy.scrollTo(id, anchor: .center) }
                 }
                 .onAppear {
                     guard let id = focusedCommentID else { return }
@@ -109,7 +109,7 @@ struct CommentsRailView: View {
                         resolvedExpanded = true
                     }
                     DispatchQueue.main.async {
-                        withAnimation(.snappy) { proxy.scrollTo(id, anchor: .center) }
+                        withAnimation(QuietUI.motion(.snappy)) { proxy.scrollTo(id, anchor: .center) }
                     }
                 }
             }
@@ -146,6 +146,8 @@ struct CommentsRailView: View {
                     .lineSpacing(2)
                     .foregroundStyle(Theme.text.color)
                     .fixedSize(horizontal: false, vertical: true)
+                    // What a click on the card does, which VoiceOver can't press.
+                    .accessibilityAction(named: Text("Show Passage")) { onFocus(comment.id) }
             }
             HStack(spacing: 2) {
                 Spacer()

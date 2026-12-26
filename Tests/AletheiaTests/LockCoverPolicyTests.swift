@@ -123,6 +123,8 @@ final class PatientChatWindowTests: XCTestCase {
         for needle in [
             "LockCoverPolicy.contentInteractionEnabled(isLocked: appLock.isLocked)",
             ".allowsHitTesting(interactive)", ".accessibilityHidden(!interactive)", ".disabled(!interactive)",
+            // The passphrase and missing-keystore covers hide the page from VoiceOver too.
+            ".accessibilityHidden(!covers.isEmpty)",
             "LockCoverPolicy.resignsFirstResponder(", "makeFirstResponder(nil)",
         ] {
             XCTAssertTrue(body.contains(needle), "LockCover must apply: \(needle)")
