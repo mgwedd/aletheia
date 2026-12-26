@@ -7,9 +7,9 @@ import Foundation
 ///
 /// One app-wide instance (`shared`), so Settings, the setup checklist and the
 /// AI-engine alert all see the same transfer: progress survives closing a
-/// window, and a second request joins the running download instead of
-/// racing it on the `.partial` file. The transfer itself is made by the bundled
-/// network helper (the app has no network access).
+/// window, a second request joins the running download instead of racing it on
+/// the same file, and Cancel on any of them stops it for all. The transfer
+/// itself is made by the bundled network helper (the app has no network access).
 final class LlamaModelDownloader: ObservableObject {
     static let shared = LlamaModelDownloader()
 
@@ -38,20 +38,30 @@ final class LlamaModelDownloader: ObservableObject {
     @MainActor
     func download(_ model: LlamaModel, to destinationURL: URL, onProgress: @escaping (Double) -> Void = { _ in }) async throws {
         guard !model.isWithdrawn else { throw ModelDownloadError.withdrawn }
-        if let inFlight {
-            guard inFlight.destination == destinationURL else {
+        while let running = inFlight {
+            if running.task.isCancelled {
+                // Cancelled and asked for again: starts once the first has stopped.
+                _ = await running.task.result
+                continue
+            }
+            guard running.destination == destinationURL else {
                 throw ModelDownloadError.downloadFailed("Another AI model is downloading. Try again when it finishes.")
             }
-            return try await inFlight.task.value
+            return try await running.task.value
         }
         let task = Task { @MainActor in
+            defer { inFlight = nil }
             try await fetch(model.asset, to: destinationURL, onProgress: onProgress)
             LlamaRuntime.unloadAll()
         }
         inFlight = (destinationURL, task)
-        defer { inFlight = nil }
         try await task.value
     }
+
+    /// Stops the running download, if there is one, on every screen that shows
+    /// it. What it had written is removed.
+    @MainActor
+    func cancel() { inFlight?.task.cancel() }
 
     /// `ModelDownloadProvider`: the direct-download (HTTP) implementation of the
     /// seam. Drives `@Published progress`/`isDownloading` for the Settings UI and
@@ -65,9 +75,9 @@ final class LlamaModelDownloader: ObservableObject {
     ) async throws {
         let directory = destinationURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // First, so an interrupted download doesn't take the room this one needs.
-        ModelFileInstaller.removeLeftovers(for: destinationURL)
-        try ModelDiskSpace.verify(sizeMB: asset.approximateSizeMB, at: directory, availableBytes: availableBytes)
+        // First, so an unfinished download this one replaces doesn't take the room it needs.
+        let bytesHere = LeftoverDownloads.prepare(
+            for: destinationURL, expectedSHA256: asset.expectedSHA256, among: LlamaModel.allCases.map(\.fileName))
 
         isDownloading = true
         progress = 0
@@ -82,6 +92,8 @@ final class LlamaModelDownloader: ObservableObject {
             throw ModelDownloadError.downloadFailed("That model isn't one Aletheia can download.")
         }
         do {
+            try ModelDiskSpace.verify(
+                sizeMB: asset.approximateSizeMB, bytesHere: bytesHere, at: directory, availableBytes: availableBytes)
             try await helper.download(
                 AssetID(model),
                 expectedSHA256: asset.expectedSHA256,
@@ -95,7 +107,11 @@ final class LlamaModelDownloader: ObservableObject {
                 }
             }
         } catch {
-            lastError = error.localizedDescription
+            if !(error is CancellationError) { lastError = error.localizedDescription }
+            // An unfinished file isn't worth filling the disk for: recordings need the room.
+            if ModelDiskSpace.isNearlyFull(at: directory, availableBytes: availableBytes) {
+                ModelFileInstaller.removeLeftovers(for: destinationURL)
+            }
             throw error
         }
     }

@@ -18,6 +18,10 @@ enum AssetID: Int, CaseIterable {
     /// The release archive named by the update feed.
     case updateArchive = 20
 
+    /// Whether an interrupted download is continued. A model's pinned file never
+    /// changes; the release archive is whatever the feed names at the time.
+    var isResumable: Bool { self != .updateArchive }
+
     init(_ model: WhisperModel) {
         switch model {
         case .baseEn: self = .whisperBaseEn

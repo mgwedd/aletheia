@@ -22,6 +22,15 @@ final class SetupUITests: AcceptanceCase {
         then(sheet).isGone()
     }
 
+    func test_SETTINGS_23_cancelInTheSetupChecklist() {
+        given.setupWhoseDownloadsRunOn()
+        let sheet = when.lookAtSetup()
+        let running = when.startALongDownload(on: sheet)
+        then(running).canBeCancelled()
+        when.cancel(running)
+        then(running).hasStoppedWithNoError()
+    }
+
     func test_SETUP_16_aDisconnectedDataFolderIsNotSetup() {
         given.theDataFolderDiskIsNotConnected()
 

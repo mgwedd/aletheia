@@ -183,6 +183,19 @@ final class AppDriver {
         element.click()
     }
 
+    /// Scrolls `pane` until `element` sits inside its visible area. XCUI
+    /// reports controls below the fold as hittable, but a click there lands
+    /// outside the pane and does nothing.
+    func reveal(_ element: XCUIElement, in pane: XCUIElement) {
+        guard pane.exists else { return }
+        for _ in 0..<5 {
+            let visible = pane.frame, frame = element.frame
+            if frame.minY >= visible.minY && frame.maxY <= visible.maxY { return }
+            let below = frame.maxY - visible.maxY
+            pane.scroll(byDeltaX: 0, deltaY: below > 0 ? -(below + 40) : visible.minY - frame.minY + 40)
+        }
+    }
+
     func type(_ text: String, into field: String) {
         let element = app.textFields[field].firstMatch
         guard element.waitForExistence(timeout: Self.timeout) else { return fail("no field \"\(field)\"") }

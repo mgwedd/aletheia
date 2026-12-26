@@ -321,6 +321,8 @@ Before you start: setup finished.
 - **SETTINGS-20** A fresh install on any Mac, Intel or Apple silicon → **Write the summary after recording** in **General** is off.
 - **SETTINGS-21** Open **AI and models** > **Built-in model** → **Free memory after** offers 5, 10 and 15 minutes, 10 on a fresh install, and the choice stays after relaunch. The model is unloaded only once Aletheia has sat that long with no use, no recording, no transcription and no AI work queued or running; a long recording or answer never loses it partway.
 - **SETTINGS-22** While a session is being recorded, saved or transcribed, change the data folder with **Choose…**, a restore or a move → it is refused with the reason and the current folder is kept; once the work has finished, the folder can be changed.
+- **SETTINGS-23** Start a speech or AI model download and click **Cancel** beside its progress, in Settings or the setup checklist → it stops at once with no error, the part that had arrived is removed, and the row offers **Download** again.
+- **SETTINGS-24** A model download loses its connection, or you quit Aletheia partway; click **Try Again**, or **Download** after reopening → it continues from where it stopped, and the finished file is still checked whole before it is used.
 
 ## 16. Security panel, activity log and Doctor (SECURITY)
 Before you start: a data folder with some activity (unlock, export, delete a patient).
