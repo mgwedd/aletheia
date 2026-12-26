@@ -160,6 +160,7 @@ final class EncryptionConversionTests: XCTestCase {
         for _ in 0..<5 { try await Task.sleep(nanoseconds: 1_000_000) }
         XCTAssertTrue(manager.isConverting)
         XCTAssertEqual(manager.conversion, EncryptionManager.Conversion(step: .checking, fraction: 0))
+        XCTAssertEqual(appModel.patients, [], "no name stays listed behind the cover")
 
         held.release()
         try await turningOff.value

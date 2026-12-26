@@ -136,9 +136,12 @@ final class AppModel: ObservableObject {
     var isEncryptionUnlocked: Bool { encryption.isUnlocked }
 
     func rebuildStore() {
-        // While the folder is being converted the stores stay shut; they are built
-        // again when that is over.
-        if encryption.isConverting, let store, store.isLocked { return }
+        // While the folder is being converted the stores stay shut, showing no names;
+        // they are built again when that is over.
+        if encryption.isConverting, let store, store.isLocked {
+            forgetPatients()
+            return
+        }
         let refused = settings.dataRootURL.map { DataFolderPolicy.verdict(for: $0) != .ok } ?? false
         // `store` is still the one for the folder being left, or no longer allowed.
         if store != nil, refused || settings.dataRootURL?.standardizedFileURL.path != lastDataRootPath {
@@ -566,13 +569,16 @@ final class AppModel: ObservableObject {
             reindexSpotlight()
         } catch {
             // A folder that locked shows no names, also when it can't be listed.
-            if store.isLocked {
-                patients = []
-                unreadablePatients = []
-                reindexSpotlight()
-            }
+            if store.isLocked { forgetPatients() }
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// The folder can't be read for now: no name stays on screen or in Spotlight.
+    private func forgetPatients() {
+        patients = []
+        unreadablePatients = []
+        reindexSpotlight()
     }
 
     /// Rebuilds the Spotlight index from the current patients/sessions when the
