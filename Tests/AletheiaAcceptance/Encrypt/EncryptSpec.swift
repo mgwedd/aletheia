@@ -140,14 +140,14 @@ final class EncryptSpec: AcceptanceCase {
 
 extension Then where Subject == TurningOff {
     func coversTheWindowsWithTheProgress() {
-        expectEqual(subject.cover, .converting, "the cover shown while the files are decrypted")
+        expect(subject.coveredByTheConversion, "expected the conversion to cover the windows while the files are decrypted")
         expect(subject.progressShown != nil, "expected it to show how far it has come")
         expect(subject.patientsShown.isEmpty, "expected no patient meanwhile, found \(subject.patientsShown)")
     }
 
     func refusesEverythingElse() {
         expectEqual(subject.recordingRefusal, Copy.waitForTheConversion, "the refusal of a recording")
-        expectEqual(subject.backup, .failed(Copy.waitForTheConversion), "the refusal of a backup")
+        expectEqual(subject.backupRefusal, Copy.waitForTheConversion, "the refusal of a backup")
         expectEqual(subject.refusalOfANewSession, Copy.waitForTheConversion, "the refusal of a new session")
         expectEqual(subject.refusalOfASecondOne, Copy.waitForTheConversion, "the refusal of a second Turn Off")
     }

@@ -94,11 +94,11 @@ struct TurnedOffDuringRecording {
 
 /// What the app does and allows while the data folder is being decrypted.
 struct TurningOff {
-    let cover: LockCoverPolicy.Cover?
+    let coveredByTheConversion: Bool
     let progressShown: Double?
     let patientsShown: [String]
     let recordingRefusal: String?
-    let backup: BackupOutcome
+    let backupRefusal: String?
     let refusalOfANewSession: String?
     let refusalOfASecondOne: String?
     let offAfterwards: Bool
@@ -377,7 +377,8 @@ extension When {
         let progress = manager.conversion?.fraction
         let patients = model.patients.map(\.name)
         let recording = recorder.startRefusal()
-        let backup = await model.backUpNow(to: FileManager.default.temporaryDirectory)
+        var backup: String?
+        if case .failed(let why) = await model.backUpNow(to: FileManager.default.temporaryDirectory) { backup = why }
         _ = model.startNewSession(for: seeded.patient)
         let session = model.errorMessage
         model.errorMessage = nil
@@ -386,8 +387,8 @@ extension When {
 
         try await turningOff.value
         return TurningOff(
-            cover: cover, progressShown: progress, patientsShown: patients, recordingRefusal: recording,
-            backup: backup, refusalOfANewSession: session, refusalOfASecondOne: second,
+            coveredByTheConversion: cover == .converting, progressShown: progress, patientsShown: patients, recordingRefusal: recording,
+            backupRefusal: backup, refusalOfANewSession: session, refusalOfASecondOne: second,
             offAfterwards: !manager.isEnabled, patientsAfterwards: model.patients.map(\.name))
     }
 
