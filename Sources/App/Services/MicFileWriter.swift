@@ -46,9 +46,11 @@ struct HeaderFlushSchedule: Equatable {
 /// silence, so both tracks keep the same time. The file's header is kept close
 /// behind the audio, so a crash leaves a readable file.
 ///
-/// Not thread-safe: use from one audio thread, between creation and `close()`.
+/// Write from one audio thread. `close()` may come from another: it waits for a
+/// write that is under way, and later writes throw `MicFileWriterError.closed`.
 final class MicFileWriter {
     private let url: URL
+    private let lock = NSLock()
     private var file: AVAudioFile?
     private var framesWritten: Int64 = 0
     /// What the converter took in and gave back, each in its own sample rate,
@@ -77,6 +79,8 @@ final class MicFileWriter {
     /// Appends `buffer`, which belongs `offset` seconds into the recording (nil
     /// when that isn't known: it goes straight after what is there).
     func write(_ buffer: AVAudioPCMBuffer, at offset: TimeInterval? = nil) throws {
+        lock.lock()
+        defer { lock.unlock() }
         guard let file else { throw MicFileWriterError.closed }
         guard buffer.frameLength > 0 else { return }
         let target = file.processingFormat
@@ -113,21 +117,28 @@ final class MicFileWriter {
             throw MicFileWriterError.conversionFailed
         }
 
+        // Until it has nothing more to give: it can fill the buffer from what it held
+        // before it asks for this one.
         var supplied = false
-        var conversionError: NSError?
-        let status = converter.convert(to: converted, error: &conversionError) { _, outStatus in
-            if supplied {
-                outStatus.pointee = .noDataNow
-                return nil
+        defer { if supplied { converterFrames.taken += Int64(buffer.frameLength) } }
+        var status = AVAudioConverterOutputStatus.haveData
+        while status == .haveData {
+            converted.frameLength = 0
+            var conversionError: NSError?
+            status = converter.convert(to: converted, error: &conversionError) { _, outStatus in
+                if supplied {
+                    outStatus.pointee = .noDataNow
+                    return nil
+                }
+                supplied = true
+                outStatus.pointee = .haveData
+                return buffer
             }
-            supplied = true
-            outStatus.pointee = .haveData
-            return buffer
+            if status == .error { throw conversionError ?? MicFileWriterError.conversionFailed }
+            guard converted.frameLength > 0 else { break }
+            converterFrames.given += Int64(converted.frameLength)
+            try append(converted, to: file)
         }
-        if status == .error { throw conversionError ?? MicFileWriterError.conversionFailed }
-        converterFrames.taken += Int64(buffer.frameLength)
-        converterFrames.given += Int64(converted.frameLength)
-        if converted.frameLength > 0 { try append(converted, to: file) }
     }
 
     /// Writes what the converter still holds, before anything that doesn't go
@@ -160,7 +171,7 @@ final class MicFileWriter {
         try file.write(from: buffer)
         framesWritten += Int64(buffer.frameLength)
         headerFlush.wroteAudio()
-        flushHeaderIfDue()
+        flushHeaderIfDueLocked()
     }
 
     /// A second at a time, so a long gap takes no more memory than a short one.
@@ -183,6 +194,12 @@ final class MicFileWriter {
     /// Also called while buffers are being dropped (a pause), so the last moments
     /// before it are readable too.
     func flushHeaderIfDue() {
+        lock.lock()
+        defer { lock.unlock() }
+        flushHeaderIfDueLocked()
+    }
+
+    private func flushHeaderIfDueLocked() {
         if headerFlush.isDue(at: ProcessInfo.processInfo.systemUptime) { flushHeader() }
     }
 
@@ -190,6 +207,8 @@ final class MicFileWriter {
 
     /// Closes the file (AVAudioFile finalises on release).
     func close() {
+        lock.lock()
+        defer { lock.unlock() }
         // What is in the file is kept, also when these last moments can't be added.
         if let file { try? writeHeldFrames(to: file) }
         file = nil

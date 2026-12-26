@@ -190,6 +190,8 @@ final class MicRecorder {
             do {
                 try self.writer?.write(buffer, at: self.timeline.offset(of: start))
                 if let level { self.writtenLevel.publish(level) }
+            } catch MicFileWriterError.closed {
+                // The recording was stopped while this buffer was on its way.
             } catch {
                 self.noteWriteFailure(error)
             }
