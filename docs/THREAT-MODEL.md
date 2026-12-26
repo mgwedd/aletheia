@@ -50,23 +50,30 @@ access; the app hands it a write-only file handle for each download.
   checks are on, with no identifier. The helper sends the default URLSession
   User-Agent, and any host sees the Mac's IP address.
 - **How it is asked**: the app sends an integer asset ID. No URL, string or
-  data crosses the connection.
+  data crosses the connection. A model download that was interrupted continues
+  from the position of the open file the app hands over, so that request also
+  tells the server roughly how much of the model is already here. The helper
+  rounds that position down to a whole 16 MiB step and caps it at 32 GiB, so
+  whatever position it is handed, only one of about 2,000 step numbers can
+  reach the server.
 - **Limits**: https only, on GitHub, Hugging Face and astrealabs.com hosts (and
-  the CDNs they redirect to); plain GET with no body, cookies, cache or credentials; a
-  redirect that leaves the host list is refused; the feed is capped at 256 KB.
+  the CDNs they redirect to); plain GET with no body, cookies, cache or credentials
+  (a continued download adds the byte to start from); a redirect that leaves the
+  host list is refused; the feed is capped at 256 KB.
 
 | Threat | What happens |
 | --- | --- |
 | The app (or a bug in it) asks for an arbitrary address | It cannot; there is no way to name one. |
-| The helper is abused to read or leak data | It has nothing to read and no way to send anything but the fixed GET requests above. |
+| The helper is abused to read or leak data | It has nothing to read and no way to send anything but the fixed GET requests above; the only part of them the app decides is which item, and the step a continued download starts from. |
 | A feed or redirect points at an attacker's host | Refused by the host list and the release-asset path check. |
 
 ### Model files and updates
 
 - **Models** are downloaded only when the user opts in. In the app, not in the
   helper, the file's SHA-256 is compared with a digest pinned in the app. A
-  mismatch deletes the file; an unverified file is never at its final path, and
-  a model with no pinned digest cannot be downloaded. The bundled runtime
+  mismatch deletes the file, and a file that came in parts is checked whole; an
+  unverified file is never at its final path, and a model with no pinned digest
+  cannot be downloaded. The bundled runtime
   (llama.cpp) is pinned and checked in CI.
 - **Updates**: the helper fetches the feed and the disk image named in it, and
   the app checks the image against the digest in that feed before opening it.

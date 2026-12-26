@@ -68,4 +68,13 @@ final class SettingsUITests: AcceptanceCase {
         then(pane).showsFreeMemoryAfter("10 minutes")
         then(pane).offersFreeMemoryAfter(["5 minutes", "10 minutes", "15 minutes"])
     }
+
+    func test_SETTINGS_23_cancelInSettings() {
+        given.licensedAppWhoseDownloadsRunOn()
+        let pane = when.openAIAndModelsSettings()
+        let running = when.startALongDownload(on: pane)
+        then(running).canBeCancelled()
+        when.cancel(running)
+        then(running).hasStoppedWithNoError()
+    }
 }

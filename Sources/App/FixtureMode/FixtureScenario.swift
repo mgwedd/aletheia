@@ -141,6 +141,8 @@ struct FixtureScenario: Codable, Equatable {
     var downloadedModels: [String]?
     /// Every model download fails, as it does when the network helper can't be reached.
     var modelDownloadFails: Bool?
+    /// Every model download reaches 40% and stays there until it is cancelled.
+    var modelDownloadStalls: Bool?
 
     /// Setup was finished and the terms accepted, but no data folder is chosen
     /// on the run's first launch, so the Set up Aletheia sheet is up.

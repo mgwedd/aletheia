@@ -62,7 +62,8 @@ final class AIEngineRecoveryController: ObservableObject {
             }
             return true
         } catch {
-            failure = error.localizedDescription
+            // Cancelled by the user: nothing went wrong.
+            if !(error is CancellationError) { failure = error.localizedDescription }
             return false
         }
     }
@@ -81,23 +82,28 @@ final class AIEngineRecoveryController: ObservableObject {
     }
 }
 
-/// Progress for a recovery in flight: a bar for a download, a spinner otherwise.
+/// Progress for a recovery in flight: a bar and Cancel for a download, a spinner otherwise.
 struct AIEngineProgressView: View {
     @ObservedObject var controller: AIEngineRecoveryController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let fraction = controller.progress {
-                ThemeProgressBar(value: fraction)
-            } else {
-                ProgressView().controlSize(.small)
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let fraction = controller.progress {
+                    ThemeProgressBar(value: fraction)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+                Text(controller.status)
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.muted.color)
+                    .lineLimit(2)
             }
-            Text(controller.status)
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.muted.color)
-                .lineLimit(2)
+            .accessibilityElement(children: .combine)
+            if controller.progress != nil {
+                CancelDownloadButton { LlamaModelDownloader.shared.cancel() }
+            }
         }
-        .accessibilityElement(children: .combine)
     }
 }
 

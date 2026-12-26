@@ -29,6 +29,37 @@ private final class FakeConnection: NetworkHelperConnection, @unchecked Sendable
     }
 }
 
+/// A server and the helper in front of it: sends `file` from wherever the
+/// app's file stands, as the helper does.
+private final class ServerConnection: NetworkHelperConnection, @unchecked Sendable {
+    var file: Data
+    /// The connection drops after this many bytes of a transfer.
+    var dropsAfter: Int?
+    /// False for a server that only ever sends a file from its start.
+    var continues = true
+    /// Where each transfer started.
+    private(set) var starts: [Int] = []
+
+    init(file: Data) { self.file = file }
+
+    func checkForUpdates() async throws -> Data { Data() }
+    func fetchRevocations() async throws -> Data { Data() }
+
+    func download(
+        asset: AssetID,
+        into handle: FileHandle,
+        progress: @escaping @Sendable (Int64, Int64) -> Void
+    ) async throws {
+        let start = Int(try handle.offset())
+        starts.append(start)
+        if start > 0, !continues || start >= file.count { throw NetworkHelperClientError.cannotResume }
+        let end = min(start + (dropsAfter ?? file.count), file.count)
+        try handle.write(contentsOf: file[start..<end])
+        progress(Int64(end), Int64(file.count))
+        if dropsAfter != nil { throw ModelDownloadError.downloadFailed("The network connection was lost.") }
+    }
+}
+
 final class NetworkHelperClientTests: XCTestCase {
     private var dir: URL!
 
@@ -101,18 +132,128 @@ final class NetworkHelperClientTests: XCTestCase {
         XCTAssertEqual(values, values.sorted())
     }
 
-    func testConnectionFailureDeletesThePartialFile() async throws {
-        let fake = FakeConnection()
-        fake.payload = Data(repeating: 2, count: 100)
-        fake.failure = ModelDownloadError.downloadFailed("boom")
+    // MARK: - An interrupted download
+
+    private let modelBytes = Data((0..<1000).map { UInt8($0 % 249) })
+    private var model: URL { dir.appendingPathComponent("m.bin") }
+    private var staging: URL { ModelFileInstaller.stagingURL(for: model, expectedSHA256: sha(modelBytes)) }
+
+    /// Downloads `modelBytes` with a client of its own, as after a relaunch.
+    private func download(_ asset: AssetID = .whisperBaseEn, from server: ServerConnection) async throws {
+        try await NetworkHelperClient(connection: server)
+            .download(asset, expectedSHA256: sha(modelBytes), to: model) { _ in }
+    }
+
+    private func interrupt(_ server: ServerConnection, after bytes: Int, asset: AssetID = .whisperBaseEn) async {
+        server.dropsAfter = bytes
         do {
-            try await NetworkHelperClient(connection: fake)
-                .download(.gemma4_e2b, expectedSHA256: sha(fake.payload), to: dir.appendingPathComponent("m.bin")) { _ in }
-            XCTFail("expected failure")
-        } catch let error as ModelDownloadError {
-            XCTAssertEqual(error, .downloadFailed("boom"))
+            try await download(asset, from: server)
+            XCTFail("expected the connection to drop")
+        } catch {
+            XCTAssertEqual(error as? ModelDownloadError, .downloadFailed("The network connection was lost."))
         }
+        server.dropsAfter = nil
+    }
+
+    func testAnInterruptedModelContinuesFromTheBytesItHas() async throws {
+        let server = ServerConnection(file: modelBytes)
+        await interrupt(server, after: 400)
+        await interrupt(server, after: 300)
+
+        XCTAssertEqual(leftovers(), [staging.lastPathComponent], "never at the model's own path")
+        XCTAssertEqual(try Data(contentsOf: staging), modelBytes.prefix(700))
+        XCTAssertTrue(BackupExclusion.isExcluded(at: staging))
+        let mode = try FileManager.default.attributesOfItem(atPath: staging.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(mode?.intValue, 0o600)
+
+        try await download(from: server)
+        XCTAssertEqual(server.starts, [0, 400, 700])
+        XCTAssertEqual(try Data(contentsOf: model), modelBytes)
+        XCTAssertEqual(leftovers(), ["m.bin"])
+        XCTAssertFalse(BackupExclusion.isExcluded(at: model), "only the unfinished file is kept out of backups")
+    }
+
+    func testAServerThatCannotContinueStartsOver() async throws {
+        let server = ServerConnection(file: modelBytes)
+        server.continues = false
+        await interrupt(server, after: 400)
+        try await download(from: server)
+        XCTAssertEqual(server.starts, [0, 400, 0])
+        XCTAssertEqual(try Data(contentsOf: model), modelBytes)
+        XCTAssertEqual(leftovers(), ["m.bin"])
+    }
+
+    func testADamagedStartIsDownloadedAgain() async throws {
+        let server = ServerConnection(file: modelBytes)
+        await interrupt(server, after: 400)
+        try Data(repeating: 0, count: 400).write(to: staging)
+        try await download(from: server)
+        XCTAssertEqual(server.starts, [0, 400, 0])
+        XCTAssertEqual(try Data(contentsOf: model), modelBytes)
+    }
+
+    /// The server's file is not the pinned one any more: one fresh start, then the failure.
+    func testAChangedFileIsRefusedAndLeavesNothing() async throws {
+        let server = ServerConnection(file: modelBytes)
+        await interrupt(server, after: 400)
+        server.file = Data(repeating: 9, count: 1000)
+        do {
+            try await download(from: server)
+            XCTFail("a file that isn't the pinned one must be refused")
+        } catch let error as ModelDownloadError {
+            guard case .integrityCheckFailed = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(server.starts, [0, 400, 0])
         XCTAssertEqual(leftovers(), [])
+    }
+
+    /// The app quit during the check: the whole file is there and only needs checking.
+    func testAWholeUncheckedFileIsUsedWithoutDownloadingItAgain() async throws {
+        let server = ServerConnection(file: modelBytes)
+        await interrupt(server, after: 1000)
+        try await download(from: server)
+        XCTAssertEqual(server.starts, [0, 1000])
+        XCTAssertEqual(try Data(contentsOf: model), modelBytes)
+    }
+
+    func testAFailureBeforeTheFirstByteLeavesNothing() async {
+        await interrupt(ServerConnection(file: modelBytes), after: 0)
+        XCTAssertEqual(leftovers(), [])
+    }
+
+    func testAnUpdateIsAlwaysDownloadedWhole() async throws {
+        let server = ServerConnection(file: modelBytes)
+        await interrupt(server, after: 400, asset: .updateArchive)
+        XCTAssertEqual(leftovers(), [])
+        // What a run that crashed left, of this release and of an earlier one.
+        try modelBytes.prefix(400).write(to: staging)
+        try Data("old".utf8).write(to: ModelFileInstaller.stagingURL(for: model, expectedSHA256: sha(Data("old".utf8))))
+        try await download(.updateArchive, from: server)
+        XCTAssertEqual(server.starts, [0, 0])
+        XCTAssertEqual(leftovers(), ["m.bin"])
+    }
+
+    // MARK: - Cancel
+
+    /// Cancelled once every byte is there but before it is checked and installed.
+    func testCancelDuringTheCheckInstallsNothing() async throws {
+        let server = ServerConnection(file: modelBytes)
+        try Data("good".utf8).write(to: model)
+        let digest = sha(modelBytes), target = model
+        let task = Task {
+            try await NetworkHelperClient(connection: server)
+                .download(.whisperBaseEn, expectedSHA256: digest, to: target) { fraction in
+                    if fraction == 1 { withUnsafeCurrentTask { (current: UnsafeCurrentTask?) -> Void in current?.cancel() } }
+                }
+        }
+        do {
+            try await task.value
+            XCTFail("expected a cancellation")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertEqual(try Data(contentsOf: model), Data("good".utf8), "an installed model stays")
+        XCTAssertEqual(leftovers(), ["m.bin"])
     }
 
     func testAppcastPassesThrough() async throws {
@@ -135,6 +276,8 @@ final class NetworkHelperClientTests: XCTestCase {
         XCTAssertEqual(
             NetworkHelperClientError.map(helperError) as? ModelDownloadError,
             .downloadFailed("The helper won't connect to example.com."))
+        let refusal = NSError(domain: NetworkHelperConstants.errorDomain, code: HelperError.cannotResume.code)
+        XCTAssertEqual(NetworkHelperClientError.map(refusal) as? NetworkHelperClientError, .cannotResume)
     }
 
     /// A helper that can't be reached is reported as a failure, never as a

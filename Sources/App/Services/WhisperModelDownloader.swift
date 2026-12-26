@@ -33,7 +33,8 @@ enum ModelDownloadError: LocalizedError, Equatable {
 ///
 /// One app-wide instance (`shared`), like `LlamaModelDownloader`, so Settings
 /// and the setup checklist see the same transfer: progress survives closing a
-/// window, and a second request joins the running download.
+/// window, a second request joins the running download, and Cancel on either
+/// stops it for both.
 final class WhisperModelDownloader: ObservableObject {
     static let shared = WhisperModelDownloader()
 
@@ -58,26 +59,36 @@ final class WhisperModelDownloader: ObservableObject {
     /// same file is downloading waits for that download; a different file is refused.
     @MainActor
     func download(_ model: WhisperModel, to destinationURL: URL) async throws {
-        if let inFlight {
-            guard inFlight.destination == destinationURL else {
+        while let running = inFlight {
+            if running.task.isCancelled {
+                // Cancelled and asked for again: starts once the first has stopped.
+                _ = await running.task.result
+                continue
+            }
+            guard running.destination == destinationURL else {
                 throw ModelDownloadError.downloadFailed("Another speech model is downloading. Try again when it finishes.")
             }
-            return try await inFlight.task.value
+            return try await running.task.value
         }
         let task = Task { @MainActor in
+            defer { inFlight = nil }
             try await fetch(model, to: destinationURL)
         }
         inFlight = (destinationURL, task)
-        defer { inFlight = nil }
         try await task.value
     }
 
+    /// Stops the running download, if there is one, on every screen that shows
+    /// it. What it had written is removed.
+    @MainActor
+    func cancel() { inFlight?.task.cancel() }
+
     @MainActor
     private func fetch(_ model: WhisperModel, to destinationURL: URL) async throws {
-        // First, so an interrupted download doesn't take the room this one needs.
-        ModelFileInstaller.removeLeftovers(for: destinationURL)
-        try ModelDiskSpace.verify(
-            sizeMB: model.approximateSizeMB, at: destinationURL.deletingLastPathComponent(), availableBytes: availableBytes)
+        let directory = destinationURL.deletingLastPathComponent()
+        // First, so an unfinished download this one replaces doesn't take the room it needs.
+        let bytesHere = LeftoverDownloads.prepare(
+            for: destinationURL, expectedSHA256: model.expectedSHA256, among: WhisperModel.allCases.map(\.fileName))
 
         isDownloading = true
         progress = 0
@@ -85,6 +96,8 @@ final class WhisperModelDownloader: ObservableObject {
         defer { isDownloading = false }
 
         do {
+            try ModelDiskSpace.verify(
+                sizeMB: model.approximateSizeMB, bytesHere: bytesHere, at: directory, availableBytes: availableBytes)
             try await helper.download(
                 AssetID(model),
                 expectedSHA256: model.expectedSHA256,
@@ -93,7 +106,11 @@ final class WhisperModelDownloader: ObservableObject {
                 DispatchQueue.main.async { self?.progress = fraction }
             }
         } catch {
-            lastError = error.localizedDescription
+            if !(error is CancellationError) { lastError = error.localizedDescription }
+            // An unfinished file isn't worth filling the disk for: recordings need the room.
+            if ModelDiskSpace.isNearlyFull(at: directory, availableBytes: availableBytes) {
+                ModelFileInstaller.removeLeftovers(for: destinationURL)
+            }
             throw error
         }
     }

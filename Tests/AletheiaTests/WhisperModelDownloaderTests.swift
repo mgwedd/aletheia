@@ -33,6 +33,32 @@ private final class HeldHelper: NetworkHelping, @unchecked Sendable {
     }
 }
 
+/// A connection that sends `sends` bytes of a 1,000-byte file and then hangs
+/// until it is cancelled.
+private final class HangingConnection: NetworkHelperConnection, @unchecked Sendable {
+    private let sends: Int
+    private let lock = NSLock()
+    private var started: [Int] = []
+
+    init(sends: Int) { self.sends = sends }
+
+    /// Where each transfer that has sent its bytes started.
+    var starts: [Int] { lock.withLock { started } }
+
+    func checkForUpdates() async throws -> Data { Data() }
+    func fetchRevocations() async throws -> Data { Data() }
+    func download(
+        asset: AssetID, into file: FileHandle,
+        progress: @escaping @Sendable (Int64, Int64) -> Void
+    ) async throws {
+        let start = Int(try file.offset())
+        try file.write(contentsOf: Data(repeating: 1, count: sends))
+        progress(Int64(start + sends), 1000)
+        lock.withLock { started.append(start) }
+        while true { try await Task.sleep(nanoseconds: 60_000_000_000) }
+    }
+}
+
 final class WhisperModelDownloaderTests: XCTestCase {
     private var dir: URL!
 
@@ -116,6 +142,94 @@ final class WhisperModelDownloaderTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: target.path))
     }
 
+    // MARK: - Cancel
+
+    private func files() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+    }
+
+    /// Before the first byte, partway, and with every byte there but not yet
+    /// confirmed: both screens stop at once, with no failure and nothing left.
+    @MainActor
+    func testCancelStopsTheDownloadForEveryScreen() async throws {
+        for sends in [0, 400, 1000] {
+            let connection = HangingConnection(sends: sends)
+            let downloader = WhisperModelDownloader(helper: NetworkHelperClient(connection: connection))
+            let target = dir.appendingPathComponent("model.bin")
+            let screens = (0..<2).map { _ in
+                Task { @MainActor in try await downloader.download(.baseEn, to: target) }
+            }
+            while connection.starts.isEmpty { try await Task.sleep(nanoseconds: 2_000_000) }
+            XCTAssertTrue(downloader.isDownloading)
+
+            downloader.cancel()
+            for screen in screens {
+                do {
+                    try await screen.value
+                    XCTFail("a cancelled download must not succeed")
+                } catch {
+                    XCTAssertTrue(error is CancellationError, "\(error)")
+                    XCTAssertNil(ModelDownloadFailure(error) {}, "nothing to show an alert about")
+                }
+            }
+            XCTAssertEqual(connection.starts, [0], "one transfer for both screens")
+            XCTAssertFalse(downloader.isDownloading)
+            XCTAssertNil(downloader.lastError)
+            XCTAssertEqual(try files(), [], "after \(sends) bytes")
+        }
+    }
+
+    /// Download clicked right after Cancel starts a new transfer, from the beginning.
+    @MainActor
+    func testCancelThenDownloadStartsAgain() async throws {
+        let connection = HangingConnection(sends: 400)
+        let downloader = WhisperModelDownloader(helper: NetworkHelperClient(connection: connection))
+        let target = dir.appendingPathComponent("model.bin")
+        let first = Task { @MainActor in try await downloader.download(.baseEn, to: target) }
+        while connection.starts.isEmpty { try await Task.sleep(nanoseconds: 2_000_000) }
+
+        downloader.cancel()
+        let second = Task { @MainActor in try await downloader.download(.baseEn, to: target) }
+        while connection.starts.count < 2 { try await Task.sleep(nanoseconds: 2_000_000) }
+        XCTAssertEqual(connection.starts, [0, 0])
+        XCTAssertTrue(downloader.isDownloading)
+
+        downloader.cancel()
+        _ = await first.result
+        _ = await second.result
+        XCTAssertFalse(downloader.isDownloading)
+        XCTAssertEqual(try files(), [])
+    }
+
+    @MainActor
+    func testCancelWithNothingRunningDoesNothing() async throws {
+        let helper = HeldHelper()
+        let downloader = WhisperModelDownloader(helper: helper)
+        downloader.cancel()
+        let target = dir.appendingPathComponent("model.bin")
+        let download = Task { @MainActor in try await downloader.download(.baseEn, to: target) }
+        while helper.downloads == 0 { try await Task.sleep(nanoseconds: 2_000_000) }
+        helper.release()
+        try await download.value
+        XCTAssertEqual(try files(), ["model.bin"])
+    }
+
+    /// A different speech model replaces what was left of the first.
+    @MainActor
+    func testAnotherModelsUnfinishedFileIsRemovedFirst() async throws {
+        let medium = dir.appendingPathComponent(WhisperModel.mediumEn.fileName)
+        let left = ModelFileInstaller.stagingURL(for: medium, expectedSHA256: WhisperModel.mediumEn.expectedSHA256)
+        try Data("half".utf8).write(to: left)
+        let helper = HeldHelper()
+        let downloader = WhisperModelDownloader(helper: helper)
+        let target = dir.appendingPathComponent(WhisperModel.baseEn.fileName)
+        let download = Task { @MainActor in try await downloader.download(.baseEn, to: target) }
+        while helper.downloads == 0 { try await Task.sleep(nanoseconds: 2_000_000) }
+        XCTAssertEqual(try files(), [])
+        helper.release()
+        try await download.value
+    }
+
     /// Settings and the setup checklist must show the same transfer.
     func testEveryScreenUsesTheSharedDownloader() throws {
         let views = URL(fileURLWithPath: #filePath)
@@ -153,18 +267,52 @@ final class WhisperModelDownloaderTests: XCTestCase {
     // MARK: - Leftovers of an interrupted download
 
     func testSweepRemovesOnlyThePartialFilesOfKnownModels() throws {
-        let model = dir.appendingPathComponent("model.bin")
+        let model = LeftoverDownloads.StoredModel(url: dir.appendingPathComponent("model.bin"), expectedSHA256: nil)
         let others = ["model.bin", "notes.txt.download", "notes.txt.partial", "audio.caf"]
-        for name in others + ["model.bin.download", "model.bin.partial"] {
+        for name in others + ["model.bin.download", "model.bin.partial", "model.bin.resume", "model.bin.0123.download"] {
             try Data("x".utf8).write(to: dir.appendingPathComponent(name))
         }
         LeftoverDownloads.sweep([model])
-        let left = try FileManager.default.contentsOfDirectory(atPath: dir.path)
-        XCTAssertEqual(left.sorted(), others.sorted())
+        XCTAssertEqual(try files(), others.sorted())
+    }
+
+    /// What the next download would continue stays for a week. A file from
+    /// another version of the model goes at once.
+    func testSweepKeepsWhatCanStillBeContinuedForAWeek() throws {
+        let url = dir.appendingPathComponent("model.bin")
+        let pin = String(repeating: "a", count: 64), oldPin = String(repeating: "b", count: 64)
+        let current = ModelFileInstaller.stagingURL(for: url, expectedSHA256: pin)
+        for file in [current, ModelFileInstaller.stagingURL(for: url, expectedSHA256: oldPin)] {
+            try Data("half".utf8).write(to: file)
+        }
+        let model = LeftoverDownloads.StoredModel(url: url, expectedSHA256: pin)
+        LeftoverDownloads.sweep([model], now: Date().addingTimeInterval(6 * 24 * 60 * 60))
+        XCTAssertEqual(try files(), [current.lastPathComponent])
+        LeftoverDownloads.sweep([model], now: Date().addingTimeInterval(8 * 24 * 60 * 60))
+        XCTAssertEqual(try files(), [])
+    }
+
+    /// Written while the clock was far ahead: it would otherwise never be a week old.
+    func testSweepRemovesAnUnfinishedFileDatedFarAhead() throws {
+        let url = dir.appendingPathComponent("model.bin")
+        let pin = String(repeating: "a", count: 64)
+        try Data("half".utf8).write(to: ModelFileInstaller.stagingURL(for: url, expectedSHA256: pin))
+        let model = LeftoverDownloads.StoredModel(url: url, expectedSHA256: pin)
+        LeftoverDownloads.sweep([model], now: Date().addingTimeInterval(-400 * 24 * 60 * 60))
+        XCTAssertEqual(try files(), [])
+    }
+
+    func testSweepKeepsNothingOfAModelThatCannotBeDownloaded() {
+        for model in LeftoverDownloads.models {
+            let name = model.url.lastPathComponent
+            let withdrawn = LlamaModel.allCases.contains { $0.isWithdrawn && $0.fileName == name }
+            let retired = LlamaRuntime.retiredModelFiles.contains { $0.fileName == name }
+            XCTAssertEqual(model.expectedSHA256 == nil, withdrawn || retired, name)
+        }
     }
 
     func testSweepCoversEveryModelTheAppStores() {
-        let names = Set(LeftoverDownloads.destinations.map(\.lastPathComponent))
+        let names = Set(LeftoverDownloads.models.map(\.url.lastPathComponent))
         XCTAssertTrue(names.isSuperset(of: WhisperModel.allCases.map(\.fileName)))
         XCTAssertTrue(names.isSuperset(of: LlamaModel.allCases.map(\.fileName)))
         XCTAssertTrue(names.isSuperset(of: LlamaRuntime.retiredModelFiles.map(\.fileName)))

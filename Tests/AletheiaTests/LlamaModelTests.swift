@@ -128,11 +128,12 @@ final class LlamaModelTests: XCTestCase {
             XCTFail("a withdrawn model can't be downloaded")
         } catch {
             XCTAssertEqual(error as? ModelDownloadError, .withdrawn)
-            XCTAssertTrue(ModelDownloadFailure(error) {}.actions.isEmpty, "trying again can't help")
+            XCTAssertTrue(ModelDownloadFailure(error, retry: {})?.actions.isEmpty == true, "trying again can't help")
         }
         XCTAssertEqual(helper.downloads, 0)
         XCTAssertEqual(
-            ModelDownloadFailure(ModelDownloadError.downloadFailed("x")) {}.actions, ModelDownloadFailure.Action.allCases)
+            ModelDownloadFailure(ModelDownloadError.downloadFailed("x"), retry: {})?.actions,
+            ModelDownloadFailure.Action.allCases)
     }
 
     func testContextWindowsMatchTrainedLengths() {
@@ -211,16 +212,15 @@ final class LlamaRuntimeTests: XCTestCase {
 
         let gemmaURL = dir.appendingPathComponent(LlamaModel.gemma4_e2b.fileName)
         try Data("weights".utf8).write(to: gemmaURL)
-        try Data("resume".utf8).write(to: ModelFileInstaller.legacyResumeDataURL(for: gemmaURL))
-        try Data("half".utf8).write(to: ModelFileInstaller.stagingURL(for: gemmaURL))
+        try Data("resume".utf8).write(to: gemmaURL.appendingPathExtension("resume"))
+        try Data("half".utf8).write(
+            to: ModelFileInstaller.stagingURL(for: gemmaURL, expectedSHA256: LlamaModel.gemma4_e2b.expectedSHA256))
 
         XCTAssertEqual(LlamaRuntime.unusedDownloadedModels(besides: .llama31_8b, in: dir), [.gemma4_e2b])
         XCTAssertTrue(LlamaRuntime.unusedDownloadedModels(besides: .gemma4_e2b, in: dir).isEmpty)
 
         try LlamaRuntime.removeModel(.gemma4_e2b, in: dir)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: gemmaURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: ModelFileInstaller.stagingURL(for: gemmaURL).path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: ModelFileInstaller.legacyResumeDataURL(for: gemmaURL).path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [])
         XCTAssertTrue(LlamaRuntime.unusedDownloadedModels(besides: .llama31_8b, in: dir).isEmpty)
     }
 }
@@ -242,7 +242,7 @@ final class LlamaInstallVerifiedTests: XCTestCase {
         XCTAssertThrowsError(try ModelFileInstaller.installVerified(
             from: download, to: dest, expectedSHA256: String(repeating: "0", count: 64)))
         XCTAssertEqual(try Data(contentsOf: dest), Data("good".utf8))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: ModelFileInstaller.partialURL(for: dest).path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), ["m.gguf"])
     }
 
     func testMatchReplacesExistingAndLeavesNoPartialOrResumeFile() throws {
@@ -251,12 +251,11 @@ final class LlamaInstallVerifiedTests: XCTestCase {
         let download = dir.appendingPathComponent("tmp-download")
         try Data("old".utf8).write(to: dest)
         try Data("new".utf8).write(to: download)
-        try Data("resume".utf8).write(to: ModelFileInstaller.legacyResumeDataURL(for: dest))
+        try Data("resume".utf8).write(to: dest.appendingPathExtension("resume"))
         let sha = try ModelDigest.sha256(ofFileAt: download)
         try ModelFileInstaller.installVerified(from: download, to: dest, expectedSHA256: sha)
         XCTAssertEqual(try Data(contentsOf: dest), Data("new".utf8))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: ModelFileInstaller.partialURL(for: dest).path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: ModelFileInstaller.legacyResumeDataURL(for: dest).path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), ["m.gguf"])
     }
 
     func testDiskSpaceCheckRefusesWhenVolumeIsTooFull() throws {
@@ -275,11 +274,60 @@ final class LlamaInstallVerifiedTests: XCTestCase {
         )
     }
 
-    /// What an interrupted download left must not count against the next one.
+    /// The unfinished file of `model` beside `dest`, `megabytes` long (sparse: no disk space is used).
+    private func unfinished(_ model: LlamaModel, for dest: URL, megabytes: Int) throws -> URL {
+        let staging = ModelFileInstaller.stagingURL(for: dest, expectedSHA256: model.expectedSHA256)
+        try ModelFileInstaller.createStagingFile(at: staging)
+        let handle = try FileHandle(forWritingTo: staging)
+        try handle.truncate(atOffset: UInt64(megabytes) * 1_000_000)
+        try handle.close()
+        return staging
+    }
+
+    /// Only the part still to come needs room, and a refusal keeps the part that is there.
+    @MainActor
+    func testAContinuedDownloadNeedsRoomOnlyForTheRest() async throws {
+        let model = LlamaModel.medgemma15_4b
+        let dest = try tmpDir().appendingPathComponent("m.gguf")
+        let staging = try unfinished(model, for: dest, megabytes: 2000)
+        let neededMB = model.approximateSizeMB - 2000 + ModelDiskSpace.headroomMB
+        let needed = Int64(neededMB) * 1_000_000
+
+        let refused = CountingHelper()
+        do {
+            try await LlamaModelDownloader(helper: refused) { _ in needed - 1 }.download(model, to: dest)
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual(error as? ModelDownloadError, .insufficientDiskSpace(neededMB: neededMB))
+        }
+        XCTAssertEqual(refused.downloads, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staging.path))
+
+        let helper = CountingHelper()
+        try await LlamaModelDownloader(helper: helper) { _ in needed }.download(model, to: dest)
+        XCTAssertEqual(helper.downloads, 1)
+    }
+
+    /// Recordings need the room more than an unfinished download does.
+    @MainActor
+    func testAnUnfinishedDownloadIsNotLeftOnANearlyFullDisk() async throws {
+        let model = LlamaModel.medgemma15_4b
+        let dest = try tmpDir().appendingPathComponent("m.gguf")
+        let staging = try unfinished(model, for: dest, megabytes: 100)
+        do {
+            try await LlamaModelDownloader(helper: CountingHelper()) { _ in 1_000_000 }.download(model, to: dest)
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertTrue(error is ModelDownloadError, "\(error)")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
+    }
+
+    /// What an earlier version of a model left must not count against this one.
     @MainActor
     func testLeftoverFromAnInterruptedDownloadIsRemovedBeforeTheSpaceCheck() async throws {
         let dest = try tmpDir().appendingPathComponent("m.gguf")
-        let leftover = ModelFileInstaller.stagingURL(for: dest)
+        let leftover = ModelFileInstaller.stagingURL(for: dest, expectedSHA256: String(repeating: "0", count: 64))
         try Data("half".utf8).write(to: leftover)
         let helper = CountingHelper()
         let downloader = LlamaModelDownloader(helper: helper) { _ in

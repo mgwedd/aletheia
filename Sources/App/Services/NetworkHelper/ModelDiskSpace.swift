@@ -25,13 +25,22 @@ enum ModelDiskSpace {
         return nil
     }
 
-    /// Throws unless the volume holding `directory` has room for a model of
-    /// `sizeMB` plus the headroom. An unknown capacity doesn't stop the download.
-    static func verify(sizeMB: Int, at directory: URL, availableBytes: (URL) -> Int64?) throws {
+    /// Throws unless the volume holding `directory` has room for the rest of a
+    /// model of `sizeMB`, of which `bytesHere` are already there, plus the
+    /// headroom. An unknown capacity doesn't stop the download.
+    static func verify(sizeMB: Int, bytesHere: Int64 = 0, at directory: URL, availableBytes: (URL) -> Int64?) throws {
         guard sizeMB > 0, let available = availableBytes(directory) else { return }
-        let neededMB = sizeMB + headroomMB
+        // Whole MB only, so what is asked for is never short.
+        let neededMB = max(sizeMB - Int(bytesHere / 1_000_000), 0) + headroomMB
         if available < Int64(neededMB) * 1_000_000 {
             throw ModelDownloadError.insufficientDiskSpace(neededMB: neededMB)
         }
+    }
+
+    /// Whether the volume holding `directory` has less room left than the
+    /// headroom: too little to leave an unfinished download on it.
+    static func isNearlyFull(at directory: URL, availableBytes: (URL) -> Int64?) -> Bool {
+        guard let available = availableBytes(directory) else { return false }
+        return available < Int64(headroomMB) * 1_000_000
     }
 }

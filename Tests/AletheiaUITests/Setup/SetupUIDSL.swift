@@ -8,6 +8,7 @@ extension Copy {
     static let setupUseStandardLocation = "Use the standard location"
     static let setupChooseAnotherFolder = "Choose another folder…"
     static let setupFinish = "Finish setup"
+    static let setupDownload = "Download"
     static let setupFolderRule = "Client records stay in one folder on this Mac. It can't be in iCloud Drive, Dropbox, Google Drive, OneDrive or Box, or on a network drive, and an external disk works only if it's encrypted."
     static let setupFolderRecommendation = "Recommended: the standard location, a private folder on this Mac that only Aletheia uses. There's nothing else to set up."
     static let setupFolderChosenStandard = "Client records will be kept in the standard location on this Mac."
@@ -37,6 +38,14 @@ struct FolderNoticeOnScreen {
 }
 
 extension Given {
+    /// The setup sheet is up, with model downloads that go on until they are cancelled.
+    func setupWhoseDownloadsRunOn() {
+        app.seed {
+            $0.noDataFolder = true
+            $0.modelDownloadStalls = true
+        }
+    }
+
     func theDataFolderDiskIsNotConnected() {
         app.seed { $0.dataFolderDisconnected = true }
     }
@@ -69,6 +78,14 @@ extension When {
         let button = app.button(Copy.setupUseStandardLocation)
         XCTAssertTrue(app.exists(button), "no \(Copy.setupUseStandardLocation) button")
         button.click()
+    }
+
+    func startALongDownload(on sheet: SetupSheetOnScreen) -> ModelDownloadOnScreen {
+        let download = app.button(Copy.setupDownload)
+        XCTAssertTrue(app.exists(download), "no \(Copy.setupDownload) button on the setup checklist")
+        app.reveal(download, in: app.app.sheets.scrollViews.firstMatch)
+        app.click(download, "\(Copy.setupDownload) button on the setup checklist")
+        return ModelDownloadOnScreen(driver: app, download: download)
     }
 
     func finishSetup(on sheet: SetupSheetOnScreen) {

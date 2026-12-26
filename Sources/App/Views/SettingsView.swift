@@ -505,7 +505,8 @@ struct SettingsView: View {
                     },
                     license: ModelLicenseLink(settings.whisperModel),
                     status: "",
-                    download: { Task { await downloadWhisperModel() } })
+                    download: { Task { await downloadWhisperModel() } },
+                    cancel: { whisperDownloader.cancel() })
             }
         }
     }
@@ -514,7 +515,7 @@ struct SettingsView: View {
     @ViewBuilder
     private func modelRow(
         _ row: ModelCardPresentation.Row, picker: some View, license: some View,
-        status: String, download: @escaping () -> Void
+        status: String, download: @escaping () -> Void, cancel: @escaping () -> Void
     ) -> some View {
         switch row {
         case .picker:
@@ -522,7 +523,10 @@ struct SettingsView: View {
         case .licenseLink:
             license
         case .progress(let fraction):
-            downloadProgress(fraction)
+            HStack(spacing: 12) {
+                downloadProgress(fraction)
+                CancelDownloadButton(cancel: cancel)
+            }
             if !status.isEmpty { SettingsCaption(status) }
         case .downloadPrompt(let sizeMB):
             HStack {
@@ -633,7 +637,8 @@ struct SettingsView: View {
                     },
                     license: ModelLicenseLink(settings.llamaModel),
                     status: llamaDownloader.statusText,
-                    download: { Task { await downloadLlamaModel() } })
+                    download: { Task { await downloadLlamaModel() } },
+                    cancel: { llamaDownloader.cancel() })
             }
             SettingsHairline()
             SettingsRow(
