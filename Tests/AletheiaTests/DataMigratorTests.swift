@@ -245,12 +245,12 @@ final class DataMigratorTests: XCTestCase {
         let transcriptURL = store.sessionDir(for: patient, session: session).appendingPathComponent("transcript.txt")
 
         let manager = EncryptionManager(dataRootProvider: { [root] in root })
-        let result = try manager.enable(passphrase: "recovery phrase", iterations: 100_000)
+        let result = try manager.enableAndWait(passphrase: "recovery phrase", iterations: 100_000)
         XCTAssertTrue(result.isComplete)
         XCTAssertEqual(manager.state, .unlocked)
         XCTAssertTrue(DataCipher.isEnvelope(try Data(contentsOf: transcriptURL)), "existing transcript is sealed on enable")
 
-        try manager.disable()
+        try manager.disableAndWait()
         XCTAssertEqual(manager.state, .disabled)
         XCTAssertFalse(Keystore.exists(at: root))
         XCTAssertFalse(DataCipher.isEnvelope(try Data(contentsOf: transcriptURL)), "transcript is plaintext again after disable")
@@ -259,9 +259,9 @@ final class DataMigratorTests: XCTestCase {
     func testDisableWhileLockedThrows() throws {
         _ = try seedPlaintextFolder()
         let manager = EncryptionManager(dataRootProvider: { [root] in root })
-        _ = try manager.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+        _ = try manager.enableAndWait(passphrase: "test-passphrase-1", iterations: 100_000)
         manager.lock()
-        XCTAssertThrowsError(try manager.disable()) { error in
+        XCTAssertThrowsError(try manager.disableAndWait()) { error in
             XCTAssertEqual(error as? EncryptionManager.ManagerError, .locked)
         }
         XCTAssertTrue(Keystore.exists(at: root), "keystore is kept when disable can't run")
@@ -333,14 +333,14 @@ final class DataMigratorTests: XCTestCase {
     private func encryptedFolder(defaults: UserDefaults? = nil) throws -> EncryptionManager {
         let manager = EncryptionManager(
             dataRootProvider: { [root] in root }, defaults: defaults ?? isolatedDefaults())
-        XCTAssertTrue(try manager.enable(passphrase: "test-passphrase-1", iterations: 100_000).isComplete)
+        XCTAssertTrue(try manager.enableAndWait(passphrase: "test-passphrase-1", iterations: 100_000).isComplete)
         return manager
     }
 
     private func assertDisableIsRefused(
         _ manager: EncryptionManager, naming name: String, file: StaticString = #filePath, line: UInt = #line
     ) {
-        XCTAssertThrowsError(try manager.disable(), file: file, line: line) { error in
+        XCTAssertThrowsError(try manager.disableAndWait(), file: file, line: line) { error in
             guard case .decryptionIncomplete(let items)? = error as? EncryptionManager.ManagerError else {
                 return XCTFail("expected decryptionIncomplete, got \(error)", file: file, line: line)
             }
@@ -409,7 +409,8 @@ final class DataMigratorTests: XCTestCase {
         manager.onProtectionChanged = { rebuilt += 1 }
 
         assertDisableIsRefused(manager, naming: "transcript copy.txt")
-        XCTAssertEqual(rebuilt, 1, "the stores get a working key again")
+        XCTAssertEqual(rebuilt, 2, "the stores are shut for the attempt, then get a working key again")
+        XCTAssertNotNil(manager.turnOffError, "Settings keeps saying why")
         try assertStillSealed([
             stray, dir.appendingPathComponent("transcript.txt"), store.micRecordingURL(for: patient, session: session),
         ])
@@ -417,7 +418,7 @@ final class DataMigratorTests: XCTestCase {
 
         // Out of the way, the same request goes through.
         try FileManager.default.removeItem(at: stray)
-        try manager.disable()
+        try manager.disableAndWait()
         XCTAssertEqual(manager.state, .disabled)
         XCTAssertEqual(Store(root: root).transcript(for: patient, session: session), "hello transcript")
     }
@@ -446,7 +447,7 @@ final class DataMigratorTests: XCTestCase {
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: foreign.path) }
 
         XCTAssertEqual(DataMigrator.scanForSealedItems(root: root).uncheckedElsewhere, [".SystemFolder"])
-        try manager.disable()
+        try manager.disableAndWait()
         XCTAssertEqual(manager.state, .disabled)
     }
 
@@ -455,14 +456,14 @@ final class DataMigratorTests: XCTestCase {
         let manager = try encryptedFolder()
         var busy = true
         manager.isWritingInBackground = { busy }
-        XCTAssertThrowsError(try manager.disable()) {
+        XCTAssertThrowsError(try manager.disableAndWait()) {
             XCTAssertEqual($0 as? EncryptionManager.ManagerError, .busy)
         }
         XCTAssertTrue(Keystore.exists(at: root))
         try assertStillSealed([Store(root: root).micRecordingURL(for: patient, session: session)])
 
         busy = false
-        try manager.disable()
+        try manager.disableAndWait()
         XCTAssertEqual(manager.state, .disabled)
     }
 
@@ -492,6 +493,7 @@ final class DataMigratorTests: XCTestCase {
         let relaunched = EncryptionManager(dataRootProvider: { [root] in root }, defaults: defaults)
         XCTAssertEqual(relaunched.state, .lockedNeedsPassphrase)
         try relaunched.unlock(passphrase: "test-passphrase-1")
+        relaunched.waitWhileConverting()
 
         try assertStillSealed(files)
         XCTAssertEqual(try Data(contentsOf: marker), Data("1\n".utf8))
@@ -513,6 +515,7 @@ final class DataMigratorTests: XCTestCase {
 
         let other = EncryptionManager(dataRootProvider: { [root] in root }, defaults: isolatedDefaults())
         try other.unlock(passphrase: "test-passphrase-1")
+        other.waitWhileConverting()
         try assertStillSealed(files)
 
         _ = try leaveHalfConverted(patient, session, key: other.protector)
@@ -533,6 +536,7 @@ final class DataMigratorTests: XCTestCase {
 
         let relaunched = EncryptionManager(dataRootProvider: { [root] in root }, defaults: defaults)
         try relaunched.unlock(passphrase: "test-passphrase-1")
+        relaunched.waitWhileConverting()
         try assertStillSealed(files)
         XCTAssertEqual(try Data(contentsOf: marker), Data("1\n".utf8))
     }
@@ -566,6 +570,17 @@ final class DataMigratorTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: transcript), before)
     }
 
+    /// A crash while a file was being written leaves its text under a hidden name.
+    func testEnableSealsWhatACrashLeftHalfWritten() throws {
+        let (patient, session, _) = try seedPlaintextFolder()
+        let left = Store(root: root).sessionDir(for: patient, session: session)
+            .appendingPathComponent(".transcript.txt.\(UUID().uuidString).tmp")
+        try Data("hello trans".utf8).write(to: left)
+        XCTAssertTrue(DataMigrator.migrate(root: root, from: .passthrough, to: keyed).isComplete)
+        XCTAssertTrue(ChunkedCipher.isEnvelope(fileAt: left))
+        XCTAssertFalse(DataMigrator.holdsPlaintext(root: root))
+    }
+
     // MARK: older plaintext database copies
 
     func testEnableRemovesOlderPlaintextSnapshots() throws {
@@ -579,7 +594,7 @@ final class DataMigratorTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: snapshot.path))
 
         let manager = EncryptionManager(dataRootProvider: { [root] in root }, defaults: UserDefaults(suiteName: "DataMigratorTests-\(UUID().uuidString)")!)
-        let result = try manager.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+        let result = try manager.enableAndWait(passphrase: "test-passphrase-1", iterations: 100_000)
 
         XCTAssertTrue(result.isComplete)
         XCTAssertFalse(FileManager.default.fileExists(atPath: snapshot.path))
@@ -601,7 +616,7 @@ final class DataMigratorTests: XCTestCase {
         let older = snapshots.snapshots()
         XCTAssertEqual(older.count, 4)
 
-        try manager.disable()
+        try manager.disableAndWait()
 
         let after = snapshots.snapshots()
         XCTAssertEqual(after.count, 6, "the pre-image and the readable copy are added, nothing is pruned")

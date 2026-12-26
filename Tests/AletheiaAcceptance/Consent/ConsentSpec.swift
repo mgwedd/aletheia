@@ -190,7 +190,7 @@ final class ConsentSpec: AcceptanceCase {
     func test_CONSENT_12() async throws {
         given.buildIs(.dev)
         let (jane, _) = try await given.janeAndAdamWithSessions()
-        _ = try given.encryptionOn()
+        _ = try await given.encryptionOn()
 
         let written = try given.consentRecorded(for: jane)
 

@@ -140,6 +140,13 @@ final class CommentStore {
         if !readOnly { annotations.migrateLegacyNotes() }
     }
 
+    /// Runs one change to the database, or answers `refused` without making it
+    /// while the folder is being encrypted or decrypted: the conversion rewrites
+    /// every record, and would leave out a change it didn't see.
+    private func writing<T>(otherwise refused: T, _ change: () -> T) -> T {
+        (try? protector.writing(change)) ?? refused
+    }
+
     // MARK: - Comments
 
     func comments(sessionID: UUID) -> [SessionComment] {
@@ -166,15 +173,17 @@ final class CommentStore {
         format: ProgressNoteFormat? = nil,
         now: Date = Date()
     ) -> SessionComment? {
-        let added = annotations.addComment(
-            sessionID: sessionID,
-            quotedText: quotedText,
-            body: body,
-            anchorSeconds: anchorSeconds,
-            quoteStart: quoteStart,
-            format: format,
-            now: now
-        )
+        let added = writing(otherwise: nil) {
+            annotations.addComment(
+                sessionID: sessionID,
+                quotedText: quotedText,
+                body: body,
+                anchorSeconds: anchorSeconds,
+                quoteStart: quoteStart,
+                format: format,
+                now: now
+            )
+        }
         if added != nil {
             onSessionAnnotationsChanged?(sessionID)
             onAudit?(.phiAmended, sessionID.uuidString, AuditDetail.comment)
@@ -184,7 +193,7 @@ final class CommentStore {
 
     @discardableResult
     func updateComment(id: String, body: String, now: Date = Date()) -> Bool {
-        let updated = annotations.updateComment(id: id, body: body, now: now)
+        let updated = writing(otherwise: false) { annotations.updateComment(id: id, body: body, now: now) }
         if updated {
             commentChanged(id)
             onAudit?(.phiAmended, annotations.sessionID(ofComment: id)?.uuidString, AuditDetail.comment)
@@ -194,7 +203,7 @@ final class CommentStore {
 
     @discardableResult
     func setCommentResolved(id: String, resolved: Bool, now: Date = Date()) -> Bool {
-        let updated = annotations.setCommentResolved(id: id, resolved: resolved, now: now)
+        let updated = writing(otherwise: false) { annotations.setCommentResolved(id: id, resolved: resolved, now: now) }
         if updated { commentChanged(id) }
         return updated
     }
@@ -203,7 +212,7 @@ final class CommentStore {
     func deleteComment(id: String) -> Bool {
         // Looked up first: once the row is gone, so is the session it was on.
         let session = onSessionAnnotationsChanged == nil && onAudit == nil ? nil : annotations.sessionID(ofComment: id)
-        let deleted = annotations.deleteComment(id: id)
+        let deleted = writing(otherwise: false) { annotations.deleteComment(id: id) }
         if deleted, let session { onSessionAnnotationsChanged?(session) }
         if deleted { onAudit?(.phiDeleted, session?.uuidString, AuditDetail.comment) }
         return deleted
@@ -231,7 +240,9 @@ final class CommentStore {
     /// differs from it is kept, and this returns false.
     @discardableResult
     func saveNote(sessionID: UUID, text: String, replacing previous: String? = nil, now: Date = Date()) -> Bool {
-        let saved = annotations.saveNote(sessionID: sessionID, text: text, replacing: previous, now: now)
+        let saved = writing(otherwise: false) {
+            annotations.saveNote(sessionID: sessionID, text: text, replacing: previous, now: now)
+        }
         if saved {
             onSessionAnnotationsChanged?(sessionID)
             if noteAuditDue(for: sessionID, now: now) {
@@ -272,12 +283,12 @@ final class CommentStore {
 
     @discardableResult
     func saveChatThread(_ thread: ChatThread, patientID: UUID) -> Bool {
-        chats.saveChatThread(thread, patientID: patientID)
+        writing(otherwise: false) { chats.saveChatThread(thread, patientID: patientID) }
     }
 
     @discardableResult
     func deleteChatThread(id: UUID, patientID: UUID) -> Bool {
-        let deleted = chats.deleteChatThread(id: id, patientID: patientID)
+        let deleted = writing(otherwise: false) { chats.deleteChatThread(id: id, patientID: patientID) }
         if deleted { onAudit?(.phiDeleted, id.uuidString, AuditDetail.chatThread) }
         return deleted
     }
@@ -300,7 +311,9 @@ final class CommentStore {
     func saveSessionChat(
         _ messages: [ChatMessage], sessionID: UUID, replacing previous: [ChatMessage]? = nil, now: Date = Date()
     ) -> Bool {
-        chats.saveSessionChat(messages, sessionID: sessionID, replacing: previous, now: now)
+        writing(otherwise: false) {
+            chats.saveSessionChat(messages, sessionID: sessionID, replacing: previous, now: now)
+        }
     }
 
     // MARK: - Patient purge
@@ -315,9 +328,11 @@ final class CommentStore {
     /// transaction. On failure returns false with every row still there.
     @discardableResult
     func purgePatientRecords(patientID: UUID, sessionIDs: [UUID]) -> Bool {
-        core.removeAll(
-            ownerID: patientID, itemIDs: sessionIDs,
-            recording: PersistedRecord(id: patientID.uuidString, kind: Self.purgeKind, payload: Data()))
+        writing(otherwise: false) {
+            core.removeAll(
+                ownerID: patientID, itemIDs: sessionIDs,
+                recording: PersistedRecord(id: patientID.uuidString, kind: Self.purgeKind, payload: Data()))
+        }
     }
 
     /// Whether the patient's rows were purged and their files may still be
@@ -330,7 +345,7 @@ final class CommentStore {
     /// the database refused the write.
     @discardableResult
     func forgetPurge(patientID: UUID) -> Bool {
-        core.remove(kind: Self.purgeKind, id: patientID.uuidString)
+        writing(otherwise: false) { core.remove(kind: Self.purgeKind, id: patientID.uuidString) }
     }
 
     // MARK: - Snapshot

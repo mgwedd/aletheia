@@ -136,6 +136,12 @@ final class AppModel: ObservableObject {
     var isEncryptionUnlocked: Bool { encryption.isUnlocked }
 
     func rebuildStore() {
+        // While the folder is being converted the stores stay shut, showing no names;
+        // they are built again when that is over.
+        if encryption.isConverting, let store, store.isLocked {
+            forgetPatients()
+            return
+        }
         let refused = settings.dataRootURL.map { DataFolderPolicy.verdict(for: $0) != .ok } ?? false
         // `store` is still the one for the folder being left, or no longer allowed.
         if store != nil, refused || settings.dataRootURL?.standardizedFileURL.path != lastDataRootPath {
@@ -402,12 +408,16 @@ final class AppModel: ObservableObject {
     /// real filesystem facts (iCloud, volumes).
     var backupFolderVerdict: (URL) -> DataFolderPolicy.Verdict = { DataFolderPolicy.verdict(for: $0) }
 
+    /// Whether a backup is being written from the data folder.
+    private(set) var isBackingUp = false
+
     /// Writes an encrypted archive of the database into `folder` (a folder the
     /// user chose), sealed with the folder key, and records the backup once on
     /// success. Nothing is recorded when the backup is refused or fails.
     /// Runs on the main actor: it updates published settings, which the menu
     /// bar and windows observe; the archive itself is written off the main thread.
     @MainActor func backUpNow(to folder: URL) async -> BackupOutcome {
+        if let refusal = encryption.conversionRefusal { return .failed(refusal) }
         guard let root = settings.dataRootURL, let comments = commentStore else {
             return .failed("Choose a data folder first.")
         }
@@ -427,6 +437,8 @@ final class AppModel: ObservableObject {
         var service = LocalEncryptedBackupService(root: root, key: key)
         service.destinationOverride = folder
         service.keystore = keystore
+        isBackingUp = true
+        defer { isBackingUp = false }
         let outcome = await BackupCoordinator(store: comments, destination: service).backUpFolderNow(dataRoot: root, reason: "manual")
         if case .success = outcome {
             // For earlier versions, which look only for this name. Never replaced:
@@ -526,6 +538,7 @@ final class AppModel: ObservableObject {
     /// and records any transition. `rebuildStore` fires on enable, disable,
     /// unlock and lock, but can't itself say which happened — this derives it.
     private func logEncryptionTransitionIfNeeded() {
+        guard !encryption.isConverting else { return }   // told once it is over
         let enabled = encryption.isEnabled
         let unlocked = encryption.isUnlocked
         defer {
@@ -556,13 +569,16 @@ final class AppModel: ObservableObject {
             reindexSpotlight()
         } catch {
             // A folder that locked shows no names, also when it can't be listed.
-            if store.isLocked {
-                patients = []
-                unreadablePatients = []
-                reindexSpotlight()
-            }
+            if store.isLocked { forgetPatients() }
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// The folder can't be read for now: no name stays on screen or in Spotlight.
+    private func forgetPatients() {
+        patients = []
+        unreadablePatients = []
+        reindexSpotlight()
     }
 
     /// Rebuilds the Spotlight index from the current patients/sessions when the
@@ -611,10 +627,14 @@ final class AppModel: ObservableObject {
 
     /// The gate for creating a patient, starting a session or starting a
     /// recording. False only when the disk is known to be unencrypted (with
-    /// `fileVaultNotice` set) or a newer version wrote the folder (the "Update
+    /// `fileVaultNotice` set), the folder is being encrypted or decrypted, or a newer version wrote it (the "Update
     /// Aletheia" alert is shown again); an unknown disk state proceeds, warning
     /// once per launch.
     func authorizeNewPHI() -> Bool {
+        if let refusal = encryption.conversionRefusal {
+            errorMessage = refusal
+            return false
+        }
         if let warning = newerFolderWarning {
             schemaWarning = warning
             return false
@@ -693,6 +713,7 @@ final class AppModel: ObservableObject {
     /// Like `updatePatient(id:_:)`, for a screen that shows the error itself and
     /// keeps what was typed: throws when the change wasn't saved.
     func savePatient(id: UUID, _ mutate: (inout Patient) -> Void) throws {
+        if encryption.isConverting { throw EncryptionManager.ManagerError.converting }
         guard let store else { throw StoreError.noDataRoot }
         guard var current = patients.first(where: { $0.id == id }) else { throw StoreError.patientNotFound }
         mutate(&current)

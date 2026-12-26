@@ -248,7 +248,7 @@ final class InterruptedWorkLauncherTests: XCTestCase {
     // MARK: - Locked folder
 
     func testNothingIsTouchedWhileTheEncryptedFolderIsLockedAndItResumesOnceUnlocked() async throws {
-        try encryption.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+        try await encryption.enable(passphrase: "test-passphrase-1", iterations: 100_000)
         let (patient, recorded) = try session()
         let staged = try stage(Data("staged".utf8), for: recorded.id)
         ledger.record([InterruptedWork(kind: .transcription, patientID: patient.id, sessionFolder: recorded.folderName)])

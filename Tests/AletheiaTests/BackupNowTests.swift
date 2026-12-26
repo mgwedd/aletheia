@@ -59,8 +59,8 @@ final class BackupNowTests: XCTestCase {
         try? FileManager.default.removeItem(at: base)
     }
 
-    private func enableEncryption() throws {
-        _ = try encryption.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+    private func enableEncryption() async throws {
+        _ = try await encryption.enable(passphrase: "test-passphrase-1", iterations: 100_000)
         XCTAssertTrue(encryption.isUnlocked)
     }
 
@@ -74,7 +74,7 @@ final class BackupNowTests: XCTestCase {
     }
 
     func testSuccessWritesAnEncryptedArchiveAndRecordsOneBackupRun() async throws {
-        try enableEncryption()
+        try await enableEncryption()
         let outcome = await appModel.backUpNow(to: destination)
         guard case let .success(archive) = outcome else { return XCTFail("expected success, got \(outcome)") }
         XCTAssertEqual(archive.deletingLastPathComponent().standardizedFileURL.path, destination.standardizedFileURL.path)
@@ -87,7 +87,7 @@ final class BackupNowTests: XCTestCase {
     /// The app's windows and menus observe these settings; changing one off the
     /// main thread makes AppKit abort.
     func testSuccessUpdatesSettingsOnTheMainThread() async throws {
-        try enableEncryption()
+        try await enableEncryption()
         var threads: [Bool] = []
         let watch = AppSettings.shared.$localEncryptedBackupEnabled.dropFirst().sink { _ in threads.append(Thread.isMainThread) }
         defer { watch.cancel() }
@@ -96,14 +96,14 @@ final class BackupNowTests: XCTestCase {
     }
 
     func testRepeatedSuccessfulBackupsRecordOneRunEach() async throws {
-        try enableEncryption()
+        try await enableEncryption()
         _ = await appModel.backUpNow(to: destination)
         _ = await appModel.backUpNow(to: destination)
         XCTAssertEqual(backupRuns(), 2)
     }
 
     func testICloudFolderIsRefusedAndNothingIsWrittenOrRecorded() async throws {
-        try enableEncryption()
+        try await enableEncryption()
         appModel.backupFolderVerdict = { _ in .iCloudDrive }
         let outcome = await appModel.backUpNow(to: destination)
         guard case .failed = outcome else { return XCTFail("expected a refusal, got \(outcome)") }
@@ -113,7 +113,7 @@ final class BackupNowTests: XCTestCase {
     }
 
     func testOtherSyncedAndNetworkFoldersAreRefused() async throws {
-        try enableEncryption()
+        try await enableEncryption()
         for verdict in [DataFolderPolicy.Verdict.thirdPartyCloud("Dropbox"), .networkVolume, .removableUnencrypted, .iCloudDesktopDocuments] {
             appModel.backupFolderVerdict = { _ in verdict }
             let outcome = await appModel.backUpNow(to: destination)
@@ -123,7 +123,7 @@ final class BackupNowTests: XCTestCase {
     }
 
     func testFolderInsideTheDataFolderIsRefused() async throws {
-        try enableEncryption()
+        try await enableEncryption()
         let inside = dataRoot.appendingPathComponent("backups", isDirectory: true)
         try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
         let outcome = await appModel.backUpNow(to: inside)
@@ -134,7 +134,7 @@ final class BackupNowTests: XCTestCase {
     func testLockedOrUnencryptedFolderFailsWithoutRecording() async throws {
         let notEnabled = await appModel.backUpNow(to: destination)
         guard case .failed = notEnabled else { return XCTFail("expected failure without encryption") }
-        try enableEncryption()
+        try await enableEncryption()
         encryption.lock()
         let locked = await appModel.backUpNow(to: destination)
         guard case .failed = locked else { return XCTFail("expected failure while locked") }
@@ -143,7 +143,7 @@ final class BackupNowTests: XCTestCase {
     }
 
     func testFailedWriteDoesNotRecordABackup() async throws {
-        try enableEncryption()
+        try await enableEncryption()
         // A file where the destination folder should be makes the write fail.
         let blocker = base.appendingPathComponent("not-a-folder")
         try Data("x".utf8).write(to: blocker)
@@ -156,7 +156,7 @@ final class BackupNowTests: XCTestCase {
     /// Every backup carries the key file it needs, so the passphrase and recovery
     /// key in use today open it, whatever the folder's first backup was made with.
     func testABackupOpensWithThePassphraseAndRecoveryKeyInUseWhenItWasMade() async throws {
-        try enableEncryption()
+        try await enableEncryption()
         _ = await appModel.backUpNow(to: destination)
         try encryption.changePassphrase(current: "test-passphrase-1", new: "test-passphrase-2", iterations: 100_000)
         let words = try encryption.replaceRecoveryKey(iterations: 100_000)
@@ -177,7 +177,7 @@ final class BackupNowTests: XCTestCase {
     }
 
     func testABackupWhoseKeyFileCannotBeSavedFails() async throws {
-        try enableEncryption()
+        try await enableEncryption()
         try Data("{ not json".utf8).write(to: dataRoot.appendingPathComponent(Keystore.fileName))
         let outcome = await appModel.backUpNow(to: destination)
         guard case .failed = outcome else { return XCTFail("expected failure, got \(outcome)") }

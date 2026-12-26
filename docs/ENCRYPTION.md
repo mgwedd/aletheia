@@ -126,7 +126,8 @@ recovery key once, and runs `DataMigrator` to seal the folder's existing PHI; tu
 everything back to plain files first and only then removes the keystore, so a
 failure never leaves data unreadable. Before converting anything it checks that
 every item opens, and before removing the keystore it looks through the folder for
-anything still sealed; it waits for a running recording or transcription. A disable
+anything still sealed; it is refused while a recording, transcription, export or backup runs, or while a second
+copy of the app is open, which would hold a key of its own. A disable
 that fails, or is cut short, leaves the folder encrypted: what had been decrypted is
 sealed again at once, or at the next unlock. Afterwards a database snapshot that
 opens without the key is added to `.backups/snapshots/`; the older ones stay sealed
@@ -137,6 +138,14 @@ folder in which nothing is sealed opens normally. The DEK is held in memory for 
 session; a fresh launch of an encrypted folder prompts for the passphrase once
 (`FolderUnlockView`). Migration is safe to re-run — a keyed protector reads
 plaintext and sealed files alike, so a half-converted folder still works.
+
+Both run off the main thread behind a cover that shows how far they are. Until they
+finish the folder is closed to the rest of the app: the stores' key reference is shut
+(`ProtectionKey`), which refuses every new file, record and recording, and the
+conversion starts once the writes that had already begun are over. So nothing can be
+sealed after the last look through the folder, or left readable in a folder that has
+just been encrypted. Quitting stops the conversion at the next file, and the next
+unlock seals what is still readable, as after a crash.
 
 **Remember on this Mac (optional).** From the unlock gate or Settings the user
 can store the DEK in the login keychain (`DeviceKeyStore`, never synced to iCloud

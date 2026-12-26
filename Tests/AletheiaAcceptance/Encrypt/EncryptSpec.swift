@@ -12,8 +12,8 @@ final class EncryptSpec: AcceptanceCase {
     }
 
     func test_ENCRYPT_02() async throws {
-        then(when.typePassphrase("short pass")).keepsContinueDisabled()
-        then(when.typePassphrase("abc")).readsWeak()
+        then(await when.typePassphrase("short pass")).keepsContinueDisabled()
+        then(await when.typePassphrase("abc")).readsWeak()
     }
 
     func test_ENCRYPT_03() async throws {
@@ -32,7 +32,7 @@ final class EncryptSpec: AcceptanceCase {
         let session = try await given.aSession(withSecret: secret)
         then(try when.openFilesInTerminal(of: session)).showsReadableContent()
 
-        try when.turnOnEncryption()
+        try await when.turnOnEncryption()
 
         let folder = try when.openFilesInTerminal(of: session)
         then(folder).showsNoReadableContent()
@@ -41,7 +41,7 @@ final class EncryptSpec: AcceptanceCase {
 
     func test_ENCRYPT_06() async throws {
         try await given.aSession(withSecret: secret)
-        try given.encryptionOn()
+        try await given.encryptionOn()
         given.unlockAutomaticallyOnThisMacIsOff()
 
         let reopened = when.reopen()
@@ -56,7 +56,7 @@ final class EncryptSpec: AcceptanceCase {
 
     func test_ENCRYPT_07() async throws {
         try await given.aSession(withSecret: secret)
-        try given.encryptionOn()
+        try await given.encryptionOn()
         given.unlockAutomaticallyOnThisMacIsOff()
         _ = when.reopen()
 
@@ -68,7 +68,7 @@ final class EncryptSpec: AcceptanceCase {
 
     func test_ENCRYPT_08() async throws {
         let session = try await given.aSession(withSecret: secret)
-        let recoveryKey = try given.encryptionOn()
+        let recoveryKey = try await given.encryptionOn()
 
         let change = try when.changePassphrase(
             to: "a different long passphrase", recoveryKey: recoveryKey, seeded: session)
@@ -80,9 +80,9 @@ final class EncryptSpec: AcceptanceCase {
 
     func test_ENCRYPT_09() async throws {
         let session = try await given.aSession(withSecret: secret)
-        try given.encryptionOn()
+        try await given.encryptionOn()
 
-        let off = try when.turnOffEncryption(seeded: session)
+        let off = try await when.turnOffEncryption(seeded: session)
 
         then(off).keptTheKeyWhileAFileCouldNotBeDecrypted()
         then(off).decryptedEverythingBeforeRemovingTheKey()
@@ -90,7 +90,7 @@ final class EncryptSpec: AcceptanceCase {
 
     func test_ENCRYPT_10() async throws {
         let session = try await given.aSession(withSecret: secret)
-        try given.encryptionOn()
+        try await given.encryptionOn()
 
         let stopped = try await when.stopRecordingAfterTheFolderLocked(of: session)
 
@@ -104,7 +104,7 @@ final class EncryptSpec: AcceptanceCase {
 
     func test_ENCRYPT_11() async throws {
         let session = try await given.aSession(withSecret: secret)
-        try given.encryptionOn()
+        try await given.encryptionOn()
 
         let attempt = try await when.turnOffEncryptionDuringARecording(of: session)
 
@@ -114,7 +114,7 @@ final class EncryptSpec: AcceptanceCase {
     }
 
     func test_ENCRYPT_12() async throws {
-        let recoveryKey = try given.encryptionOn()
+        let recoveryKey = try await given.encryptionOn()
         given.unlockAutomaticallyOnThisMacIsOff()
 
         let cancelled = await when.addAWayIn(touchIDSucceeds: false)
@@ -124,6 +124,37 @@ final class EncryptSpec: AcceptanceCase {
         let confirmed = await when.addAWayIn(touchIDSucceeds: true)
         then(confirmed).askedForTouchIDEachTime()
         then(confirmed).madeBothChanges(replacing: recoveryKey)
+    }
+
+    func test_ENCRYPT_13() async throws {
+        let session = try await given.aSession(withSecret: secret)
+        try await given.encryptionOn()
+
+        let meanwhile = try await when.workWhileEncryptionIsTurnedOff(with: session)
+
+        then(meanwhile).coversTheWindowsWithTheProgress()
+        then(meanwhile).refusesEverythingElse()
+        then(meanwhile).opensTheFolderAgainOnceItHasFinished(showing: ["Jane Doe"])
+    }
+}
+
+extension Then where Subject == TurningOff {
+    func coversTheWindowsWithTheProgress() {
+        expect(subject.coveredByTheConversion, "expected the conversion to cover the windows while the files are decrypted")
+        expect(subject.progressShown != nil, "expected it to show how far it has come")
+        expect(subject.patientsShown.isEmpty, "expected no patient meanwhile, found \(subject.patientsShown)")
+    }
+
+    func refusesEverythingElse() {
+        expectEqual(subject.recordingRefusal, Copy.waitForTheConversion, "the refusal of a recording")
+        expectEqual(subject.backupRefusal, Copy.waitForTheConversion, "the refusal of a backup")
+        expectEqual(subject.refusalOfANewSession, Copy.waitForTheConversion, "the refusal of a new session")
+        expectEqual(subject.refusalOfASecondOne, Copy.waitForTheConversion, "the refusal of a second Turn Off")
+    }
+
+    func opensTheFolderAgainOnceItHasFinished(showing names: [String]) {
+        expect(subject.offAfterwards, "expected encryption to be off")
+        expectEqual(subject.patientsAfterwards, names, "the patients once it has finished")
     }
 }
 

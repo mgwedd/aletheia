@@ -170,7 +170,7 @@ final class AuditWiringTests: XCTestCase {
 
     func testRememberingTheKeyOnThisMacRecordsEachChangeOnce() throws {
         makeModel()
-        try encryption.enable(passphrase: "test-passphrase-1", iterations: iterations)
+        try encryption.enableAndWait(passphrase: "test-passphrase-1", iterations: iterations)
         XCTAssertEqual(entries(.encryptionEnabled).count, 1)
 
         try encryption.rememberOnDevice()
@@ -186,11 +186,11 @@ final class AuditWiringTests: XCTestCase {
 
     func testDisablingEncryptionIsOneEntryEvenWhenTheKeyWasRemembered() throws {
         makeModel()
-        try encryption.enable(passphrase: "test-passphrase-1", iterations: iterations)
+        try encryption.enableAndWait(passphrase: "test-passphrase-1", iterations: iterations)
         try encryption.rememberOnDevice()
         let before = entries(.securitySettingChanged).count
 
-        try encryption.disable()
+        try encryption.disableAndWait()
 
         XCTAssertEqual(entries(.encryptionDisabled).count, 1)
         XCTAssertEqual(entries(.securitySettingChanged).count, before)
@@ -198,7 +198,7 @@ final class AuditWiringTests: XCTestCase {
 
     func testRecoveryKeyAndPassphraseChangesRecordOneEntryEach() throws {
         makeModel()
-        try encryption.enable(passphrase: "test-passphrase-1", recoveryKey: RecoveryKey.generate(), iterations: iterations)
+        try encryption.enableAndWait(passphrase: "test-passphrase-1", recoveryKey: RecoveryKey.generate(), iterations: iterations)
 
         _ = try encryption.replaceRecoveryKey(iterations: iterations)
         XCTAssertEqual(entries(.encryptionKeyChanged).compactMap(\.detail), ["Recovery key replaced"])

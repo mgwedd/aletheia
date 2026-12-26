@@ -263,10 +263,7 @@ struct EncryptionSetupSheet: View {
                 .font(Theme.Typography.body)
                 .foregroundStyle(Theme.muted.color)
                 .fixedSize(horizontal: false, vertical: true)
-            ProgressView()
-                .progressViewStyle(.linear)
-                .tint(Theme.accent.color)
-                .accessibilityLabel("Encrypting")
+            EncryptionConversionProgress(conversion: encryption.conversion)
         } else if didEnable {
             if let warning {
                 Text(warning)
@@ -311,10 +308,8 @@ struct EncryptionSetupSheet: View {
     private func enable() {
         working = true
         Task { @MainActor in
-            // Let the progress state draw before the (synchronous) migration runs.
-            await Task.yield()
             do {
-                let result = try encryption.enable(passphrase: passphrase, recoveryKey: recoveryKey)
+                let result = try await encryption.enable(passphrase: passphrase, recoveryKey: recoveryKey)
                 var notes: [String] = []
                 if rememberOnDevice {
                     do { try encryption.rememberOnDevice() } catch {
@@ -331,6 +326,8 @@ struct EncryptionSetupSheet: View {
                 } else {
                     warning = notes.joined(separator: "\n\n")
                 }
+            } catch is CancellationError {
+                // Aletheia is quitting; the next unlock finishes the job.
             } catch {
                 working = false
                 errorMessage = error.localizedDescription
@@ -730,6 +727,76 @@ struct EncryptionKeystoreMissingView: View {
             .padding(28)
             .frame(maxWidth: 480)
             .themeCard()
+            .padding(32)
+        }
+    }
+}
+
+/// What the app says while the data folder is being encrypted or decrypted.
+enum EncryptionConversionCopy {
+    static let explanation = "You can't use Aletheia until this has finished, so keep it open. If it is interrupted, nothing is lost: "
+        + "Aletheia encrypts the folder again the next time you unlock it."
+
+    static func title(_ step: EncryptionManager.Conversion.Step?) -> String {
+        switch step {
+        case .checking, .decrypting, .finishing: return "Turning off encryption"
+        case .encrypting, nil: return "Encrypting your data folder"
+        }
+    }
+
+    static func detail(_ step: EncryptionManager.Conversion.Step?) -> String {
+        switch step {
+        case .checking: return "Step 1 of 3: checking that everything can be decrypted"
+        case .decrypting: return "Step 2 of 3: decrypting your records and recordings"
+        case .finishing: return "Step 3 of 3: making sure nothing is left encrypted"
+        case .encrypting, nil: return "Encrypting your records and recordings"
+        }
+    }
+}
+
+/// The bar and the step under way.
+struct EncryptionConversionProgress: View {
+    let conversion: EncryptionManager.Conversion?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ProgressView(value: conversion?.fraction ?? 0)
+                .tint(Theme.accent.color)
+                .accessibilityLabel(EncryptionConversionCopy.title(conversion?.step))
+            SettingsCaption(EncryptionConversionCopy.detail(conversion?.step))
+        }
+    }
+}
+
+/// Full-window cover while the data folder is being encrypted or decrypted. It has
+/// nothing to press: the folder is closed until the work is over.
+struct EncryptionConversionView: View {
+    @EnvironmentObject private var encryption: EncryptionManager
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(Theme.window.color).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 12) {
+                    Image(systemName: "lock.rotation")
+                        .font(.system(size: 22))
+                        .foregroundStyle(Theme.accent.color)
+                        .accessibilityHidden(true)
+                    Text(EncryptionConversionCopy.title(encryption.conversion?.step))
+                        .font(Theme.Typography.title)
+                        .foregroundStyle(Theme.text.color)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Text(EncryptionConversionCopy.explanation)
+                    .font(Theme.Typography.body)
+                    .foregroundStyle(Theme.muted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                EncryptionConversionProgress(conversion: encryption.conversion)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(28)
+            .themeCard()
+            .frame(maxWidth: 500)
             .padding(32)
         }
     }

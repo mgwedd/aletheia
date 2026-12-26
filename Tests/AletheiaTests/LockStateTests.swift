@@ -67,7 +67,7 @@ final class LockStateTests: XCTestCase {
     func testLockIsRequiredOnlyWhenEncryptedAndKeyIsRemembered() throws {
         let m = manager(defaults: defaults())
         XCTAssertFalse(m.requiresAppLock, "no encryption")
-        try m.enable(passphrase: "test-passphrase-1", iterations: iterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: iterations)
         XCTAssertFalse(m.requiresAppLock, "encrypted but the key is not kept on this Mac")
         try m.rememberOnDevice()
         XCTAssertTrue(m.requiresAppLock)
@@ -82,7 +82,7 @@ final class LockStateTests: XCTestCase {
         settings.appLockEnabled = false
         settings.idleAutoLockMinutes = 5
         let m = manager(defaults: defaults())
-        try m.enable(passphrase: "test-passphrase-1", iterations: iterations)
+        try await m.enable(passphrase: "test-passphrase-1", iterations: iterations)
         let lock = AppLock(
             settings: settings, canAuthenticate: { true }, lockRequired: { m.requiresAppLock },
             lockRequirementChanges: m.objectWillChange.eraseToAnyPublisher())
@@ -110,7 +110,7 @@ final class LockStateTests: XCTestCase {
     func testFreshManagerHoldsNoKeyWhenLaunchUnlockIsSkipped() throws {
         let suite = defaults()
         let first = manager(defaults: suite)
-        try first.enable(passphrase: "test-passphrase-1", iterations: iterations)
+        try first.enableAndWait(passphrase: "test-passphrase-1", iterations: iterations)
         try first.rememberOnDevice()
 
         let locked = manager(defaults: suite, autoUnlockAtLaunch: false)
@@ -124,7 +124,7 @@ final class LockStateTests: XCTestCase {
 
     func testLockClearsTheKeyAndNothingBringsItBackUntilAnExplicitUnlock() throws {
         let m = manager(defaults: defaults())
-        try m.enable(passphrase: "test-passphrase-1", iterations: iterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: iterations)
         try m.rememberOnDevice()
         let held = m.protector
         XCTAssertNotNil(held.heldKey)
@@ -142,7 +142,7 @@ final class LockStateTests: XCTestCase {
 
     func testAppLockHookDropsTheKey() throws {
         let m = manager(defaults: defaults())
-        try m.enable(passphrase: "test-passphrase-1", iterations: iterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: iterations)
         let appLock = MainActor.assumeIsolated {
             let lock = AppLock(settings: AppSettings(defaults: defaults()), canAuthenticate: { true }, lockRequired: { true })
             lock.simulateUnlockedForTesting()
@@ -159,11 +159,11 @@ final class LockStateTests: XCTestCase {
 
     func testDisableRefusesAndKeepsTheKeystoreWhenTheMarkerCannotBeRemoved() throws {
         let m = manager(defaults: defaults())
-        try m.enable(passphrase: "test-passphrase-1", iterations: iterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: iterations)
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(EncryptionManager.markerFileName).path))
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root.path)
 
-        XCTAssertThrowsError(try m.disable())
+        XCTAssertThrowsError(try m.disableAndWait())
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path)
         XCTAssertTrue(Keystore.exists(at: root), "nothing is left unreadable")
         XCTAssertTrue(m.isUnlocked)

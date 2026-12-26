@@ -578,7 +578,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Views/RootView.swift, Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: ENCRYPT-06`
 - **ENC-032** When the user turns off encryption, a "Turn off encryption?" confirmation with "Turn Off and Decrypt" runs and files are decrypted before the key is removed.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
-- **ENC-033** When any item cannot be decrypted while turning encryption off, a message starting "Encryption is still on: N item(s) couldn't be decrypted, so nothing was removed. Try again." names up to three of them, encryption stays on, and anything already decrypted is encrypted again.
+- **ENC-033** When any item cannot be decrypted while turning encryption off, a message starting "Encryption is still on: N item(s) couldn't be decrypted, so nothing was removed. Try again." names up to three of them and stays in the Encryption pane, encryption stays on, and anything already decrypted is encrypted again.
   `surface: ui` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift` · `qa: ENCRYPT-09`
 - **ENC-034** When encryption is on, the search index exists only while unlocked and is deleted on lock, on turning encryption off, and at launch while locked.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Search` · `qa: ENCRYPT-09`
@@ -590,7 +590,7 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: ui` · `evidence: Sources/App/Services/Crypto/AtRestEncryptionFeatureModule.swift, Sources/App/Views/FirstRunView.swift, README.md` · `qa: ENCRYPT-01`
 - **ENC-038** When the data folder is already encrypted, the user can unlock and manage it, including turning encryption off, in any build.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift, Sources/App/Services/Crypto/AtRestEncryptionFeatureModule.swift` · `qa: ENCRYPT-01`
-- **ENC-039** When encryption is turned on, a safety copy of the database is made first and older unencrypted database copies in the hidden backups folder are deleted.
+- **ENC-039** When encryption is turned on, a safety copy of the database is made first and older unencrypted database copies in the hidden backups folder are deleted, at once or, if it was cut short, at the next unlock.
   `surface: background` · `evidence: Sources/App/Services/Crypto/DataMigrator.swift, Sources/App/Services/Crypto/DatabaseSnapshotManager.swift` · `qa: BACKUP-04`
 - **ENC-040** When the encryption pane is locked, it shows "Unlock from the main window to manage encryption." and no management buttons.
   `surface: ui` · `evidence: Sources/App/Views/EncryptionSettingsView.swift` · `qa: ENCRYPT-06`
@@ -614,14 +614,16 @@ IDs are a theme prefix plus a three-digit number (for example EXP-029) and never
   `surface: background` · `evidence: Sources/App/Services/SecurityScopedBookmark.swift` · `qa: SETTINGS-02`
 - **ENC-050** When the user opens Settings, the Data folder caption reads "Everything lives here. Changing it moves nothing; point it at an existing Aletheia folder to switch.".
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift` · `qa: SETTINGS-02`
-- **ENC-051** When the user turns off encryption while a recording or transcription is running, it is refused with "Wait for the recording or transcription to finish, then turn off encryption.".
+- **ENC-051** When the user turns encryption on or off while a recording, transcription, export or backup is running, it is refused with "Wait for the recording or transcription to finish, and for any export or backup, then try again.". While a second copy of Aletheia is open on the Mac it is refused with "Aletheia is open twice on this Mac. Quit the other copy, then try again.", and that copy can't unlock a folder that is being converted.
   `surface: ui` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/AletheiaApp.swift` · `qa: ENCRYPT-11`
-- **ENC-052** When turning encryption off fails or is cut short by a crash, what was already decrypted is encrypted again, at once or the next time the folder is unlocked.
+- **ENC-052** When turning encryption off fails or is cut short by a crash, what was already decrypted is encrypted again, at once or the next time the folder is unlocked. Quitting stops it at the next file, with the same outcome.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Crypto/DataMigrator.swift` · `qa: ENCRYPT-09`
 - **ENC-053** When encryption is turned off, a new safety copy of the database that opens without the key is added to the hidden backups folder; the older copies stay as they were.
   `surface: background` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/Crypto/DatabaseSnapshotManager.swift` · `qa: ENCRYPT-09`
 - **ENC-054** When the user clicks "Create New Recovery Key…" or turns on "Unlock automatically on this Mac" in Settings, a fresh Touch ID or password check comes first; cancelling it changes nothing. Turning automatic unlocking off needs no check.
   `surface: ui` · `evidence: Sources/App/Views/SettingsView.swift, Sources/App/Services/SensitiveActionGate.swift` · `qa: ENCRYPT-12`
+- **ENC-055** While encryption is being turned on or off, or an interrupted conversion is finished at an unlock, every window shows a bar and the step under way, the app keeps responding, and the folder is closed as when it is locked: nothing in it can be opened, changed, recorded, imported, exported, backed up or deleted, the data folder and the passphrase can't be changed, and a second conversion is refused, until it has finished. The app lock still covers the windows, and the folder locks once the conversion is over.
+  `surface: ui` · `evidence: Sources/App/Services/Crypto/EncryptionManager.swift, Sources/App/Services/LockCoverPolicy.swift, Sources/App/Views/EncryptionSettingsView.swift` · `qa: ENCRYPT-13`
 
 ## App lock and privacy shield (LCK)
 

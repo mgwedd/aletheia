@@ -282,6 +282,7 @@ Before you start: a developer build, or a data folder that is already encrypted;
 - **ENCRYPT-10** Stop a recording while the encrypted data folder is locked (dev build) → the audio stays out of the session folder, transcription doesn't start, and reopening adds it.
 - **ENCRYPT-11** Click **Turn Off…** and confirm while a recording runs (dev build) → it is refused until the recording has ended, and everything stays encrypted.
 - **ENCRYPT-12** Click **Create New Recovery Key…**, or turn on "Unlock automatically on this Mac" (dev build) → it asks for Touch ID or your password first, and cancelling changes nothing.
+- **ENCRYPT-13** Click **Turn Off…** and confirm in a folder with recordings, then try to work meanwhile (dev build) → every window shows what is being done and how far it has come, no patient shows and a recording, a new session, a backup or a second Turn Off is refused with "Wait until it has finished", and the patients are back once it has.
 
 ## 14. Backups, data folder and upgrades (BACKUP)
 Before you start: some patients and sessions in the data folder, and a copy of it to experiment on.

@@ -212,7 +212,7 @@ defined; no other type hard-codes them.
 | Copy | At-rest form |
 | --- | --- |
 | Migration pre-images and rolling snapshots | Field values keep the live database's form: sealed under the same DEK when encryption is on, plaintext fields when it is off. |
-| **Pre-encryption-change snapshot when *enabling* encryption** | Taken under the outgoing (plaintext) protector, so it is plaintext PHI. It is deleted as soon as the live DB is re-sealed; if the conversion fails it is kept as the way back. |
+| **Pre-encryption-change snapshot when *enabling* encryption** | Taken under the outgoing (plaintext) protector, so it is plaintext PHI. It is deleted as soon as the live DB is re-sealed; if the conversion fails or is cut short it is kept as the way back, and deleted once the next unlock has sealed the live DB and every record in it opens. |
 | Encrypted archive | Whole file sealed with the user's key. |
 
 ### Why this is affordable

@@ -39,6 +39,9 @@ final class MenuBarPanelTests: XCTestCase {
         XCTAssertEqual(
             MenuBarPanel.Strings.nobodyListed(folderIsOpen: false),
             "Your data folder isn't open. Open it in the main window first.")
+        XCTAssertEqual(
+            MenuBarPanel.Strings.nobodyListed(folderIsOpen: false, isConverting: true),
+            "Your data folder is being encrypted or decrypted. You can record once that has finished.")
     }
 
     func testNoPatientsOffersNoControls() {

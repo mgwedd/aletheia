@@ -26,6 +26,7 @@ enum AppLifecycle {
         coordinator.register(integrations.chats)
         coordinator.register(integrations.inferenceQueue)
         coordinator.register(exports)
+        coordinator.register(EncryptionShutdownJob(encryption: appModel.encryption))
         coordinator.register(SearchSweepShutdownJob(appModel: appModel))
         coordinator.register(BuiltInModelShutdownJob())
         shutdown = coordinator
@@ -79,6 +80,17 @@ final class SearchSweepShutdownJob: ShutdownJob {
     init(appModel: AppModel) { self.appModel = appModel }
 
     func shutDown() async { await appModel.stopSearchSync() }
+}
+
+/// Stops a conversion of the data folder at the next file. The folder is put
+/// right at the next unlock, as after a crash.
+@MainActor
+final class EncryptionShutdownJob: ShutdownJob {
+    private let encryption: EncryptionManager
+
+    init(encryption: EncryptionManager) { self.encryption = encryption }
+
+    func shutDown() async { await encryption.stopConversion() }
 }
 
 /// Frees the built-in model's weights and GPU memory before the process

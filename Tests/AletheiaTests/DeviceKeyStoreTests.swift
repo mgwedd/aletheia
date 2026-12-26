@@ -33,7 +33,7 @@ final class DeviceKeyStoreTests: XCTestCase {
     func testRememberedFolderAutoUnlocksOnNextLaunch() throws {
         let device = InMemoryDeviceKeyStore()
         let first = manager(device)
-        _ = try first.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        _ = try first.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         XCTAssertFalse(first.isRememberedOnDevice)
 
         try first.rememberOnDevice()
@@ -49,7 +49,7 @@ final class DeviceKeyStoreTests: XCTestCase {
     func testLockDropsRememberedKeyUntilExplicitUnlock() throws {
         let device = InMemoryDeviceKeyStore()
         let m = manager(device)
-        try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         try m.rememberOnDevice()
         m.lock()
         XCTAssertEqual(m.state, .lockedNeedsPassphrase)
@@ -65,7 +65,7 @@ final class DeviceKeyStoreTests: XCTestCase {
     func testForgetOnDeviceRestoresPassphrasePromptNextLaunch() throws {
         let device = InMemoryDeviceKeyStore()
         let first = manager(device)
-        _ = try first.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        _ = try first.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         try first.rememberOnDevice()
         first.forgetOnDevice()
         XCTAssertFalse(first.isRememberedOnDevice)
@@ -77,7 +77,7 @@ final class DeviceKeyStoreTests: XCTestCase {
     func testRememberWhileLockedThrows() throws {
         let device = InMemoryDeviceKeyStore()
         let m = manager(device)
-        _ = try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        _ = try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         m.lock()
         XCTAssertThrowsError(try m.rememberOnDevice())
         XCTAssertTrue(device.storage.isEmpty)
@@ -86,11 +86,11 @@ final class DeviceKeyStoreTests: XCTestCase {
     func testDisableClearsRememberedKey() throws {
         let device = InMemoryDeviceKeyStore()
         let m = manager(device)
-        _ = try m.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        _ = try m.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         try m.rememberOnDevice()
         XCTAssertEqual(device.storage.count, 1)
 
-        try m.disable()
+        try m.disableAndWait()
         XCTAssertTrue(device.storage.isEmpty, "turning encryption off removes the keychain copy")
         XCTAssertEqual(m.state, .disabled)
     }
@@ -99,7 +99,7 @@ final class DeviceKeyStoreTests: XCTestCase {
         // No id assigned (never remembered) → refresh must not consult the device
         // store, so a fresh manager stays locked. Uses the default store.
         let first = EncryptionManager(dataRootProvider: { [root] in root })
-        _ = try first.enable(passphrase: "test-passphrase-1", iterations: fastIterations)
+        _ = try first.enableAndWait(passphrase: "test-passphrase-1", iterations: fastIterations)
         let relaunched = EncryptionManager(dataRootProvider: { [root] in root })
         XCTAssertEqual(relaunched.state, .lockedNeedsPassphrase)
     }

@@ -46,7 +46,7 @@ final class RememberKeyDefaultTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let m = EncryptionManager(dataRootProvider: { root }, deviceKeys: keys, defaults: defaults)
-        try m.enable(passphrase: "test-passphrase-1", iterations: 100_000)
+        try m.enableAndWait(passphrase: "test-passphrase-1", iterations: 100_000)
         XCTAssertTrue(keys.saved.isEmpty)
         XCTAssertFalse(m.isRememberedOnDevice)
     }

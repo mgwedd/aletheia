@@ -119,7 +119,7 @@ final class DataFolderAvailabilityTests: XCTestCase {
         settings.dataRootURL = folder
         let spotlight = CountingSpotlight()
         let model = makeModel(settings, spotlight: spotlight)
-        _ = try model.encryption.enable(passphrase: "correct horse battery", iterations: 100_000)
+        _ = try model.encryption.enableAndWait(passphrase: "correct horse battery", iterations: 100_000)
         _ = try XCTUnwrap(model.store).createPatient(name: "Test Patient")
         model.refreshPatients()
         XCTAssertEqual(model.patients.count, 1)

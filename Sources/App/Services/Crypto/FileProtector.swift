@@ -16,12 +16,15 @@ import Foundation
 /// envelope with no key — an encrypted file read while the folder is locked —
 /// which must surface, not silently look like missing content.
 /// A shared, revocable reference. Store and worker copies of FileProtector do
-/// not retain their own DEK; locking invalidates all of them at once.
+/// not retain their own DEK; locking invalidates all of them at once. While
+/// encryption is off there is no key, and the reference is only there to be shut.
 final class ProtectionKey: @unchecked Sendable {
-    private let lock = NSLock()
+    private let lock = NSCondition()
     private var stored: SymmetricKey?
+    private var shut = false
+    private var writes = 0
 
-    init(_ key: SymmetricKey) { stored = key }
+    init(_ key: SymmetricKey?) { stored = key }
 
     /// Runs before each read of the key. Tests use it to lock at an exact read.
     var onRead: (@Sendable () -> Void)?
@@ -36,6 +39,48 @@ final class ProtectionKey: @unchecked Sendable {
     func revoke() {
         lock.lock()
         stored = nil
+        lock.unlock()
+    }
+
+    /// The folder is about to be converted, and whoever holds this would write in
+    /// the form it is leaving: from here on they can neither read nor write.
+    func shutOut() {
+        lock.lock()
+        stored = nil
+        shut = true
+        lock.unlock()
+    }
+
+    var isShut: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return shut
+    }
+
+    /// Runs one write, from looking at the key to the file or record being in
+    /// place, so `waitForWrites()` can tell when it is over. Refused once shut.
+    func writing<T>(_ write: () throws -> T) throws -> T {
+        lock.lock()
+        guard !shut else {
+            lock.unlock()
+            throw FileProtector.ProtectorError.converting
+        }
+        writes += 1
+        lock.unlock()
+        defer {
+            lock.lock()
+            writes -= 1
+            if writes == 0 { lock.broadcast() }
+            lock.unlock()
+        }
+        return try write()
+    }
+
+    /// Returns once every write that began before `shutOut()` has ended. Blocks,
+    /// so never on the main thread.
+    func waitForWrites() {
+        lock.lock()
+        while writes > 0 { lock.wait() }
         lock.unlock()
     }
 }
@@ -56,10 +101,20 @@ struct FileProtector: Sendable {
 
     private func requireWritable() throws {
         if isReadOnly { throw ProtectorError.folderNeedsNewerApp }
+        if isShut { throw ProtectorError.converting }
+    }
+
+    private var isShut: Bool { keyReference?.isShut ?? false }
+
+    /// Runs one write to the folder (see `ProtectionKey.writing`). For writes that
+    /// don't go through this type's own, such as a database record.
+    func writing<T>(_ write: () throws -> T) throws -> T {
+        guard let keyReference else { return try write() }
+        return try keyReference.writing(write)
     }
 
     init(key: SymmetricKey?) {
-        keyReference = key.map(ProtectionKey.init)
+        keyReference = key.map { ProtectionKey($0) }
         requiresKey = key != nil
     }
 
@@ -76,17 +131,27 @@ struct FileProtector: Sendable {
     /// Reject all access, including plaintext writes in a partially migrated folder.
     static let locked = FileProtector(keyReference: nil, requiresKey: true)
 
+    /// Reject all access while the folder is being encrypted or decrypted.
+    static let converting: FileProtector = {
+        let nobody = ProtectionKey(nil)
+        nobody.shutOut()
+        return FileProtector(keyReference: nobody, requiresKey: true)
+    }()
+
     /// The passthrough protector used everywhere encryption is off.
     static let passthrough = FileProtector(key: nil)
 
     var isEncrypting: Bool { key != nil }
     var requiresProtection: Bool { requiresKey }
-    /// Encryption is on but the key isn't held (locked, or revoked by a lock).
-    var isLocked: Bool { requiresKey && key == nil }
+    /// Encryption is on but the key isn't held (locked, or revoked by a lock), or
+    /// the folder is being converted.
+    var isLocked: Bool { (requiresKey && key == nil) || isShut }
 
     enum ProtectorError: LocalizedError, Equatable {
         case locked
         case sealFailed
+        /// The folder is being encrypted or decrypted.
+        case converting
         /// The data folder was written by a newer version, so this one doesn't change it.
         case folderNeedsNewerApp
 
@@ -96,6 +161,8 @@ struct FileProtector: Sendable {
                 return "This data is encrypted. Unlock it with your recovery passphrase to open it."
             case .sealFailed:
                 return "This data could not be encrypted, so it was not saved."
+            case .converting:
+                return "Aletheia is encrypting or decrypting your data folder. Wait until it has finished, then try again."
             case .folderNeedsNewerApp:
                 return "This folder's data was created by a newer version of Aletheia. Update Aletheia to change anything in it."
             }
@@ -108,7 +175,7 @@ struct FileProtector: Sendable {
     /// `.locked` for an envelope with no key; propagates a decryption failure
     /// (wrong key / tampering) and any file-read error.
     func data(contentsOf url: URL) throws -> Data {
-        if requiresKey && key == nil { throw ProtectorError.locked }
+        if isLocked { throw ProtectorError.locked }
         let raw = try Data(contentsOf: url)
         guard DataCipher.isEnvelope(raw) else { return raw } // legacy/opted-out plaintext
         guard let key else { throw ProtectorError.locked }
@@ -119,7 +186,7 @@ struct FileProtector: Sendable {
     /// (mirrors the old `try? Data(contentsOf:)` "missing → nil" behavior),
     /// while still throwing on a present-but-undecryptable file.
     func dataIfPresent(at url: URL) throws -> Data? {
-        if requiresKey && key == nil { throw ProtectorError.locked }
+        if isLocked { throw ProtectorError.locked }
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         return try data(contentsOf: url)
     }
@@ -128,22 +195,26 @@ struct FileProtector: Sendable {
     /// and the file is owner-only (0600).
     func write(_ data: Data, to url: URL) throws {
         try requireWritable()
-        try SecureFS.write(seal(data), to: url)
+        try writing { try SecureFS.write(seal(data), to: url) }
     }
 
     /// Seals in memory when a key is held, otherwise returns the bytes
     /// unchanged. Used where a value is encrypted but not written to its own
     /// file (e.g. a database column).
     func seal(_ data: Data) throws -> Data {
-        if requiresKey && key == nil { throw ProtectorError.locked }
-        guard let key else { return data }
+        if isLocked { throw ProtectorError.locked }
+        guard let key else {
+            // Dropped since the line above: never fall back to plaintext.
+            if requiresKey { throw ProtectorError.locked }
+            return data
+        }
         return try DataCipher.seal(data, using: key)
     }
 
     /// Opens an in-memory blob that may or may not be an envelope, symmetric to
     /// `seal`. A plaintext blob is returned as-is; an envelope needs the key.
     func open(_ blob: Data) throws -> Data {
-        if requiresKey && key == nil { throw ProtectorError.locked }
+        if isLocked { throw ProtectorError.locked }
         guard DataCipher.isEnvelope(blob) else { return blob }
         guard let key else { throw ProtectorError.locked }
         return try DataCipher.open(blob, using: key)
@@ -172,27 +243,27 @@ struct FileProtector: Sendable {
     /// one-shot cipher would be wasteful.
     func sealLargeFileInPlace(at url: URL) throws {
         try requireWritable()
-        if requiresKey && key == nil { throw ProtectorError.locked }
+        if isLocked { throw ProtectorError.locked }
         guard let key else { return }
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         guard !ChunkedCipher.isEnvelope(fileAt: url) else { return }
 
-        try replaceLargeFile(at: url) { try ChunkedCipher.seal(fileAt: url, to: $0, using: key) }
+        try writing { try replaceLargeFile(at: url) { try ChunkedCipher.seal(fileAt: url, to: $0, using: key) } }
     }
 
     /// Decrypts a sealed large file in place, the reverse of `sealLargeFileInPlace`.
     /// A no-op for a file that isn't sealed.
     func openLargeFileInPlace(at url: URL) throws {
         try requireWritable()
-        if requiresKey && key == nil { throw ProtectorError.locked }
+        if isLocked { throw ProtectorError.locked }
         guard let key, ChunkedCipher.isEnvelope(fileAt: url) else { return }
-        try replaceLargeFile(at: url) { try ChunkedCipher.open(fileAt: url, to: $0, using: key) }
+        try writing { try replaceLargeFile(at: url) { try ChunkedCipher.open(fileAt: url, to: $0, using: key) } }
     }
 
     /// Checks that a large file can be read, writing nothing: a sealed one must
     /// open with the key from start to end.
     func verifyLargeFile(at url: URL) throws {
-        if requiresKey && key == nil { throw ProtectorError.locked }
+        if isLocked { throw ProtectorError.locked }
         guard let key, ChunkedCipher.isEnvelope(fileAt: url) else { return }
         try ChunkedCipher.verify(fileAt: url, using: key)
     }
@@ -219,12 +290,17 @@ struct FileProtector: Sendable {
     /// directory and replaces or moves to `dst`.
     func sealLargeFile(from src: URL, to dst: URL) throws {
         try requireWritable()
-        if requiresKey && key == nil { throw ProtectorError.locked }
+        try writing { try placeLargeFile(from: src, to: dst) }
+    }
+
+    private func placeLargeFile(from src: URL, to dst: URL) throws {
+        if isLocked { throw ProtectorError.locked }
         guard FileManager.default.fileExists(atPath: src.path) else { return }
         let parent = dst.deletingLastPathComponent()
         try SecureFS.createDirectory(at: parent)
 
         guard let key else {
+            if requiresKey { throw ProtectorError.locked }
             if FileManager.default.fileExists(atPath: dst.path) {
                 try? FileManager.default.removeItem(at: dst)
             }
@@ -263,7 +339,7 @@ struct FileProtector: Sendable {
     /// URL is returned untouched. Lets audio processing (which needs a real,
     /// seekable file) stay crypto-agnostic.
     func decryptedCopyOfLargeFile(at url: URL) throws -> (url: URL, isTemporary: Bool) {
-        if requiresKey && key == nil { throw ProtectorError.locked }
+        if isLocked { throw ProtectorError.locked }
         guard let key, ChunkedCipher.isEnvelope(fileAt: url) else { return (url, false) }
         let temp = try PrivateStaging.scratchFile(prefix: "aletheia", ext: "caf")
         do {
